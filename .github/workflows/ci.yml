@@ -12,7 +12,8 @@ permissions:
 jobs:
   build:
     name: OCaml ${{ matrix.ocaml }}
-    runs-on: ubuntu-latest
+    # GCC 15 (C23 by default) cannot compile OCaml 4.11-4.13 and 5.0.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false

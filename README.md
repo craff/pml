@@ -30,16 +30,16 @@ with "bash on Windows").
 
 List of dependencies:
  - GNU make,
- - OCaml with Opam (tested with OCaml 4.14.1),
+ - OCaml (at least 4.11, required by pacomb) with Opam,
  - dune (at least 2.7, required by pacomb),
- - bindlib (tested with 6.0.0, https://github.com/rlepigre/ocaml-bindlib),
- - pacomb (tested with 1.4.4, https://github.com/craff/pacomb).
+ - bindlib 6.x (https://github.com/rlepigre/ocaml-bindlib),
+ - pacomb 1.4.4 (https://github.com/craff/pacomb).
 
 Using Opam, a suitable OCaml environment can be setup as follows.
 ```bash
 opam switch create pml 4.14.1
 eval $(opam env --switch=pml)
-opam install dune bindlib pacomb
+opam install dune bindlib.6.0.0 pacomb.1.4.4
 ```
 
 To compile PML₂, just run the command `make bin` in the source directory. The

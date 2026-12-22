@@ -955,27 +955,41 @@ let rec subtype =
          end ()
       (* Restriction on the right. *)
       | (_          , Rest(c,e)  ) ->
-         begin
-           (* we learn the equation that we will prove below *)
-           let prf =
-             try  Some(subtype (learn ctx e) t a c)
-             with Contradiction -> None
-           in
-           let ctx = learn_equivalences_term ctx t a in
-           prove ctx.equations ctx.auto.old e;
-           Sub_Rest_r(prf)
-          end
+         (* Learning [e] and then proving it evaluates its terms twice. This is
+            only necessary if [e] may be instantiated by the subtyping. *)
+         if rel_uvars e = [] then
+           begin
+             let ctx_e = learn_equivalences_term ctx t a in
+             prove ctx_e.equations ctx.auto.old e;
+             Sub_Rest_r(Some(subtype ctx t a c))
+           end
+         else
+           begin
+             let prf =
+               try  Some(subtype (learn ctx e) t a c)
+               with Contradiction -> None
+             in
+             let ctx_e = learn_equivalences_term ctx t a in
+             prove ctx_e.equations ctx.auto.old e;
+             Sub_Rest_r(prf)
+           end
       (* Implication on the left. *)
       | (Impl(e,c)   , _        ) ->
-         begin
-           (* we learn the equation that we will prove below *)
-           let prf =
-             try  Some(subtype (learn ctx e) t c b)
-             with Contradiction -> None
-           in
-           prove ctx.equations ctx.auto.old e;
-           Sub_Impl_l(prf)
-          end
+         (* same remark as above *)
+         if rel_uvars e = [] then
+           begin
+             prove ctx.equations ctx.auto.old e;
+             Sub_Impl_l(Some(subtype ctx t c b))
+           end
+         else
+           begin
+             let prf =
+               try  Some(subtype (learn ctx e) t c b)
+               with Contradiction -> None
+             in
+             prove ctx.equations ctx.auto.old e;
+             Sub_Impl_l(prf)
+           end
       (* Fallback to general witness. *)
       | (_          , _          ) when not t_is_val ->
          log_sub "general subtyping";

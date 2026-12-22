@@ -46,6 +46,11 @@ let uvars : type a. ?ignore_epsilon:bool -> ?ignore_fixpoint:bool
   in
   uvar_iter ignore_epsilon ignore_fixpoint {f} e; !uvars
 
+(** collect all variables in a relation *)
+let rel_uvars : rel -> s_elt list = function
+  | Equiv(t,_,u) -> uvars t @ uvars u
+  | NoBox(v)     -> uvars v
+
 (** use the iterator to collect all variables in a binder *)
 let bndr_uvars : type a b. ?ignore_epsilon:bool -> ?ignore_fixpoint:bool
                       -> a sort -> (a, b) bndr -> s_elt list =

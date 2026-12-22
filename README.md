@@ -110,7 +110,8 @@ different abstract syntax representations.
  - The abstract syntax after parsing can be found in `src/parser/raw.ml`,
    together with the first level of type checking (sorting),
  - The graph representation of terms for the decision of equivalence can be
-   found in `src/kernel/equiv.ml`.
+   found in `src/kernel/pool.ml`, and the decision procedure in
+   `src/kernel/equiv.ml`.
 
 The implementation of type checking can be found in `src/kernel/typing.ml`,
 and the function for comparing expressions (including the unification

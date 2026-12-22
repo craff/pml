@@ -1,6 +1,7 @@
 *~
 #*
 *.pmi
+*.mem
 _build/
 pml.install
 src/config.ml

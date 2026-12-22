@@ -30,26 +30,28 @@ with "bash on Windows").
 
 List of dependencies:
  - GNU make,
- - OCaml (at least 4.04.0) with Opam,
- - dune (at least 1.7.0),
- - bindlib 5.0.1 (https://github.com/rlepigre/ocaml-bindlib),
- - earley 2.0.0 (https://github.com/rlepigre/ocaml-earley).
+ - OCaml (at least 4.11, required by pacomb) with Opam,
+ - dune (at least 2.7, required by pacomb),
+ - bindlib 6.x (https://github.com/rlepigre/ocaml-bindlib),
+ - pacomb 1.4.4 (https://github.com/craff/pacomb).
 
 Using Opam, a suitable OCaml environment can be setup as follows.
 ```bash
-opam switch 4.05.0
-eval `opam config env`
-opam install dune>=1.7.0 bindlib.5.0.1 earley.2.0.0
+opam switch create pml 4.14.1
+eval $(opam env --switch=pml)
+opam install dune bindlib.6.0.0 pacomb.1.4.4
 ```
 
-To compile PML₂, just run the command `make` in the source directory. This
-produces the `main.native` binary, which can be run on files with the `.pml`
-extension (use `./main.native --help` for more informations).
+To compile PML₂, just run the command `make bin` in the source directory. The
+program can then be run on files with the `.pml` extension using the command
+`dune exec -- pml file.pml` (use `dune exec -- pml --help` for more
+informations). Note that `make` alone also checks the library, the tests and
+the examples of the book.
 
 ```bash
-make
-make install   # optionally install the program.
-make doc       # optionally produce the ocamldoc documentation
+make bin
+make tests     # optionally check the library, the examples and the tests.
+make install   # optionally install the program and its library.
 ```
 
 Organization of the repository

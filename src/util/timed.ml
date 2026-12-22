@@ -104,8 +104,10 @@ module Make(T:Time) = struct
           the first common ancestor of the present time and the futur we
           want to return *)
       let return_futur : futur -> t = fun (t, sf, bu) ->
-        let _ = T.return_futur bu in
+        (* [rollback t] also rolls back the inherited time, hence it must be
+           done before restoring the inherited futur. *)
         rollback t;
+        let _ = T.return_futur bu in
         let fn (R(ptr,v)) = ptr := v in
         List.iter fn sf;
         save ()

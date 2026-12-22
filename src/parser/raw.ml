@@ -1532,7 +1532,6 @@ let p_bool _loc =
 
 (* "if c then t else e" := "case t:bool of { Tru[_] -> t | Fls[_] -> e }" *)
 let if_then_else _loc c t e =
-  let e = match e with Some e -> e | None -> none EUnit in
   let no_arg c t = ((none c, None), t) in
   let pats = [ no_arg "true" t ; no_arg "false" e ] in
   in_pos _loc (ECase(c, ref `T, pats))

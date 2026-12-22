@@ -425,9 +425,6 @@ and [@cache] term_atom  =
     (* Term (lambda abstraction) *)
     _fun_ (args::~+ arg) '{' (t::term) '}'
       => in_pos _pos (ELAbs((List.hd args, List.tl args),t,NoLz))
-  ; _lazy_ (t::term_opt_brace)
-      => (let unit = Some(in_pos _pos (EProd([],true))) in
-          in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Lazy)))
   (* Term (printing) *)
   ; _print_ (s::str_lit)
       => in_pos _pos (EPrnt(s))
@@ -471,12 +468,6 @@ and [@cache] term_atom  =
       (ps::~* ((~? '|') (p::patt) arrow (t::term) => (p,t)))
       '}'
       => pattern_matching _pos t ps
-  (* Term (conditional) *)
-  ; _if_ (c::term) (~? _then_) '{' (t::term) '}'
-      (e::~? (_else_ (t::term_opt_brace)  => t))
-      => if_then_else _pos c t e
-  ; _if_ (c::term) _then_ (t::term_opt_brace) (e::~? (_else_ (t::term_opt_brace)  => t))
-      => if_then_else _pos c t e
   (* Term ("QED" tactic) *)
   ; _qed_
       => qed _pos
@@ -518,6 +509,15 @@ and [@cache] term_repl =
   (* Term (totality by purity) *)
   ; _delim_ (u::term_opt_brace)
       => in_pos _pos (EDelm(u))
+  (* Term (lazy) *)
+  ; _lazy_ (t::term_opt_brace)
+      => (let unit = Some(in_pos _pos (EProd([],true))) in
+          in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Lazy)))
+  (* Term (conditional) *)
+  ; _if_ (c::term) '{' (t::term) '}' _else_ (e::term_opt_brace)
+      => if_then_else _pos c t e
+  ; _if_ (c::term) _then_ (t::term_opt_brace) _else_ (e::term_opt_brace)
+      => if_then_else _pos c t e
   (* Term ("show" tactic) *)
   ; deduce (a::prop) (p::~? justification)
       => show _pos a p

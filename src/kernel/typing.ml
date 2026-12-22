@@ -173,7 +173,7 @@ let print_memo ch tbl =
         print_paths (List.rev ps) print_info !(tbl.info);
     match !(tbl.below) with
     | MNil        -> ()
-    | MApp(t1,t2) -> fn ((Ap L)::ps) t1; fn ((Ap L)::ps) t2
+    | MApp(t1,t2) -> fn ((Ap L)::ps) t1; fn ((Ap R)::ps) t2
     | MCas(m,ms)  -> fn (Cm::ps) m; List.iter (fun (l,m) -> fn (Ca l::ps) m) ms
     | MRec(ms)    -> List.iter (fun (l,m) -> fn (Rc l::ps) m) ms
     | MDf(m)      -> fn (Df::ps) m

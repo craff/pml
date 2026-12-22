@@ -1846,7 +1846,8 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
   in
   bl
 
- let prove : pool -> blocked list -> rel -> unit = fun pool old rel ->
+ let prove : bool -> pool -> blocked list -> rel -> unit =
+  fun need_blocked pool old rel ->
   log_edp1 "proving  %a" Print.rel rel;
   try
     let st = save_time pool in
@@ -1858,7 +1859,7 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
          if b then raise Contradiction;
          pool
     in
-    let bls = get_blocked pool old in
+    let bls = if need_blocked then get_blocked pool old else [] in
     UTimed.Time.rollback st;
     log_edp1 "failed to prove %a" Print.rel rel;
     equiv_error rel bls
@@ -1892,7 +1893,8 @@ let leq_expr : pool -> (ordi * ordi) list -> p ex loc -> p ex loc -> (bool * poo
 
 
 let learn pool rel    = Chrono.add_time equiv_chrono (learn pool) rel
-let prove pool rel    = Chrono.add_time equiv_chrono (prove pool) rel
+let prove ?(blocked=true) pool old rel =
+  Chrono.add_time equiv_chrono (prove blocked pool old) rel
 let to_value t eqs    = Chrono.add_time equiv_chrono (to_value t) eqs
 let is_value t eqs    = Chrono.add_time equiv_chrono (is_value t) eqs
 let check_nobox v eqs = Chrono.add_time equiv_chrono (check_nobox v) eqs

@@ -90,7 +90,9 @@ module CWit = struct
        let mb = s.ssch_judge in
        let (_, f) = unmbind mb in
        let rec fn = function
-         | Cst(e1,e2) -> uvars e1 @ uvars e2
+         | Cst(f)     ->
+            let (_,(e1,e2)) = unbind f in
+            uvars e1 @ uvars e2
          | Bnd(_ ,f ) -> let (_,f) = unbind f in fn f
        in
        fn f
@@ -344,7 +346,8 @@ let esch_names names w =
      let os, p, names = unmbind_in names s.ssch_judge in
      let ss1 = Array.map name_of os in
      let rec fn names l p = match p with
-       | Cst _    -> (names, Array.of_list (List.rev l))
+       | Cst(f)   -> let (v,_,names) = unbind_in names f in
+                     (names, Array.of_list (List.rev (name_of v :: l)))
        | Bnd(s,f) -> let (v,b,names) = unbind_in names f in
                      fn names (name_of v :: l) b
      in

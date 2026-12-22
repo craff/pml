@@ -33,10 +33,8 @@ val id1b : ∀a,∀s, vec⟨a,s⟩ ⇒ slist⟨a,s⟩ =
   check sub1 : ∀a,∀s, vec⟨a,s⟩ ⊂ slist⟨a,s⟩; fun x {x}
 
 
-// Le sous typage automatique ne marche pas. C'est bizarre
-// car la preuve de sous-typage doit beaucoup ressembler
-// à la preuve de typage de sub1.
-assert ? ∀s:τ,∀a:ο, vec⟨a,s⟩ ⊂ slist⟨a,s⟩
+// Le même énoncé, prouvé automatiquement par induction.
+assert ∀s:τ,∀a:ο, vec⟨a,s⟩ ⊂ slist⟨a,s⟩
 
 
 val rec sub2 : ∀a,∀s, slist⟨a,s⟩ ⊂ vec⟨a,s⟩ =

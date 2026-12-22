@@ -118,13 +118,13 @@ module Log =
         if String.length tag <> 3 then
           wrn_msg "the tag is too long (Output.Log.register)";
         let p fmt =
-          let tag = if isatty !log_channel then cya tag else tag in
-          let fmt = "[%s] " ^^ fmt ^^ "\n%!" in
-          let ch = Format.formatter_of_out_channel !log_channel in
           if CSet.mem key !enabled then
+            let tag = if isatty !log_channel then cya tag else tag in
+            let fmt = "[%s] " ^^ fmt ^^ "\n%!" in
+            let ch = Format.formatter_of_out_channel !log_channel in
             Format.fprintf ch fmt tag
           else
-            Format.ifprintf ch fmt tag
+            Format.ifprintf Format.err_formatter fmt
         in
         { p }
 

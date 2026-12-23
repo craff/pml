@@ -12,6 +12,7 @@ let erasure_error : type a. string -> a =
 
 let rec valu_erasure : valu -> e_vbox = fun v ->
   let v = Norm.whnf v in
+  let pos = v.pos in
   match v.elt with
   | Vari(_,x)   -> box_var (copy_var x mk_vvari (name_of x))
   | HApp(_)     -> erasure_error "not a normalisation value (value)"
@@ -22,12 +23,14 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
                         let f x =
                           let x = copy_var x (mk_free V) (name_of x) in
                           term_erasure (bndr_subst b (mk_free V x))
-                        in vlabs (binder_name (snd b)) f
+                        in vlabs (Flow.lam (fst b) pos) (binder_name (snd b)) f
                      | Lazy ->
-                        vlazy (term_erasure (bndr_subst b (Reco A.empty)))
+                        vlazy (Flow.lam (fst b) pos)
+                          (term_erasure (bndr_subst b (Reco A.empty)))
                    end
-  | Cons(c,v)   -> vcons c.elt (valu_erasure v)
-  | Reco(m)     -> vreco (A.map (fun (_,v) -> valu_erasure v) m)
+  | Cons(c,v)   -> vcons (Flow.cons pos c.elt) c.elt (valu_erasure v)
+  | Reco(m)     -> vreco (if A.length m = 0 then Flow.Non else Flow.reco pos)
+                    (A.map (fun (_,v) -> valu_erasure v) m)
   | Scis        -> vscis
   | Goal(_,s,_) -> vscis
   | VDef(d)     -> vvdef d
@@ -46,6 +49,7 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
 
 and     term_erasure : term -> e_tbox = fun t ->
   let t = Norm.whnf t in
+  let pos = t.pos in
   match t.elt with
   | Vari(_,x)   -> box_var (copy_var x mk_tvari (name_of x))
   | HApp(_)     -> erasure_error "not a normalisation value (term)"
@@ -53,13 +57,13 @@ and     term_erasure : term -> e_tbox = fun t ->
   | Valu(v)     -> tvalu (valu_erasure v)
   | Appl(t,u,l) -> begin
                      match l with
-                     | Lazy -> tfrce (term_erasure t)
+                     | Lazy -> tfrce (Flow.app pos (fun_name t)) (term_erasure t)
                      | NoLz ->
                         match t.elt, u.elt with
                         | Valu{elt= LAbs(_,b,_)}, Hint({elt = Sugar;_},_)
                              when binder_constant (snd b) ->
                            term_erasure (bndr_subst b (unbox unit_reco).elt)
-                        | _ ->  tappl (term_erasure t) (term_erasure u)
+                        | _ ->  tappl (Flow.app pos (fun_name t)) (term_erasure t) (term_erasure u)
                    end
   | FixY(b)     -> let f x =
                      let x = copy_var x (mk_free T) (name_of x) in
@@ -70,18 +74,18 @@ and     term_erasure : term -> e_tbox = fun t ->
                      term_erasure (bndr_subst b (mk_free S x))
                    in tmabs (binder_name (snd b)) f
   | Name(s,t)   -> tname (stac_erasure s) (term_erasure t)
-  | Proj(v,l)   -> tproj (valu_erasure v) l.elt
+  | Proj(v,l)   -> tproj (Flow.proj pos l.elt) (valu_erasure v) l.elt
   | Case(v,m)   -> let f (_,b) =
                      let f x =
                        let x = copy_var x (mk_free V) (name_of x) in
                        term_erasure (bndr_subst b (mk_free V x))
                      in (binder_name (snd b), f)
-                   in tcase (valu_erasure v) (A.map f m)
+                   in tcase (Flow.case pos) (valu_erasure v) (A.map f m)
   | Prnt(s)     -> tprnt s
   | Repl(t,_)   -> term_erasure t
-  | Delm(t)     -> term_erasure t
+  | Delm(t)     -> tdelm (term_erasure t)
   | Hint(h,t)   -> begin
-                     match h.elt with Sugar -> tvalu (vreco A.empty)
+                     match h.elt with Sugar -> tvalu (vreco Flow.Non A.empty)
                                     | _ -> term_erasure t
                    end
   | Clck(v)     -> tclck (valu_erasure v)
@@ -133,18 +137,18 @@ let stac_erasure : stac -> e_stac =
 let rec to_valu : e_valu -> vbox = fun v ->
   match v with
   | VVari(x)   -> vari no_pos (copy_var x (mk_free V) (name_of x))
-  | VLAbs(b)   -> let f x =
+  | VLAbs(_,b) -> let f x =
                     let x = copy_var x mk_vvari (name_of x) in
                     to_term (subst b (mk_vvari x))
                   in labs no_pos NoLz None (Pos.none (binder_name b)) f
-  | VLazy(e)   -> begin
+  | VLazy(_,e)   -> begin
                     match !e with
                     | Frz t -> labs no_pos Lazy None
                                  (Pos.none "_") (fun _ -> to_term t)
                     | Val v -> to_valu v
                   end
-  | VCons(c,v) -> cons no_pos (Pos.none c) (to_valu v)
-  | VReco(m)   -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
+  | VCons(_,c,v) -> cons no_pos (Pos.none c) (to_valu v)
+  | VReco(_,m)   -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
   | VVdef(d)   -> box (Pos.none (VDef d))
   | VScis      -> scis no_pos
 
@@ -152,9 +156,10 @@ and to_term : e_term -> tbox = fun t ->
   match t with
   | TVari(a)   -> vari no_pos (copy_var a (mk_free T) (name_of a))
   | TValu(v)   -> valu no_pos (to_valu v)
-  | TAppl(t,u) -> appl no_pos NoLz (to_term t) (to_term u)
-  | TFrce(t)   -> appl no_pos Lazy (to_term t)
-                    (to_term (TValu (VReco A.empty)))
+  | TAppl(_,t,u) -> appl no_pos NoLz (to_term t) (to_term u)
+  | TFrce(_,t)   -> appl no_pos Lazy (to_term t)
+                    (to_term (TValu (VReco(Flow.Non,A.empty))))
+  | TDelm(t)   -> to_term t
   | TFixY(b)   -> let f x =
                     let x = copy_var x mk_tvari (name_of x) in
                     to_valu (subst b (mk_tvari x))
@@ -165,8 +170,8 @@ and to_term : e_term -> tbox = fun t ->
                     to_term (subst b (mk_svari x))
                   in mabs no_pos (Pos.none (binder_name b)) f
   | TName(s,t) -> to_stac s (to_term t)
-  | TProj(v,l) -> proj no_pos (to_valu v) (Pos.none l)
-  | TCase(v,m) -> let f b =
+  | TProj(_,v,l) -> proj no_pos (to_valu v) (Pos.none l)
+  | TCase(_,v,m) -> let f b =
                     let f x =
                       let x = copy_var x mk_vvari (name_of x) in
                       to_term (subst b (mk_vvari x))
@@ -181,8 +186,8 @@ and to_stac : e_stac -> tbox -> tbox = fun s t ->
     | SVari(a)   -> name no_pos (vari no_pos
                        (copy_var a (mk_free S) (name_of a))) t
     | SEpsi      -> t
-    | SPush(v,s) -> fn s (appl no_pos NoLz t (valu no_pos (to_valu v)))
-    | SFram(u,s) -> fn s (appl no_pos NoLz (to_term u) t)
+    | SPush(_,v,s) -> fn s (appl no_pos NoLz t (valu no_pos (to_valu v)))
+    | SFram(_,u,s) -> fn s (appl no_pos NoLz (to_term u) t)
   in fn s t
 
 let to_valu : e_valu -> valu =

@@ -14,3 +14,11 @@
     (echo "let path = [ String.trim \"") ; hack to remove newline.
     (run opam var lib)
     (echo "\" ^ \"/pml\"]\n")))))
+
+(rule
+  (targets runtime.ml)
+  (deps compiler/runtime.c)
+  (action (with-stdout-to runtime.ml (progn
+    (echo "let code = {runtime|")
+    (cat compiler/runtime.c)
+    (echo "|runtime}\n")))))

@@ -489,7 +489,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
                          insert_v_node (VN_Defi(d)) po
                        else try (List.assq d po.values, po)
                        with Not_found ->
-                         let (pv,po) = add_valu po d.value_eras in
+                         let (pv,po) = add_valu po (Lazy.force d.value_eras) in
                          let po = { po with values = (d,pv)::po.values } in
                          (pv, po)
                      end
@@ -811,7 +811,7 @@ and reinsert : Ptr.t -> pool -> pool = fun p po ->
           let (vp,po) = add_valu false po v in
           join p (Ptr.V_ptr vp) po
        | VN_Defi(v) when not (Timed.get po.time v.value_clos) ->
-          let (vp,po) = add_valu false po v.value_eras in
+          let (vp,po) = add_valu false po (Lazy.force v.value_eras) in
           join p (Ptr.V_ptr vp) po
        | _ -> po
      end

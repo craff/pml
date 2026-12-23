@@ -9,6 +9,8 @@ let _ = Sys.catch_break true
 (* Command line argument parsing. *)
 let files =
   let files = ref [] in
+  let compile = ref None in
+  let output = ref None in
 
   let anon_fun fn = files := fn :: !files in
   let usage_msg =
@@ -27,7 +29,20 @@ let files =
   in
 
   let spec =
-    [ ( "--log-file"
+    [ ( "-c"
+      , Arg.String(fun fn -> compile := Some fn)
+      , "file Compile the given file to an executable." )
+    ; ( "-o"
+      , Arg.String(fun fn -> output := Some fn)
+      , "file Name of the executable (or of a C file if it ends with \".c\")." )
+    ; ( "--cc"
+      , Arg.Set_string Compile.cc
+      , Printf.sprintf "cmd C compiler and its options (default: %s)."
+          !Compile.cc )
+    ; ( "--no-gc"
+      , Arg.Set Compile.nogc
+      , " Compile without garbage collector." )
+    ; ( "--log-file"
       , Arg.String(Log.with_file)
       , "file Write logs to the provided file." )
     ; ( "--log"
@@ -73,6 +88,9 @@ let files =
     ; ( "--no-memo"
       , Arg.Clear Typing.use_memo
       , " do not use memo when type_checking (for debugging pml only).")
+    ; ( "--check-flow"
+      , Arg.Set Flow.check
+      , " check the flow graph of values during evaluation.")
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in
@@ -80,7 +98,14 @@ let files =
 
   (* Run checks on files. *)
   Arg.parse spec anon_fun usage_msg;
-  let files = List.rev !files in
+  let files = match !compile with
+    | None    -> List.rev !files
+    | Some fn ->
+       let default = Filename.remove_extension fn ^ ".exe" in
+       Compile.output := Some (match !output with None -> default | Some fn -> fn);
+       verbose := Silent;
+       [fn]
+  in
 
   let check_ext fn =
     if not (Filename.check_suffix fn ".pml") then

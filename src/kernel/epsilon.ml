@@ -25,7 +25,7 @@ module VWit = struct
   type t = vwit
   let hash = hash_vwit
   let equal (f1,a1,b1) (f2,a2,b2) =
-    eq_bndr V f1 f2 && eq_expr a1 a2 && eq_expr b1 b2
+    both_ways (fun () -> eq_bndr V f1 f2 && eq_expr a1 a2 && eq_expr b1 b2)
   let vars (f, a, b) = bndr_uvars V f @ uvars a @ uvars b
 end
 
@@ -38,7 +38,7 @@ module QWit = struct
   let hash (Q w) = hash_qwit w
   let equal (Q (s1,t1,b1)) (Q(s2,t2,b2)) =
     match eq_sort s1 s2 with
-    | Eq.Eq -> eq_expr t1 t2 && eq_bndr s1 b1 b2
+    | Eq.Eq -> both_ways (fun () -> eq_expr t1 t2 && eq_bndr s1 b1 b2)
     | _ -> false
   let vars (Q(s, t, b)) = bndr_uvars s b @ uvars t
 end
@@ -63,7 +63,8 @@ let owit_hash   = OWitHash.create 256
 module SWit = struct
   type t = swit
   let hash = hash_swit
-  let equal (b1,a1) (b2,a2) = eq_bndr S b1 b2 && eq_expr a1 a2
+  let equal (b1,a1) (b2,a2) =
+    both_ways (fun () -> eq_bndr S b1 b2 && eq_expr a1 a2)
   let vars (b, a) = uvars a @ bndr_uvars S b
 end
 

@@ -46,6 +46,11 @@ TEST_FILES = $(shell find examples tests -name "*.pml")
 tests: lib $(TEST_FILES)
 	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
 
+# Compile programs to C and run them (needs a C compiler and libgc).
+.PHONY: compile_tests
+compile_tests: tests
+	tests/compile.sh tests/compute/*.pml
+
 .PHONY: all
 all: lib tests book_tests
 

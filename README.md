@@ -54,6 +54,10 @@ make tests     # optionally check the library, the examples and the tests.
 make install   # optionally install the program and its library.
 ```
 
+A program can be compiled to an executable with `pml -c main.pml -o main.exe`
+(or `-o main.c` to see the C code). This requires a C compiler and the Boehm
+garbage collector (package `libgc-dev` on Debian and Ubuntu).
+
 Organization of the repository
 ------------------------------
 

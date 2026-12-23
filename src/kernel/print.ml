@@ -127,7 +127,7 @@ let is_strict_record : type a. ctxt -> a ex loc -> a sugar =
        | Valu v ->
           begin
             match ((Norm.repr v).elt, (Norm.repr p).elt) with
-            | (Reco m1, Prod m2) ->
+            | (Reco m1, Prod(m2,_)) ->
                if
                  A.length m1 = A.length m2 &&
                    List.length ls = A.length m1 &&
@@ -167,7 +167,7 @@ let is_tuple : type a.a ex loc -> a sugar = fun e ->
 
 let is_tuple_type : type a.a ex loc -> a sugar = fun e ->
   match (Norm.repr e).elt with
-  | Prod m ->
+  | Prod(m,_) ->
      let size = A.length m in
      begin
        try
@@ -201,7 +201,7 @@ let is_def : type a. a ex loc -> a sugar = fun e ->
     | V ->
        Env.SMap.fold (fun k v acc ->
            match acc with
-           | NoSugar when feq_expr.eq e v.value_eras ->
+           | NoSugar when feq_expr.eq e (Lazy.force v.value_eras) ->
               Def(Pos.none (VDef v))
            | _ -> acc)
          !(Env.env).Env.global_values NoSugar
@@ -338,8 +338,8 @@ let rec is_cons : t ex loc -> bool = fun e ->
 let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   let is_eq : p ex loc -> (t ex loc * string * t ex loc) option = fun e ->
     match (Norm.repr e).elt with
-    | Rest({elt=Memb({elt=Valu r},{elt=Prod m})},Equiv(e1,b,e2))
-    | Memb({elt=Valu r},{elt=Rest({elt=Prod m},Equiv(e1,b,e2))}) ->
+    | Rest({elt=Memb({elt=Valu r},{elt=Prod(m,_)})},Equiv(e1,b,e2))
+    | Memb({elt=Valu r},{elt=Rest({elt=Prod(m,_)},Equiv(e1,b,e2))}) ->
        if is_unit r && m = A.empty then
          let s = if b then "≡" else "≠" in
          Some(e1,s,e2)
@@ -387,7 +387,7 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                    in
                    print_app f; fprintf ch "%a⟩" exa a
   | HDef(_,d)   -> output_string ch d.expr_name.elt
-  | Func(t,a,b,l) ->
+  | Func(t,a,b,l,_) ->
      begin
        match l with
        | NoLz   -> let (l,r) = if Prp F < pr then ("(",")") else ("","") in
@@ -395,10 +395,10 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                      l (ex ctxt (Prp P)) a arrow t exp b r
        | Lazy   -> fprintf ch "lazy⟨%a⟩" exp b
      end
-  | Prod(m)     -> let pelt ch (l,(_,a)) = fprintf ch "%s : %a" l exp a in
+  | Prod(m,_)     -> let pelt ch (l,(_,a)) = fprintf ch "%s : %a" l exp a in
                    let elp = if A.is_empty m then " ⋯" else "; ⋯" in
                    fprintf ch "{%a%s}" (print_map pelt "; ") m elp
-  | DSum(m)     -> let pelt ch (l,(_,a)) =
+  | DSum(m,_)     -> let pelt ch (l,(_,a)) =
                      if is_unit_ty ctxt a then fprintf ch "%s" l
                      else fprintf ch "%s of %a" l exp a
                    in
@@ -652,7 +652,7 @@ let rec get_lambda_name : type a. a ex loc -> string =
     let e = Norm.whnf e in
     match e.elt with
     | LAbs(_,b,_) -> (bndr_name b).elt
-    | VDef(d)     -> get_lambda_name (d.value_eras)
+    | VDef(d)     -> get_lambda_name (Lazy.force d.value_eras)
     | HDef(_,d)   -> get_lambda_name (d.expr_def)
     | Valu(v)     -> get_lambda_name v
     | _           -> "x"
@@ -668,7 +668,7 @@ let rec get_case_name : type a. A.key -> a ex loc -> string =
            (bndr_name f).elt
          with Not_found -> "x"
        end
-    | VDef(d)   -> get_case_name k (d.value_eras)
+    | VDef(d)   -> get_case_name k (Lazy.force d.value_eras)
     | HDef(_,d) -> get_case_name k (d.expr_def)
     | Valu(v)   -> get_case_name k v
     | _         -> "x"

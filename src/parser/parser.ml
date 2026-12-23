@@ -608,7 +608,8 @@ and [@cache] term_infix =
             let sort = none (SFun(_st, none (SFun(_st,_st)))) in
             in_pos _pos (EHOAp(s, sort, [t;u]))
           else
-            in_pos _pos (EAppl(none (EAppl(s,t,NoLz)), u,NoLz)) in
+            let st = in_pos (Pos.merge t.pos s.pos) (EAppl(s,t,NoLz)) in
+            in_pos _pos (EAppl(st,u,NoLz)) in
         in_pos _pos (EInfx(t,p)))
 
 and justification = because (p::term_opt_brace) => p
@@ -794,9 +795,12 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       begin try
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
         let (a, prf, memo) = type_check id.elt t a memo in
-        let v = Eval.eval (Erase.term_erasure t) in
+        Flow_abs.end_def (id.elt, Flow.loc id.pos);
+        let v = lazy (Live.eval (Erase.term_erasure t)) in
+        if not (Compile.is_root ()) then ignore (Lazy.force v);
         ignore prf;
         let close = if add_value id oc t a v then "close" else "open" in
+        if Compile.is_root () then Compile.(roots := find_value id.elt :: !roots);
         if verbose then
           out "val %s %s : %a\n%!" close id.elt Print.ex a;
         begin
@@ -863,6 +867,7 @@ and load_infix : string -> unit = fun fn ->
 and compile_file : bool -> string -> unit = fun nodep fn ->
   if !verbose > Silent then out "[%s]\n%!" fn;
   reset_constructors ();
+  let flow = Flow_abs.start (!Env.parents = []) in
   Env.start fn;
   let save = !Env.env in
   let save_log = Log.get_enabled () in
@@ -875,8 +880,12 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   let memo_file = Filename.remove_extension fn ^ ".mem" in
   let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
+  Typing.flow_solve ();
+  Live.check (Flow_abs.(all (fun d -> d.edges)));
   Memo.save_memo memo_file (List.rev memo);
-  Env.save_file fn;
+  if Compile.is_root () then Compile.compile (Flow_abs.(all (fun d -> d.edges)))
+  else Env.save_file fn;
+  Flow_abs.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
   set_settings save_settings
@@ -884,6 +893,7 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
 (* Handling the files. *)
 and handle_file : bool -> string -> unit = fun nodep fn ->
   try
+    if !Compile.output <> None && nodep then compile_file nodep fn else
     try
       if !recompile && nodep then raise Env.Compile;
       Env.load_file fn

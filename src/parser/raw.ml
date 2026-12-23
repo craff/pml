@@ -832,12 +832,12 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (EFunc(t,a,b,l), SP      ) ->
         let a = unsugar env vars a s in
         let b = unsugar env vars b s in
-        Box(P, func e.pos t l (to_prop a) (to_prop b))
+        Box(P, func e.pos t l (Flow.ann e.pos) (to_prop a) (to_prop b))
     | (ESubt(a,b)   , SP      ) ->
         let a = unsugar env vars a s in
         let b = unsugar env vars b s in
         Box(P, subt e.pos (to_prop a) (to_prop b))
-    | (EUnit        , SP       ) -> Box(P, strict_prod e.pos A.empty)
+    | (EUnit        , SP       ) -> Box(P, strict_prod e.pos Flow.Non A.empty)
     | (EUnit        , SV _     ) -> Box(V, reco e.pos A.empty)
     | (EUnit        , ST       ) -> Box(T, valu e.pos (reco e.pos A.empty))
     | (EProd(l,str) , SP       ) ->
@@ -847,11 +847,11 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
           A.add k v m
         in
         let m = List.fold_left gn A.empty (List.map fn l) in
-        Box(P, (if str then strict_prod else prod) e.pos m)
+        Box(P, (if str then strict_prod else prod) e.pos (Flow.ann e.pos) m)
     | (EDSum(l)     , SP       ) ->
         let fn (p, a) =
           match a with
-          | None   -> (p.elt, (p.pos, strict_prod p.pos A.empty))
+          | None   -> (p.elt, (p.pos, strict_prod p.pos Flow.Non A.empty))
           | Some a -> (p.elt, (p.pos, to_prop (unsugar env vars a s)))
         in
         let gn m (k,v) =
@@ -859,7 +859,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
           A.add k v m
         in
         let m = List.fold_left gn A.empty (List.map fn l) in
-        Box(P, dsum e.pos m)
+        Box(P, dsum e.pos (Flow.ann e.pos) m)
     | (EUniv(xs,k,e), SP       ) ->
         let Sort k = unsugar_sort k in
         let xs = ne_list_to_list xs in
@@ -915,7 +915,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (ERest(a,eq)  , SP       ) ->
         let a =
           match a with
-          | None   -> strict_prod e.pos A.empty
+          | None   -> strict_prod e.pos Flow.Non A.empty
           | Some a -> to_prop (unsugar env vars a _sp)
         in
         let c =
@@ -932,7 +932,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (EImpl(eq,a)  , SP       ) ->
         let a =
           match a with
-          | None   -> strict_prod e.pos A.empty
+          | None   -> strict_prod e.pos Flow.Non A.empty
           | Some a -> to_prop (unsugar env vars a _sp)
         in
         let c =
@@ -1495,7 +1495,7 @@ let euniv_in _loc x xs a b =
   let p x = in_pos _loc x in
   let fn x c =
     (* FIXME #21: notation for partial dependant product ? *)
-    p (EFunc(Effect.bot, p (EMemb(evari (Some _loc) x, a)), c, NoLz))
+    in_pos x.pos (EFunc(Effect.bot, p (EMemb(evari (Some _loc) x, a)), c, NoLz))
   in
   let c = List.fold_right fn (x::xs) b in
   p (EUniv((x,xs),p sv,c))
@@ -1552,8 +1552,8 @@ let let_binding _loc r arg t u =
       let xs = List.map snd fs in
       let u = in_pos u.pos (ELAbs((List.hd xs, List.tl xs), u, NoLz)) in
       let x = none "$rec$" in
-      let fn u (l,_) =
-        let pr = none (EProj(evari None x, ref `T,  l)) in
+      let fn u (l,(y,_)) =
+        let pr = in_pos y.pos (EProj(evari None x, ref `T,  l)) in
         in_pos u.pos (EAppl(u, pr, NoLz))
       in
       let u = List.fold_left fn u fs in
@@ -1563,9 +1563,9 @@ let let_binding _loc r arg t u =
       if r <> `Non then Lex.give_up (); (* "let rec" meaningless here. *)
       let u = in_pos u.pos (ELAbs((List.hd fs, List.tl fs), u, NoLz)) in
       let x = none "$tup$" in
-      let is = List.mapi (fun i _ -> none (string_of_int (i+1))) fs in
-      let fn u l =
-        let pr = none (EProj(evari None x, ref `T,  l)) in
+      let is = List.mapi (fun i y -> (none (string_of_int (i+1)), y)) fs in
+      let fn u (l,(y,_)) =
+        let pr = in_pos y.pos (EProj(evari None x, ref `T,  l)) in
         in_pos u.pos (EAppl(u, pr, NoLz))
       in
       let u = List.fold_left fn u is in
@@ -1582,17 +1582,17 @@ let pattern_matching _loc t ps =
           let xs = List.map snd fs in
           let t = in_pos t.pos (ELAbs((List.hd xs, List.tl xs), t, NoLz)) in
           let x = none "$rec$" in
-          let fn t (l,_) =
-            let pr = none (EProj(evari None x, ref `T,  l)) in
+          let fn t (l,(y,_)) =
+            let pr = in_pos y.pos (EProj(evari None x, ref `T,  l)) in
             in_pos t.pos (EAppl(t, pr, NoLz))
           in
           (Some (x, None), List.fold_left fn t fs)
       | Some(`LetArgTup(fs)   ) ->
           let t = in_pos t.pos (ELAbs((List.hd fs, List.tl fs), t, NoLz)) in
           let x = none "$tup$" in
-          let is = List.mapi (fun i _ -> none (string_of_int (i+1))) fs in
-          let fn t l =
-            let pr = none (EProj(evari None x, ref `T,  l)) in
+          let is = List.mapi (fun i y -> (none (string_of_int (i+1)), y)) fs in
+          let fn t (l,(y,_)) =
+            let pr = in_pos y.pos (EProj(evari None x, ref `T,  l)) in
             in_pos t.pos (EAppl(t, pr, NoLz))
           in
           (Some (x, None), List.fold_left fn t is)
@@ -1615,7 +1615,7 @@ let v_nil _loc =
 (* Cons on lists. *)
 let v_cons _loc t u =
   let args = [ (none "hd", t, ref `T) ; (none "tl", u, ref `T) ] in
-  let arg = (none (EReco(args)), ref `T) in
+  let arg = (in_pos _loc (EReco(args)), ref `T) in
   in_pos _loc (ECons(none "Cons", Some arg))
 
 let from_int _loc n =

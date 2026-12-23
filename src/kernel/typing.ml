@@ -174,7 +174,14 @@ type ctxt  =
   ; proofs    : proofs
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
-  ; totality  : Effect.t }
+  ; totality  : Effect.t
+  (* typing only for the flow graph, see [flow_term] *)
+  ; flow      : flow_ctxt option }
+
+and flow_ctxt =
+  { flow_fixs : ((t, v) bndr * prop) list
+  (* called when a part of the flow is lost *)
+  ; flow_lost : unit -> unit }
 
 let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   { uvarcount = ref 0
@@ -195,7 +202,8 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; memo      = (fst memo, [])
   ; proofs    = make_proofs (snd memo)
   (* Loop and CallCC not allowed at toplevel *)
-  ; totality  = Effect.(known[]) }
+  ; totality  = Effect.(known[])
+  ; flow      = None }
 
 let add_pretty ctx known p =
   if known then ctx else { ctx with pretty = p :: ctx.pretty }
@@ -322,12 +330,14 @@ let print_goal ctx str pos c =
 
 let learn_nobox : ctxt -> valu -> ctxt = fun ctx v ->
   ctx.auto.last := Print.Rela (NoBox v) :: ctx.pretty;
+  if ctx.flow <> None then ctx else
   let (known, equations) = add_nobox v ctx.equations in
   let ctx = add_pretty ctx known (Print.Rela (NoBox v)) in
   { ctx with equations }
 
 let learn : ctxt -> rel -> ctxt = fun ctx c ->
   ctx.auto.last := Print.Rela c :: ctx.pretty;
+  if ctx.flow <> None then ctx else
   let (known, equations) = learn ctx.equations c in
   let ctx = add_pretty ctx known (Print.Rela c) in
   { ctx with equations }
@@ -402,6 +412,7 @@ type any_bndr = Any : ('a,'b) bndr -> any_bndr [@@unboxed]
    It also raises a Contradiction if a value of the wring type
    is in the pool. *)
 let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
+  if ctx.flow <> None then ctx else
   let adone = ref [] in
   let rec fn ctx wit a =
     let twit = Pos.none (Valu wit) in
@@ -414,7 +425,7 @@ let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
                     let ctx = { ctx with ctx_names } in
                     fn ctx wit (bndr_subst f t.elt)
     | Func(_)    -> find_labs ctx.equations wit; ctx
-    | Prod(fs)   ->
+    | Prod(fs,_) ->
        A.fold (fun lbl (_, b) ctx ->
            let (v,pool,ctx_names) =
              find_proj ctx.equations ctx.ctx_names wit lbl
@@ -422,7 +433,7 @@ let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
            let ctx = add_pretty ctx false (CPrj(wit,lbl,v)) in
            let ctx = { ctx with equations = pool; ctx_names } in
            fn ctx v b) fs ctx
-    | DSum(fs)   ->
+    | DSum(fs,_) ->
        begin
          match find_sum ctx.equations wit with
          | None ->
@@ -499,7 +510,7 @@ let learn_neg_equivalences
                         let ctx = { ctx with ctx_names } in
                         let u = bndr_subst f t.elt in
                         fn ctx u
-      | Func(t,b,_,_), Some arg -> (a, learn_equivalences ctx arg b)
+      | Func(t,b,_,_,_), Some arg -> (a, learn_equivalences ctx arg b)
       (** Learn positivity of the ordinal *)
       | FixN(s,o,f,l), _ ->
        if List.memq (Any f) !adone then (a, ctx) else
@@ -636,12 +647,137 @@ let self_exists : term -> prop -> prop option = fun t b ->
      fn (bndr_subst f v.elt)
   | _                 -> None
 
+(* The abstract type in head position. *)
+let rec head_wit : type a. a sort -> a ex loc -> Flow_abs.var option = fun s a ->
+  let a = Norm.whnf a in
+  match a.elt with
+  | (UWit(w) | EWit(w)) ->
+     let (_,_,f) = !(w.valu) in
+     if has_pos (fst f) then Some (Flow_abs.Var(Flow.loc (fst f), s, a)) else None
+  | HApp(r,f,_)         -> head_wit (F(r,s)) f
+  | _                   -> None
+
+(* Replace a witness by an instance of the same quantifier. *)
+let instance_wit : Flow_abs.var -> Flow_abs.var -> prop -> prop =
+  fun (Flow_abs.Var(_,s,w)) (Flow_abs.Var(_,r,u)) a ->
+  let mapper : type b. Mapper.recall -> b ex loc -> b ebox = fun { default; _ } e ->
+    match e.elt with
+    | UWit _ | EWit _ ->
+       begin
+         let (se, e) = sort e in
+         match (eq_sort se s, eq_sort se r) with
+         | (Eq.Eq, Eq.Eq) when eq_expr e w -> box u
+         | _                               -> default e
+       end
+    | _               -> default e
+  in
+  unbox (Mapper.map ~mapper:{mapper} a)
+
+(* Delay [f] if there is a unification variable in head position. *)
+let rec hook_head : type a. a ex loc -> (unit -> unit) -> bool = fun a f ->
+  match (Norm.whnf a).elt with
+  | UVar(_,u)   -> uvar_hook u f; true
+  | HApp(_,a,_) -> hook_head a f
+  | _           -> false
+
+(* Subtyping for the flow graph only: nothing is proved, terms and sizes are
+   ignored. Fixpoints are unrolled until we find a pair already seen. *)
+let rec flow_sub : ctxt -> (unit -> unit) -> prop -> prop -> unit =
+  fun ctx lost a b ->
+  let seen = ref [] in
+  let same (a,b) (a',b') =
+    UTimed.pure_test (fun () -> eq_expr a a' && eq_expr b b') ()
+  in
+  (* constants, always the same to find again the same pairs *)
+  let tag : type a. a sort -> (a, p) bndr -> prop = fun s f ->
+    bndr_subst f (ITag(s,-1))
+  in
+  let unit = Pos.none (Valu(Pos.none (Reco A.empty))) in
+  let cst : type a. bool -> a sort -> (a, p) bndr -> prop = fun univ s f ->
+    if is_type_sort s then
+      let wit = if univ then uwit else ewit in
+      bndr_subst f (fst (wit ~vis:false ctx.ctx_names s unit f)).elt
+    else tag s f
+  in
+  let inst : type a. a sort -> (a, p) bndr -> prop = fun s f ->
+    if is_type_sort s then
+      let u = new_uvar ctx s in
+      Flow_abs.add_inst s f u; bndr_subst f u.elt
+    else tag s f
+  in
+  let unroll a = match a.elt with
+    | FixM(s,o,f,l) -> unroll_FixM s o f l
+    | FixN(s,o,f,l) -> unroll_FixN s o f l
+    | _             -> a
+  in
+  let rec fn a b =
+    let a = Norm.whnf a in
+    let b = Norm.whnf b in
+    let var = match b.elt with Prod(_, Flow.Var _) -> true | _ -> false in
+    (* equality adds the edges between the nodes of [a] and [b] *)
+    if var || not (eq_expr ~strict:false a b) then
+    match (a.elt, b.elt) with
+    (* see [flow_var] *)
+    | (Func(_,_,_,_,f)|Prod(_,f)|DSum(_,f)), Prod(_, (Flow.Var _ as x)) ->
+       Flow.sub f x
+    | HDef(_,d)      , _              -> fn d.expr_def b
+    | _              , HDef(_,d)      -> fn a d.expr_def
+    | (Rest(a,_) | Memb(_,a) | Impl(_,a)), _ -> fn a b
+    | _, (Rest(b,_) | Memb(_,b) | Impl(_,b)) -> fn a b
+    | _              , Univ(s,f)      -> fn a (cst true s f)
+    | Exis(s,f)      , _              -> fn (cst false s f) b
+    | Univ(s,f)      , _              -> fn (inst s f) b
+    | _              , Exis(s,f)      -> fn a (inst s f)
+    | (FixM _|FixN _), _
+    | _              , (FixM _|FixN _) ->
+       if not (List.exists (same (a,b)) !seen) then
+         begin
+           if List.length !seen > 50 then lost () else
+           begin
+             seen := (a,b) :: !seen;
+             fn (unroll a) (unroll b)
+           end
+         end
+    | Func(_,a1,b1,_,f1), Func(_,a2,b2,_,f2) ->
+       Flow.sub f1 f2; fn a2 a1; fn b1 b2
+    | Prod(m1,f1)    , Prod(m2,f2)
+    | DSum(m1,f1)    , DSum(m2,f2)    ->
+       Flow.sub f1 f2;
+       let gn l (_,a) = match A.find l m2 with
+         | (_,b)               -> fn a b
+         | exception Not_found -> ()
+       in
+       A.iter gn m1
+    (* a value can not be in both types *)
+    | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> ()
+    | _                               ->
+       let retry () = flow_sub ctx lost a b in
+       if not (hook_head a retry || hook_head b retry) then
+         match List.filter_map (head_wit P) [a; b] with
+         | [] -> lost ()
+         | ws -> let cs = List.map (fun w -> (w,a,b)) ws in
+                 Flow_abs.add_csts cs
+  in
+  fn a b
+
+(* The values of type [a] flow to the variable [x], which is represented by an
+   empty product type. *)
+let flow_var : ctxt -> prop -> Flow.t -> unit = fun ctx a x ->
+  let fn lost () = flow_sub ctx lost a (Pos.none (Prod(A.empty, x))) in
+  if x <> Flow.Non then
+  match ctx.flow with
+  | Some f -> fn f.flow_lost ()
+  | None   -> UTimed.(ctx.add_calls := fn ignore :: !(ctx.add_calls))
+
 let rec subtype =
   (* With [~induct:false], the rules are applied to [a] and [b] without looking
      for a schema first. This is how the proof of a schema starts: otherwise,
      we would search again a schema for the same judgment. *)
   let rec subtype : ?induct:bool -> ctxt -> term -> prop -> prop -> sub_proof =
     fun ?(induct=true) ctx t a b ->
+    match ctx.flow with
+    | Some f -> flow_sub ctx f.flow_lost a b; (t, a, b, Sub_Equal)
+    | None   ->
     log_sub "proving the subtyping judgment:";
     log_sub "  %a\n  ⊢ %a\n  ∈ %a\n  ⊆ %a"
       print_pos ctx.positives Print.ex t Print.ex a Print.ex b;
@@ -882,12 +1018,13 @@ let rec subtype =
       | Sub_New(ctx,(a,b)) ->
       match (a.elt, b.elt) with
       (* Arrow types. *)
-      | (Func(t1,a1,b1,l1), Func(t2,a2,b2,l2)) when t_is_val ->
+      | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) when t_is_val ->
          (* check that totality and lazy agree *)
          log_sub "effect test";
          if not (Effect.sub t1 t2) then subtype_msg a.pos "Arrow clash";
          if l2 = Lazy && l1 = NoLz then subtype_msg a.pos "Lazy clash";
          log_sub "effect agree";
+         Flow.sub f1 f2;
          let ctx = local_concls (prove_goals ctx [] t a) in
          (* build the nobox value witness *)
          begin try
@@ -953,7 +1090,8 @@ let rec subtype =
          with Contradiction -> Sub_Func(None)
          end
       (* Product (record) types. *)
-      | (Prod(fs1)  , Prod(fs2)  ) when t_is_val ->
+      | (Prod(fs1,f1), Prod(fs2,f2)) when t_is_val ->
+          Flow.sub f1 f2;
           (* the fields of [t] are values *)
           let ctx = try learn_equivalences_term ctx t a
                     with Contradiction -> ctx in
@@ -982,7 +1120,8 @@ let rec subtype =
           ignore (prove_goals ctx (List.rev cs) t a);
           Sub_Prod(ps)
       (* Disjoint sum types. *)
-      | (DSum(cs1)  , DSum(cs2)  ) when t_is_val ->
+      | (DSum(cs1,f1), DSum(cs2,f2)) when t_is_val ->
+          Flow.sub f1 f2;
           (* NOTE: then next line can not raise contradiction, t_is_val !*)
           let (wit, ctx) = try learn_value ctx t a
                            with Contradiction -> assert false
@@ -1025,6 +1164,7 @@ let rec subtype =
       | (Univ(s,f)  , _          ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
+            Flow_abs.add_inst s f u;
             (* the goals may be a consequence of the instance *)
             let b = rest_goals ctx b in
             let ctx = { ctx with goals = [] } in
@@ -1034,6 +1174,7 @@ let rec subtype =
       | (_          , Exis(s,f)  ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
+            Flow_abs.add_inst s f u;
             Sub_Exis_r(subtype ctx t a (bndr_subst f u.elt))
           else gen_subtype ctx a b
       (* Mu right and Nu Left, infinite case. *)
@@ -1097,7 +1238,7 @@ let rec subtype =
          log_sub "general subtyping";
          gen_subtype ctx a b
       (* No rule apply. *)
-      | (DSum m     , _          ) when A.length m = 1 ->
+      | (DSum(m,_)  , _          ) when A.length m = 1 ->
          log_sub "no rule to apply";
          let c = List.hd (A.keys m) in
          subtype_msg no_pos ("No rule applies, maybe you misspelled "^c)
@@ -1257,6 +1398,9 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
+    match ctx.flow with
+    | Some f -> flow_sub ctx f.flow_lost a b; Sub_Equal
+    | None   ->
     let ctx = local_concls ctx in
     let (eps, ctx_names) = vwit ~vis:false ctx.ctx_names idt_valu a b in
     let ctx = { ctx with ctx_names } in
@@ -1457,7 +1601,7 @@ and check_sub_proof ctx v p =
        in
        let (a1,a2) = match (Norm.whnf b).elt with
          | Func(eff,{elt=Memb(v1,a1);_},
-                {elt=Memb(v2,a2);_},laz) when chck v1 && chck v2 -> (a1,a2)
+                {elt=Memb(v2,a2);_},laz,_) when chck v1 && chck v2 -> (a1,a2)
 
          | _ ->
             raise (Bad_subtyping a)
@@ -1496,7 +1640,7 @@ and has_loop : prop -> bool =
       | Univ(s,f) -> let t = bndr_term f in fn t
       | Exis(s,f) -> let t = bndr_term f in fn t
       | Memb(_,a) -> fn a
-      | Func(t,_,a,_) -> Effect.(know_present Loop t) || fn a
+      | Func(t,_,a,_,_) -> Effect.(know_present Loop t) || fn a
       | _         -> false
     in fn c
 
@@ -1769,7 +1913,9 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
            let ctx = learn_nobox ctx wit in
            (* learn equivalences both for subtyping below and typing *)
            let (c, ctx) = learn_neg_equivalences ctx v (Some wit) c in
-           let c' = Pos.none (Func(tot,a,b,l)) in
+           let k = Flow.lam (fst f) v.pos in
+           if l = NoLz then flow_var ctx a (Flow.var k "");
+           let c' = Pos.none (Func(tot,a,b,l,k)) in
            (* check subtyping *)
            let p1 = subtype ctx t c' c in
            (* call typing *)
@@ -1786,7 +1932,8 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
        begin
          try
            let a = new_uvar ctx P in
-           let c' = Pos.none (DSum(A.singleton d.elt (no_pos, a))) in
+           let c' = Pos.none (DSum(A.singleton d.elt (no_pos, a),
+                                 Flow.cons v.pos d.elt)) in
            let (c, ctx) = learn_neg_equivalences ctx v None c in
            let p1 = subtype ctx t c' c in
            let p2 = type_valu ctx w a in
@@ -1804,7 +1951,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
             | Memb(_,t) -> fn t
             | Rest(t,_) -> fn t
             | Impl(_,t) -> fn t
-            | Prod(m)   ->
+            | Prod(m,_) ->
                begin
                  try
                    let (_,t) = A.find k m in
@@ -1827,7 +1974,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
         begin
           try
             let (c, ctx) = learn_neg_equivalences ctx v None c in
-            let c' = unbox (strict_prod no_pos pm) in
+            let c' = unbox (strict_prod no_pos (Flow.reco v.pos) pm) in
             let p1 = subtype ctx t c' c in
             let p2s =
               let fn l (p, v) ps =
@@ -1849,6 +1996,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
        begin
          try
            let _ = learn_neg_equivalences ctx v None c in
+           if ctx.flow <> None then raise Contradiction;
            raise Reachable
          with Contradiction -> Typ_Cont
        end
@@ -1892,6 +2040,8 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
               Typ_Cont
        end
     (* Subtyping judgement *)
+    | Chck(_,_,_,w) when ctx.flow <> None ->
+       let (_,_,r) = type_valu ctx w c in r
     | Chck(_,v,a,w) ->
        let (ctx,p) = check_sub_proof ctx v a in
        Typ_Chck(p, type_valu ctx w c)
@@ -2067,7 +2217,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                  if is_singleton a <> None then (a0, false)
                  else (Pos.none (Memb(u,a0)), true)
                in
-               let c = Pos.none (Func(tot,a,c,l)) in
+               let c = Pos.none (Func(tot,a,c,l,Flow.app t.pos (fun_name f))) in
                let st = save_time ctx.equations in
                try
                  log_typ "trying strong application";
@@ -2091,7 +2241,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              else
                begin
                  log_typ "trying weak application";
-                 let r = type_term ctx f (Pos.none (Func(tot,a,c,l))) in
+                 let r = type_term ctx f (Pos.none (Func(tot,a,c,l,Flow.app t.pos (fun_name f)))) in
                  memo_insert memo Weak;
                  r
                end
@@ -2141,10 +2291,21 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          | _         -> (c, ctx)
        in
        let (c, ctx) = break_univ ctx c in
+       begin match ctx.flow with
+       | Some f ->
+          let fixs = f.flow_fixs in
+          begin match List.find_opt (fun (b',_) -> eq_bndr T b b') fixs with
+          | Some(_,a) -> ignore (subtype ctx t a c)
+          | None      ->
+             let ctx = { ctx with flow = Some { f with flow_fixs = (b,c)::fixs }} in
+             ignore (type_valu ctx (bndr_subst b t.elt) c)
+          end; Typ_Cont
+       | None   ->
        let p =
          Chrono.add_time check_fix_chrono (check_fix ctx t b) c ()
        in
        Typ_FixY(p)
+       end
     (* μ-abstraction. *)
     | MAbs(b)     ->
        let (eps, ctx_names) = swit ctx.ctx_names b c in
@@ -2164,7 +2325,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
         Typ_Name(p2,p1)
     (* Projection. *)
     | Proj(v,l)   ->
-       let c = Pos.none (Prod(A.singleton l.elt (no_pos, c))) in
+       let c = Pos.none (Prod(A.singleton l.elt (no_pos, c),
+                             Flow.proj t.pos l.elt)) in
        Typ_Prod_e(type_valu ctx v c)
     (* Case analysis. *)
     | Case(v,m)   ->
@@ -2177,7 +2339,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          A.add d (p,a) m
        in
        let ts = A.fold fn m A.empty in
-       let _p1 = subtype ctx (Pos.none (Valu v)) a (Pos.none (DSum(ts))) in
+       let k = Flow.case t.pos in
+       A.iter (fun d (_,a) -> flow_var ctx a (Flow.var k d)) ts;
+       let _p1 = subtype ctx (Pos.none (Valu v)) a (Pos.none (DSum(ts,k))) in
        let check d (p,f) ps =
          log_typ "Checking case %s." d;
          let (_,a) = A.find d ts in
@@ -2236,6 +2400,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
         let p = type_term ctx t c in
         Typ_TSuch(p)
     (* Subtyping judgement *)
+    | Chck(_,_,_,t) when ctx.flow <> None ->
+       let (_,_,r) = type_term ctx t c in r
     | Chck(_,v,p,t) ->
        let (ctx,p) = check_sub_proof ctx v p in
        Typ_Chck(p, type_term ctx t c)
@@ -2253,13 +2419,17 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Goal(_,_,_) -> assert false
     (* Printing. *)
     | Prnt(_)     ->
-       let a = unbox (strict_prod no_pos A.empty) in
+       let a = unbox (strict_prod no_pos Flow.Non A.empty) in
        let p = gen_subtype ctx a c in
        Typ_Prnt(t, a, c, p)
     (* Replacement. *)
+    | Repl(t,_) when ctx.flow <> None ->
+       let (_,_,r) = type_term ctx t c in r
     | Repl(t,u) ->
-        let c = Pos.none (Memb(t,c)) in
-        let p1 = type_term ctx u c in
+        let p1 = type_term ctx u (Pos.none (Memb(t,c))) in
+        (* done at the end, when the unification variables are known *)
+        UTimed.(ctx.add_calls := (fun () -> flow_term ctx t c)
+                                 :: !(ctx.add_calls));
         Typ_Repl(p1)
     | Delm(u)     ->
        let pure = Pure.pure c in
@@ -2269,7 +2439,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              Effect.log_eff "pure";
              let tot1 = Effect.create () in
              assert (Effect.sub ~except:[CallCC] tot1 ctx.totality);
-             if not (Effect.absent CallCC ctx.totality) then
+             if ctx.flow = None && not (Effect.absent CallCC ctx.totality) then
                raise (Bad_delim (t,"Useless delim"));
              { ctx with totality = tot1 }
            end
@@ -2327,6 +2497,24 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                        -> UTimed.Time.rollback st; auto_prove ctx e t c
   | e                  -> type_error (E(T,t)) c e
 
+(* Type a term only for the flow graph: [t] is evaluated, but another term equal
+   to [t] is used to prove that it has type [c]. *)
+and flow_term : ctxt -> term -> prop -> unit = fun ctx t c ->
+  let first = ref true in
+  let flow_lost () =
+    if !first && !Flow.check then
+      wrn_msg "flow: part of the flow is unknown at %a" print_wrn_pos t.pos;
+    first := false
+  in
+  let ctx = { ctx with flow = Some { flow_fixs = []; flow_lost }
+                     ; equations = empty_pool ()
+                     ; totality = Effect.create ()
+                     ; memo = (empty_memo_tbl (), []) } in
+  let st = UTimed.Time.save () in
+  try ignore (type_term ctx t c) with
+  | e when is_break e -> raise e
+  | _                 -> UTimed.Time.rollback st; flow_lost ()
+
 and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
   log_typ "proving the stack judgment:\n  %a\n  stk ⊢ %a\n  : %a"
     print_pos ctx.positives Print.ex s Print.ex c;
@@ -2364,6 +2552,81 @@ and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
   with
   | Failed_to_prove _ as e -> raise e
   | e                      -> type_error (E(S,s)) c e
+
+(* Check the constraints on abstract types for all the instances. This may add
+   new constraints and new instances. *)
+let flow_solve : unit -> unit = fun () ->
+  let open Flow_abs in
+  let ctx = empty_ctxt () in
+  let classes = Hashtbl.create 101 in
+  let rec repr l = match Hashtbl.find_opt classes l with
+    | None   -> l
+    | Some l -> repr l
+  in
+  let link (l,m) =
+    let (l,m) = (repr l, repr m) in
+    if l <> m then Hashtbl.replace classes l m
+  in
+  let lost () =
+    if !Flow.check then
+      wrn_msg "flow: part of the flow is unknown for an abstract type"
+  in
+  (* same types with the same nodes: equality must not add edges *)
+  let same : type a. a ex loc -> a ex loc -> bool = fun a b ->
+    let edges = !Flow.edges in
+    UTimed.pure_test (fun () -> eq_expr a b && !Flow.edges == edges) ()
+  in
+  let same_inst (Var(l,s,u)) (Var(m,r,v)) =
+    l = m && match eq_sort s r with
+             | Eq.Eq  -> same u v
+             | Eq.NEq -> false
+  in
+  let same_cst (w,a,b) (w',a',b') = same_inst w w' && same a a' && same b b' in
+  (* a variable instantiated by itself *)
+  let trivial (Var(l,s,u)) = match head_wit s u with
+    | Some(Var(m,r,v)) -> l = m && same_inst (Var(l,s,u)) (Var(m,r,v))
+    | None             -> false
+  in
+  let test ((Var(l,_,_) as w),a,b) (Var(m,_,_) as i) =
+    if repr l = repr m then
+      flow_sub ctx lost (instance_wit w i a) (instance_wit w i b)
+  in
+  (* the elements of [l] which are not in [old], without repetition *)
+  let news same old l =
+    let add l x =
+      if List.exists (same x) l || List.exists (same x) old then l else x::l
+    in
+    List.fold_left add [] l
+  in
+  let nb = ref 0 in
+  let rec fn old_cs old_is new_cs new_is =
+    incr nb;
+    let links = !Flow.links in
+    List.iter link links;
+    let new_cs = news same_cst old_cs new_cs in
+    let new_is = news same_inst old_is new_is in
+    let cs = new_cs @ old_cs and is = new_is @ old_is in
+    csts := []; insts := [];
+    List.iter (fun c -> List.iter (test c) is) new_cs;
+    List.iter (fun c -> List.iter (test c) new_is) old_cs;
+    if !nb > 100 then lost ()
+    else if !Flow.links != links then fn [] [] (!csts @ cs) (!insts @ is)
+    else if !csts <> [] || !insts <> [] then fn cs is !csts !insts
+    else (csts := cs; insts := is)
+  in
+  insts := List.filter (fun i -> not (trivial i)) !insts;
+  csts  := news same_cst [] !csts;
+  insts := news same_inst [] !insts;
+  let cs = all (fun d -> d.csts) in
+  if cs <> [] then
+    begin
+      let (my_cs, my_is) = (!csts, !insts) in
+      List.iter link (all (fun d -> d.links));
+      let is = all (fun d -> d.insts) in
+      fn [] [] cs is;
+      csts  := my_cs @ news same_cst  cs !csts;
+      insts := my_is @ news same_inst is !insts
+    end
 
 exception Unif_variables
 

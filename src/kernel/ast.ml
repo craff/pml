@@ -58,11 +58,11 @@ type _ ex =
 
   (* Proposition constructors. *)
 
-  | Func : Effect.t * p ex loc * p ex loc * laz      -> p  ex
+  | Func : Effect.t * p ex loc * p ex loc * laz * Flow.t -> p ex
   (** Arrow type. *)
-  | Prod : (pos * p ex loc) A.t                      -> p  ex
+  | Prod : (pos * p ex loc) A.t * Flow.t             -> p  ex
   (** Product (or record) type. *)
-  | DSum : (pos * p ex loc) A.t                      -> p  ex
+  | DSum : (pos * p ex loc) A.t * Flow.t             -> p  ex
   (** Disjoint sum type. *)
   | Univ : 'a sort * ('a, p) bndr                    -> p  ex
   (** Universal quantification. *)
@@ -228,10 +228,10 @@ and value =
   { value_name : strloc
   ; value_orig : t ex loc
   ; value_type : p ex loc
-  ; value_eval : e_valu
-  ; value_eras : v ex loc
+  ; value_eval : e_valu Lazy.t
+  ; value_eras : v ex loc Lazy.t
   ; value_clos : bool Timed.tref
-  ; value_hash : int }
+  ; value_hash : int Lazy.t }
 
 and fix_schema =
   { fsch_index : Scp.index (** index of the schema in the call graph *)
@@ -300,29 +300,30 @@ and e_lazy = Frz of e_term | Val of e_valu
 
 and e_valu =
   | VVari of e_valu Bindlib.var
-  | VLAbs of (e_valu, e_term) binder
-  | VLazy of e_lazy ref
-  | VCons of string * e_valu
-  | VReco of e_valu A.t
+  | VLAbs of Flow.t * (e_valu, e_term) binder
+  | VLazy of Flow.t * e_lazy ref
+  | VCons of Flow.t * string * e_valu
+  | VReco of Flow.t * e_valu A.t
   | VVdef of value
   | VScis
 and  e_term =
   | TVari of e_term Bindlib.var
   | TValu of e_valu
-  | TAppl of e_term * e_term
-  | TFrce of e_term
+  | TAppl of Flow.t * e_term * e_term
+  | TFrce of Flow.t * e_term
   | TFixY of (e_term, e_valu) Bindlib.binder
   | TMAbs of (e_stac, e_term) Bindlib.binder
   | TName of e_stac * e_term
-  | TProj of e_valu * string
-  | TCase of e_valu * (e_valu, e_term) Bindlib.binder A.t
+  | TProj of Flow.t * e_valu * string
+  | TCase of Flow.t * e_valu * (e_valu, e_term) Bindlib.binder A.t
+  | TDelm of e_term
   | TPrnt of string
   | TClck of e_valu
 and  e_stac =
   | SVari of e_stac Bindlib.var
   | SEpsi
-  | SPush of e_valu * e_stac
-  | SFram of e_term * e_stac
+  | SPush of Flow.t * e_valu * e_stac
+  | SFram of Flow.t * e_term * e_stac
 
 type any_sort = Sort : 'a sort           -> any_sort
 type any_expr = Expr : 'a sort * 'a expr -> any_expr
@@ -457,7 +458,7 @@ let cpsi : pos -> (v -> v) ex loc box =
 let sequ : pos -> tbox -> tbox -> tbox =
   fun p t u ->
     appl p NoLz
-      (valu no_pos (labs no_pos NoLz None (Pos.none "_") (fun _ -> u)))
+      (valu p (labs p NoLz None (Pos.none "_") (fun _ -> u)))
       t
 
 let mabs : pos -> strloc -> (svar -> tbox) -> tbox =
@@ -555,20 +556,23 @@ let s_vari : pos -> svar -> sbox = vari
 
 let p_vari : pos -> pvar -> pbox = vari
 
-let func : pos -> Effect.t -> laz -> pbox -> pbox -> pbox =
-  fun p t l -> box_apply2 (fun a b -> Pos.in_pos p (Func(t,a,b,l)))
+let func : pos -> Effect.t -> laz -> Flow.t -> pbox -> pbox -> pbox =
+  fun p t l f -> box_apply2 (fun a b -> Pos.in_pos p (Func(t,a,b,l,f)))
 
-let prod : pos -> (pos * pbox) A.t -> pbox =
-  fun p m ->
+let prod : pos -> Flow.t -> (pos * pbox) A.t -> pbox =
+  fun p k m ->
     let f (lpos, a) = box_apply (fun a -> (lpos, a)) a in
-    box_apply (fun m -> Pos.in_pos p (Prod(m))) (A.map_box f m)
+    let k = match k with
+      | Flow.Var _ -> k
+      | _          -> if A.length m = 0 then Flow.Non else k in
+    box_apply (fun m -> Pos.in_pos p (Prod(m,k))) (A.map_box f m)
 
-let unit_prod = prod no_pos A.empty
+let unit_prod = prod no_pos Flow.Non A.empty
 
-let dsum : pos -> (pos * pbox) A.t -> pbox =
-  fun p m ->
+let dsum : pos -> Flow.t -> (pos * pbox) A.t -> pbox =
+  fun p k m ->
     let f (lpos, a) = box_apply (fun a -> (lpos, a)) a in
-    box_apply (fun m -> Pos.in_pos p (DSum(m))) (A.map_box f m)
+    box_apply (fun m -> Pos.in_pos p (DSum(m,k))) (A.map_box f m)
 
 let univ : type a. pos -> strloc -> a sort -> (a var -> pbox) -> pbox =
   fun p x s f ->
@@ -621,7 +625,7 @@ let impl : pos -> rel box -> pbox -> pbox =
 let subt : pos -> pbox -> pbox -> pbox = fun p a b ->
   univ p (none "x") V (fun x ->
       let x = valu no_pos (vari no_pos x) in
-      func p Effect.bot NoLz (memb no_pos x a) (memb no_pos x b))
+      func p Effect.bot NoLz (Flow.ann p) (memb no_pos x a) (memb no_pos x b))
 
 (** {5 Condition constructors} *)
 
@@ -674,7 +678,7 @@ let rec redexes : pos -> (vvar * tbox) list -> tbox -> tbox =
   | [] -> t
   | (v,t0)::l ->
      redexes pos l
-       (appl pos NoLz (valu no_pos (lvabs no_pos NoLz None v t)) t0)
+       (appl pos NoLz (valu pos (lvabs pos NoLz None v t)) t0)
 
 (** Syntactic sugar for strict product type. *)
 let proj_name l =
@@ -682,14 +686,14 @@ let proj_name l =
   else if l.[0] >= '0' && l.[0] <= '9' then "$_"^l
   else l
 
-let strict_prod : pos -> (pos * pbox) A.t -> pbox =
-  fun p m ->
+let strict_prod : pos -> Flow.t -> (pos * pbox) A.t -> pbox =
+  fun p k m ->
     let fn env =
       reco no_pos (A.mapi (fun l _ -> (no_pos, List.assoc l env)) m)
     in
     let rec build env ls =
       match ls with
-      | []    -> memb no_pos (valu no_pos (fn env)) (prod p m)
+      | []    -> memb no_pos (valu no_pos (fn env)) (prod p k m)
       | l::ls -> let fn (x:vvar) = build ((l, vari no_pos x) :: env) ls in
                  exis no_pos (Pos.none (proj_name l)) V fn
     in
@@ -701,7 +705,7 @@ let repl : pos -> tbox -> tbox -> tbox option -> tbox =
       | None -> u
       | Some b -> sequ no_pos
                     (coer no_pos VoT_T b
-                       (rest no_pos (strict_prod no_pos A.empty)
+                       (rest no_pos (strict_prod no_pos Flow.Non A.empty)
                           (equiv t true u))) u
     in
     box_apply2 (fun t u -> Pos.in_pos p (Repl(t,u))) t u
@@ -711,20 +715,20 @@ let eq_true : pos -> tbox -> pbox =
   fun _loc t ->
     let true_ = cons no_pos (Pos.none "true") (reco no_pos A.empty) in
     let cond = equiv t true (valu no_pos true_) in
-    rest _loc (strict_prod no_pos A.empty) cond
+    rest _loc (strict_prod no_pos Flow.Non A.empty) cond
 
 (** {5 Useful types} *)
 
 let nat : pbox =
   fixm no_pos P (conv no_pos) (Pos.none "nat") (fun r ->
-      let m = A.add "Zero" (no_pos, strict_prod no_pos A.empty)
+      let m = A.add "Zero" (no_pos, strict_prod no_pos Flow.Non A.empty)
                 (A.add "S" (no_pos, vari no_pos r) A.empty)
       in
-      dsum no_pos m) (box Nil)
+      dsum no_pos (Flow.ann no_pos) m) (box Nil)
 
 let pair a b : pbox =
   let m = A.add "1" (no_pos, a) (A.add "2" (no_pos, b) A.empty) in
-  strict_prod no_pos m
+  strict_prod no_pos (Flow.ann no_pos) m
 
 let ac_right a v =
   unbox (exis no_pos (Pos.none "n") V (fun n ->
@@ -734,6 +738,12 @@ let ac_right a v =
                (equiv psi_n true (valu no_pos (box v)))))
 
 (** {5 useful functions} *)
+
+(** Name of the function in an application. *)
+let fun_name : t ex loc -> string = fun t ->
+  match t.elt with
+  | Valu({elt = VDef(d); _}) -> d.value_name.elt
+  | _                        -> ""
 
 let rec is_scis : type a. a ex loc -> bool =
   fun e ->

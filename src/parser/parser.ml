@@ -28,10 +28,10 @@ let str_lit =
     ; "\\t"       => "\t"
     ; (c::normal) => String.make 1 c
   in
-  let%parser [@layout Blank.none] str =
+  let%parser str =
     "\"" (cs:: ~*str_char) "\"" => String.concat "" cs
   in
-  str
+  Grammar.layout Blank.none str
 
 (* Parser of a module path. *)
 
@@ -794,12 +794,13 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       let t = unbox (to_term (unsugar_expr t _st)) in
       begin try
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
-        let (a, prf, memo) = type_check id.elt t a memo in
+        let (a, _, memo) = type_check id.elt t a memo in
         Flow_abs.end_def (id.elt, Flow.loc id.pos);
         let v = lazy (Live.eval (Erase.term_erasure t)) in
-        if not (Compile.is_root ()) then ignore (Lazy.force v);
-        ignore prf;
         let close = if add_value id oc t a v then "close" else "open" in
+        (* the values of the files given on the command line are printed *)
+        if (nodep && not (Compile.is_root ())) || !Flow.check then
+          ignore (Lazy.force (find_value id.elt).value_eval);
         if Compile.is_root () then Compile.(roots := find_value id.elt :: !roots);
         if verbose then
           out "val %s %s : %a\n%!" close id.elt Print.ex a;

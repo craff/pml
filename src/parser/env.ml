@@ -84,10 +84,26 @@ let rec is_prop : p ex loc -> bool = fun a ->
   | _             -> .
 
 
+(* A value is computed only if it is needed. It is copied in all the files that
+   use it: this table ensures that the copies are not computed again. *)
+let computed : (string * Flow.loc, e_valu * v ex loc * int) Hashtbl.t =
+  Hashtbl.create 101
+
+let compute : string * Flow.loc -> e_valu Lazy.t -> e_valu * v ex loc * int =
+  fun id v ->
+    try Hashtbl.find computed id with Not_found ->
+      let v = Lazy.force v in
+      let eras = Erase.to_valu v in
+      let r = (v, eras, Hash.hash_expr eras) in
+      Hashtbl.add computed id r; r
+
 let add_value : strloc -> bool option -> term -> prop -> e_valu Lazy.t -> bool =
   fun value_name closed value_orig value_type value_eval ->
-    let value_eras = lazy (Erase.to_valu (Lazy.force value_eval)) in
-    let value_hash = lazy (Hash.hash_expr (Lazy.force value_eras)) in
+    let id = (value_name.elt, Flow.loc value_name.pos) in
+    let all = lazy (compute id value_eval) in
+    let value_eval = lazy (let (v,_,_) = Lazy.force all in v) in
+    let value_eras = lazy (let (_,v,_) = Lazy.force all in v) in
+    let value_hash = lazy (let (_,_,h) = Lazy.force all in h) in
     let closed = match closed with
       | None   -> is_prop value_type
       | Some c -> c
@@ -126,8 +142,6 @@ let save_file : string -> unit = fun fn ->
     | _::l -> let deps = List.concat (List.map (!) !parents) in
               parents := l; List.sort_uniq String.compare deps
   in
-  let force _ v = ignore (Lazy.force v.value_hash) in
-  SMap.iter force !env.local_values;
   (* make sure load_infix sees a closure too, to recompile
      soon enough *)
   output_value ch (fun _ -> ());

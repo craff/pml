@@ -394,6 +394,7 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                    fprintf ch "%s%a %a %a%s"
                      l (ex ctxt (Prp P)) a arrow t exp b r
        | Lazy   -> fprintf ch "lazy⟨%a⟩" exp b
+       | Parallel -> fprintf ch "parallel⟨%a⟩" exp b
      end
   | Prod(m,_)     -> let pelt ch (l,(_,a)) = fprintf ch "%s : %a" l exp a in
                    let elp = if A.is_empty m then " ⋯" else "; ⋯" in
@@ -464,7 +465,8 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                      | Some a -> fprintf ch "fun (%s:%a) {%a}"
                                          (name_of x) exp a (ex ctxt (Trm F)) t
                    end
-       | Lazy   -> let (x,t,ctxt) = bndr_open_in ctxt b in
+       | Lazy | Parallel ->
+                   let (x,t,ctxt) = bndr_open_in ctxt b in
                    fprintf ch "fun {%a}" (ex ctxt (Trm F)) t
      end
   | Cons _ when is_infix (Pos.none (Valu e)) <> None ->
@@ -506,7 +508,8 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
        match lz with
        | NoLz   -> fprintf ch "%s%a %a%s" l (ex ctxt (Trm P)) t
                      (ex ctxt (Trm A)) u r
-       | Lazy   -> fprintf ch "%sforce %a%s" l (ex ctxt (Trm P)) t r
+       | Lazy | Parallel ->
+                   fprintf ch "%sforce %a%s" l (ex ctxt (Trm P)) t r
      end
   | MAbs(b)     -> let (x,t,ctxt) = bndr_open_in ctxt b in
                    fprintf ch "save %s {%a}" (name_of x) (ex ctxt (Trm F)) t

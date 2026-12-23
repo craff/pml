@@ -118,7 +118,7 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
        let body () = term fs (unbind fs (Flow.var k "") b) in
        let body = part k "body" body in
        make k (fun _ -> body ())
-    | VLazy(k,r)    ->
+    | VLazy(k,_,r)  ->
        let body () = match !r with
          | Frz t -> term (k :: fs) t
          | Val v -> valu (k :: fs) v

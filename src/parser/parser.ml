@@ -85,6 +85,7 @@ let _lazy_    = Keyword.create "lazy"
 let _let_     = Keyword.create "let"
 let _of_      = Keyword.create "of"
 let _open_    = Keyword.create "open"
+let _parallel_ = Keyword.create "parallel"
 let _print_   = Keyword.create "print"
 let _prove_   = Keyword.create "prove"
 let _qed_     = Keyword.create "qed"
@@ -396,6 +397,9 @@ and [@cache] prop_full =
   ; _lazy_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
+  ; _parallel_ langle (b::prop) rangle
+      => (let t = Effect.create ~absent:[CallCC;Loop] () in
+          in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))
   (* Proposition (universal quantification) *)
   ; "∀" (x::lid) (xs::~* lid) (s::~? (':' (s::sort) => s)) ',' (a::prop)
       => euniv _pos x xs s a
@@ -513,6 +517,9 @@ and [@cache] term_repl =
   ; _lazy_ (t::term_opt_brace)
       => (let unit = Some(in_pos _pos (EProd([],true))) in
           in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Lazy)))
+  ; _parallel_ (t::term_opt_brace)
+      => (let unit = Some(in_pos _pos (EProd([],true))) in
+          in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Parallel)))
   (* Term (conditional) *)
   ; _if_ (c::term) '{' (t::term) '}' _else_ (e::term_opt_brace)
       => if_then_else _pos c t e

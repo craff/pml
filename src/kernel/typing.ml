@@ -1022,7 +1022,7 @@ let rec subtype =
          (* check that totality and lazy agree *)
          log_sub "effect test";
          if not (Effect.sub t1 t2) then subtype_msg a.pos "Arrow clash";
-         if l2 = Lazy && l1 = NoLz then subtype_msg a.pos "Lazy clash";
+         if l1 < l2 then subtype_msg a.pos "Lazy clash";
          log_sub "effect agree";
          Flow.sub f1 f2;
          let ctx = local_concls (prove_goals ctx [] t a) in
@@ -1906,7 +1906,8 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
          let (wit,ctx_names) = vwit ctx.ctx_names f a b in
          try
            let tot = Effect.create () in
-           if l = Lazy then ignore (Effect.absent CallCC tot);
+           if l <> NoLz then ignore (Effect.absent CallCC tot);
+           if l = Parallel then ignore (Effect.absent Loop tot);
            let ctx = { ctx with ctx_names; totality = tot } in
            (* learn now than witness exists: is there are no witness,
               any term is ok! *)

@@ -376,7 +376,7 @@ let rec add_term :  bool -> bool -> pool -> term
     | Appl(t,u,l) -> let (pt, po) = add_term po t in
                      let (pu, po) = add_term po u in
                      let po = add_orig po pu u in
-                     insert (TN_Appl(pt,pu,l)) po
+                     insert (TN_Appl(pt,pu,term_laz l)) po
     | MAbs(b)     -> let (cl, po) = add_bndr_closure po S T o b in
                      insert (TN_MAbs(cl)) po
     | Name(s,t)   -> let (pt, po) = add_term po t in
@@ -469,7 +469,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
   let (p,po) =
     match v.elt with
     | LAbs(_,b,t) -> let (b, po) = add_bndr_closure po V T o b in
-                     insert_v_node (VN_LAbs(b,t)) po
+                     insert_v_node (VN_LAbs(b,term_laz t)) po
     | Cons(c,v)   -> let (pv, po) = add_valu po v in
                      let (pv, po as r) = insert_v_node (VN_Cons(c,pv)) po in
                      test_cyclic po pv;

@@ -249,7 +249,7 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EHOFn(x,s,e)  -> fprintf ch "EHOFn(%S,%a,%a)" x.elt
                          print_raw_sort s print e
     | EFunc(t,a,b,l)-> fprintf ch "EFunc(%a,%a,%a,%b)"
-                                      print a Print.arrow t print b (l = Lazy)
+                                      print a Print.arrow t print b (l <> NoLz)
     | ESubt(a,b)    -> fprintf ch "ESubt(%a,%a)" print a print b
     | EProd(l,str)  -> fprintf ch "EProd([%a], %s)"
                          (print_list aux_ls "; ") l
@@ -272,13 +272,13 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EImpl(eq,a)   -> fprintf ch "EImpl(%a,%a)" aux_opt a aux_eq eq
     | ELAbs(ls,t,l) -> fprintf ch "ELAbs([%a],%a,%b)"
                          (print_list aux_arg "; ")
-                         (ne_list_to_list ls) print t (l = Lazy)
+                         (ne_list_to_list ls) print t (l <> NoLz)
     | ECons(c,ao)   -> fprintf ch "ECons(%S,%a)" c.elt aux_cons ao
     | EReco(l)      -> fprintf ch "EReco([%a])"
                          (print_list aux_rec "; ") l
     | EScis         -> fprintf ch "EScis"
     | EAppl(t,u,l)  -> fprintf ch "EAppl(%a,%a,%b)"
-                         print t print u (l = Lazy)
+                         print t print u (l <> NoLz)
     | ESequ(t,u)    -> fprintf ch "ESequ(%a,%a)" print t print u
     | EMAbs(arg,t)  -> fprintf ch "EMAbs(%a,%a)" aux_var arg print t
     | EName(s,t)    -> fprintf ch "EName(%a,%a)" print s print t

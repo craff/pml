@@ -29,8 +29,8 @@ let vlabs : Flow.t -> string -> (e_vvar -> e_tbox) -> e_vbox =
       (fun b -> VLAbs(k,b))
       (let v = new_var mk_vvari x in bind_var v (f v))
 
-let vlazy : Flow.t -> e_tbox -> e_vbox =
-  fun k -> box_apply (fun t -> VLazy(k, ref (Frz t)))
+let vlazy : Flow.t -> laz -> e_tbox -> e_vbox =
+  fun k l -> box_apply (fun t -> VLazy(k, l, ref (Frz t)))
 
 let vcons : Flow.t -> string -> e_vbox -> e_vbox =
   fun k c -> box_apply (fun v -> VCons(k,c,v))
@@ -118,7 +118,7 @@ let read_clock =
 
 (* The node of the construction of a value. *)
 let rec node : e_valu -> Flow.t = function
-  | VLAbs(k,_) | VLazy(k,_) | VCons(k,_,_) | VReco(k,_) -> k
+  | VLAbs(k,_) | VLazy(k,_,_) | VCons(k,_,_) | VReco(k,_) -> k
   | VVdef(d)                                            -> node (Lazy.force d.value_eval)
   | VVari(_) | VScis                                    -> Flow.Non
 
@@ -131,7 +131,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TClck(v)          , pi         ) ->
      eval t (SPush(Flow.Non, VReco(Flow.Non, A.add "1" (read_clock ())
                         (A.add "2" v A.empty)), pi))
-  | (TValu(VLazy(f,e)) , SPush(k,_,pi)) ->
+  | (TValu(VLazy(f,_,e)) , SPush(k,_,pi)) ->
      Flow.use f k;
      let v =
        match !e with

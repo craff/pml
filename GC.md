@@ -160,8 +160,38 @@ collection is promoted, even if it is dead a moment later.
 The blocks of the active heap have to be visited, even if they do not move, to
 find and update their pointers to the static heap. Dead blocks cost nothing.
 
+**The static heap is visited**, and not considered as a set of roots. Otherwise, a
+dead block of this heap would keep what it points to alive. This matters for lazy
+values: a stream which is read once is a chain of lazy values, each of them pointing
+to a more recent one. If one dead cell is a root (because it is in the major heap, or
+in a heap which is not visited), all the next cells are kept alive.
+
+`PML_GC` can select two other policies, to compare (see `bench/gc.sh`):
+
+- `heaps=1`: a single minor heap, whose living blocks are promoted immediately;
+- `heaps=3`: the living blocks of the active heap are copied in the static heap,
+  which is not visited: a write in one of its blocks adds the block to a list. When
+  the static heap is full, both heaps are collected, and only the blocks of the
+  static heap are promoted. A third heap receives the blocks of the active heap.
+
 The mark bits are not cleared. A block is marked when it is in the active heap,
 and the bit is not used any more when this heap becomes static.
+
+
+### Size of the minor heaps
+
+Each thread chooses the size of its own heaps. The cost of a minor collection is the
+number of visited words divided by the number of words allocated since the previous
+one. The size is chosen after each collection:
+
+- the cost is below a threshold: the size decreases;
+- otherwise, the best size is searched by trichotomy with the sizes and the costs of
+  the last three collections. If two costs are similar, the smaller size is better:
+  a program that really needs all its blocks gains nothing with a bigger heap.
+
+The options `size`, `min` and `max` give the initial size and the limits in
+kilobytes, `threshold` is the threshold in thousandths, and `dynamic=0` keeps the
+initial size.
 
 
 Grey values
@@ -319,7 +349,9 @@ time, and even if the value is never forced, so it must have no effect (`CallCC`
 
 The two terms are equivalent when both are allowed: `parallel t ≡ lazy t`.
 
-**Workers.** There is a fixed number of threads, one for each processor. Each of
+**Workers.** The threads are started at the beginning, and a worker keeps its minor heaps
+when it has finished a task. The number of threads that run together is the number of
+processors, or the value of `PML_WORKERS`. Each of
 them has a list of tasks. `parallel t` creates a block, with the state *waiting*,
 and adds it to the list of the current worker. A worker without work steals the
 oldest task of another one. The state is changed with an atomic operation:
@@ -343,9 +375,6 @@ Tests
 - `PML_GC=stress`: a collection at each allocation. The static heap is filled with
   a special value when it is emptied, to detect a value which has been forgotten
   in a frame.
-- `PML_GC=check`: after each collection, visit everything and test that there is no
-  pointer to an empty heap, and that the grey values are all in the list.
 - The programs of `tests/compute` must give the same results as the interpreter in
-  all these modes.
-- The Boehm collector is available with an option, to compare.
-- Counters: number of collections, size of what is promoted, longest pause.
+  this mode.
+- `PML_GC=stats`: number of collections, size of what is promoted, longest pause.

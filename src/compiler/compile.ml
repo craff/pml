@@ -35,7 +35,7 @@ and lam =
   { node        : Flow.t
   ; arg         : var
   ; body        : term
-  ; laz         : bool
+  ; laz         : laz
   ; mutable fun_name : string (** name of its definition *)
   ; mutable fvs : var list option }
 
@@ -69,7 +69,7 @@ let new_var name = { id = new_id (); name; const = None }
 let vname x = Printf.sprintf "%s_%d" (ascii x.name) x.id
 
 let lam fun_name node arg body =
-  { node; arg; body; laz = false; fun_name; fvs = None }
+  { node; arg; body; laz = NoLz; fun_name; fvs = None }
 
 (** {5 Translation} *)
 
@@ -103,12 +103,12 @@ let rec valu info env v : valu = match v with
   | VScis        -> Unit
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
-  | VLazy(k,r)   ->
+  | VLazy(k,z,r) ->
      begin
        match !r with
        | Frz t when alive info k "body" ->
           let l = lam !(info.name) k (new_var "_") (term info env t) in
-          add_lam info { l with laz = true }
+          add_lam info { l with laz = z }
        | _ -> Unit
      end
   | VCons(k,c,v) ->
@@ -262,7 +262,7 @@ let closed l = fvs_lam l [] = []
 
 let code_name l = Printf.sprintf "%s_%d" (ascii l.fun_name) l.arg.id
 let clos_name l = code_name l ^ "_clos"
-let clos_expr l = Printf.sprintf "(val)%s" (clos_name l)
+let clos_expr l = Printf.sprintf "(val)(%s + 1)" (clos_name l)
 let glob_expr g = match g.gconst with
   | Some c -> c
   | None   -> Printf.sprintf "%s.%s" (ascii g.gfile) g.gname
@@ -273,7 +273,7 @@ let constant : valu -> string option = fun v -> match v with
   | Glob g          -> Some (glob_expr g)
   | Lam l           -> if closed l then Some (clos_expr l) else None
   | Con(_,n,None)   -> Some (Printf.sprintf "ATOM(%d)" n)
-  | Unit            -> Some "(val)0"
+  | Unit            -> Some "UNIT"
   | Con(_,_,Some _)
   | Rec _           -> None
 
@@ -314,7 +314,7 @@ and find_const_valu v = match v with
 
 (** Number of successive abstractions. *)
 let rec depth l = match l.body with
-  | Valu(Lam l') when not l.laz && not l'.laz -> 1 + depth l'
+  | Valu(Lam l') when l.laz = NoLz && l'.laz = NoLz -> 1 + depth l'
   | _                                         -> 1
 
 type calls =
@@ -512,8 +512,239 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
   List.iter (fun (_,defs) -> List.iter (fun g -> term g.gterm) defs) files;
   fun x -> Hashtbl.mem tbl x.id
 
-(** Where to put the result of a term. *)
-type dest = Return | Assign of string | Ignore
+(** {5 Low level code} *)
+
+(** Operands: C constants, or C variables, which contain values. *)
+type op = Cst of string | Loc of string
+
+type call =
+  { fn    : string    (** C expression *)
+  ; args  : op list
+  ; alloc : [ `Yes | `No | `Fun of string ]
+  (** may this call allocate ? If it depends on a C function, we give its name *)
+  ; pos   : string    (** comment *) }
+
+type instr =
+  | Move  of string * op
+  | Load  of string * op * int
+  | Dyn   of string * op * int                 (** position modulo the size *)
+  | Arg   of string * op                       (** if it may be atomic *)
+  | Alloc of string * int * string * (int * op) list * string
+  (** variable, size, kind, first fields, comment *)
+  | Store of string * int * op
+  | Call  of string option * call
+  | Print of string
+  | Lazy  of string * op                       (** set the value of a lazy block *)
+  | Spawn of string                            (** another thread may compute it *)
+
+type code =
+  | Ret    of op
+  | Tail   of call
+  | Yield  of op                               (** result of a [Join] *)
+  | Seq    of instr * code
+  | Join   of string * code * code
+  | Switch of string option * (string * code) list
+  (** [switch] if there is an expression, otherwise a sequence of [if]. *)
+  | Test   of op * code                        (** the operand is used by tests *)
+  | Abort  of string
+  | Throw  of string * op
+
+type c_fun =
+  { name   : string
+  ; params : string list
+  ; env    : bool        (** is the closure an argument ? *)
+  ; where  : string      (** comment *)
+  ; code   : code
+  ; closed : string option (** constant closure *)
+  ; lazy_  : laz }
+
+module S = Set.Make(String)
+
+let ops l acc =
+  List.fold_left (fun s o -> match o with Loc x -> S.add x s | Cst _ -> s) acc l
+
+let print_op = function Cst c -> c | Loc x -> x
+
+(** Functions that may allocate, or call another one that may. *)
+let allocating : c_fun list -> string -> bool = fun funs ->
+  let tbl = Hashtbl.create 101 in
+  let call c = match c.alloc with
+    | `Yes   -> true
+    | `No    -> false
+    | `Fun f -> Hashtbl.mem tbl f
+  in
+  let rec code c = match c with
+    | Seq(i,c)    ->
+       (match i with
+        | Alloc _   -> true
+        | Call(_,c) -> call c
+        | _         -> false) || code c
+    | Tail c      -> call c
+    | Join(_,c,d) -> code c || code d
+    | Switch(_,l) -> List.exists (fun (_,c) -> code c) l
+    | Test(_,c)   -> code c
+    | Ret _ | Yield _ | Abort _ | Throw _ -> false
+  in
+  let rec fix () =
+    let fn b f =
+      if not (Hashtbl.mem tbl f.name) && code f.code then
+        (Hashtbl.add tbl f.name (); true)
+      else b
+    in
+    if List.fold_left fn false funs then fix ()
+  in
+  fix (); Hashtbl.mem tbl
+
+(** Print the code of a function. The result of [emit] is the set of the variables
+    used by the code, and a function to print it. *)
+let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> code -> unit =
+  fun allocates has_top top b c ->
+  let pr fmt = Printf.bprintf b fmt in
+  let may_alloc c = match c.alloc with
+    | `Yes   -> true
+    | `No    -> false
+    | `Fun f -> allocates f
+  in
+  let call c top =
+    let args = List.map print_op c.args in
+    let args = match c.alloc with
+      | `Fun f when not (has_top f) -> args
+      | _                           -> args @ [top]
+    in
+    Printf.sprintf "%s(%s)" c.fn (String.concat ", " args)
+  in
+  (* [fn top] prints a call where the variables of [live] are kept *)
+  let keep live fn =
+    let live = S.elements live in
+    match List.length live with
+    | 0 -> fn "top"
+    | n ->
+       List.iteri (fun i x -> pr "top[%d] = %s;\n" i x) live;
+       pr "top[%d] = FRAME(%d);\n" n n;
+       fn (Printf.sprintf "top + %d" (n+1));
+       List.iteri (fun i x -> pr "%s = top[%d];\n" x i) live
+  in
+  (* a function that does not allocate may have no [top] *)
+  let top = if top then "top" else "0" in
+  (* number of words allocated without any call *)
+  let rec run c = match c with
+    | Seq(Alloc(_,n,_,_,_),c)               -> n + 1 + run c
+    | Seq((Call _ | Lazy _ | Print _),_)    -> 0
+    | Seq(_,c)                              -> run c
+    | _                                     -> 0
+  in
+  let rec emit : bool -> S.t -> code -> S.t * (unit -> unit) =
+    fun reserved after c -> match c with
+    | Ret o        -> (ops [o] S.empty, fun () -> pr "return %s;\n" (print_op o))
+    | Tail c       ->
+       (ops c.args S.empty, fun () -> pr "return %s;%s\n" (call c top) c.pos)
+    | Yield _      -> assert false
+    | Test(o,c)    -> let (l, p) = emit reserved after c in (ops [o] l, p)
+    | Abort s      -> (S.empty, fun () -> pr "pml_abort(%s);\n" (quote s))
+    | Throw(k,o)   ->
+       (ops [Loc k; o] S.empty, fun () -> pr "restore(%s, %s);\n" k (print_op o))
+    | Join(x,c,d)  ->
+       let (ld, pd) = emit false after d in
+       let (lc, pc) = emit_to x (S.remove x ld) c in
+       (lc, fun () -> pr "val %s;\n{\n" x; pc (); pr "}\n"; pd ())
+    | Switch(e,l)  -> switch true e (List.map (fun (s,c) -> (s, emit false after c)) l)
+    | Seq(i,c)     -> seq reserved i c (fun r c -> emit r after c)
+
+  (* the result goes to the variable [x], [after] is what is used after *)
+  and emit_to x after c = match c with
+    | Yield o      -> (ops [o] after, fun () -> pr "%s = %s;\n" x (print_op o))
+    | Seq(i,c)     -> seq false i c (fun _ c -> emit_to x after c)
+    | Test(o,c)    -> let (l, p) = emit_to x after c in (ops [o] l, p)
+    | Join(y,c,d)  ->
+       let (ld, pd) = emit_to x after d in
+       let (lc, pc) = emit_to y (S.remove y ld) c in
+       (lc, fun () -> pr "val %s;\n{\n" y; pc (); pr "}\n"; pd ())
+    | Switch(e,l)  -> switch false e (List.map (fun (s,c) -> (s, emit_to x after c)) l)
+    | Ret _ | Tail _ -> assert false
+    | Abort _ | Throw _ -> emit false after c
+
+  and switch final e l =
+    let live = List.fold_left (fun s (_,(l,_)) -> S.union s l) S.empty l in
+    let print () = match e with
+      | None   ->
+         let last = List.length l - 1 in
+         let fn i (s,(_,p)) =
+           if i = 0 then pr "if (%s\n" s
+           else if i = last then pr "} else {%s\n" (if s = "" then s else " " ^ s)
+           else pr "} else if (%s\n" s;
+           p ()
+         in
+         List.iteri fn l; pr "}\n"
+      | Some e ->
+         pr "%s\n" e;
+         let fn (s,(_,p)) =
+           pr "%s\n" s; p ();
+           if not final then pr "break;\n";
+           pr "}\n"
+         in
+         List.iter fn l; pr "}\n"
+    in
+    (live, print)
+
+  and seq reserved i c emit =
+    let simple x args fn =
+      let (l, p) = emit reserved c in
+      (ops args (S.remove x l), fun () -> pr "val %s = %s;\n" x (fn ()); p ())
+    in
+    match i with
+    | Move(x,o)   -> simple x [o] (fun () -> print_op o)
+    | Load(x,o,i) -> simple x [o] (fun () -> Printf.sprintf "F(%s)[%d]" (print_op o) i)
+    | Dyn(x,o,i)  ->
+       simple x [o] (fun () -> Printf.sprintf "FIELD(%s, %d)" (print_op o) i)
+    | Arg(x,o)    -> simple x [o] (fun () -> Printf.sprintf "ARG(%s)" (print_op o))
+    | Store(x,i,o) ->
+       let (l, p) = emit reserved c in
+       (ops [Loc x; o] l, fun () -> pr "F(%s)[%d] = %s;\n" x i (print_op o); p ())
+    | Print s     ->
+       let (l, p) = emit false c in
+       (l, fun () -> pr "fputs(%s, stdout);\n" (quote s); p ())
+    | Lazy(x,o)   ->
+       let (l, p) = emit false c in
+       (ops [Loc x; o] l, fun () -> pr "set_lazy(%s, %s);\n" x (print_op o); p ())
+    | Spawn x     ->
+       let (l, p) = emit reserved c in
+       (S.add x l, fun () -> pr "spawn(%s);\n" x; p ())
+    | Call(r,cl)  ->
+       let (l, p) = emit false c in
+       let l = match r with None -> l | Some x -> S.remove x l in
+       let print top =
+         (match r with None -> () | Some x -> pr "val %s = " x);
+         pr "%s;%s\n" (call cl top) cl.pos
+       in
+       (ops cl.args l,
+        fun () -> if may_alloc cl then keep l print else print top; p ())
+    | Alloc(x,n,kind,fs,pos) ->
+       let (l, p) = emit true c in
+       let l = ops (List.map snd fs) (S.remove x l) in
+       let print () =
+         if not reserved then
+           begin
+             let size = n + 1 + run c in
+             pr "if (FULL(%d)) {\n" size;
+             keep l (fun top -> pr "pml_gc(%s, %d * sizeof(val));\n" top size);
+             pr "}\n"
+           end;
+         pr "val %s = alloc(%d, %s);%s\n" x n kind pos;
+         List.iter (fun (i,o) -> pr "F(%s)[%d] = %s;\n" x i (print_op o)) fs;
+         p ()
+       in
+       (l, print)
+  in
+  let (_, p) = emit false S.empty c in
+  p ()
+
+(** {5 From terms to low level code} *)
+
+(** What to do with the result of a term. *)
+type cont =
+  | Return
+  | Result                                 (** of a [Join] *)
+  | Bind of string option * (op -> code)   (** possible name of the variable *)
 
 let to_c : info -> out_channel -> unit = fun info ch ->
   let files = files info in
@@ -521,11 +752,6 @@ let to_c : info -> out_channel -> unit = fun info ch ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
   let used = used_vars files in
   let { arity; known } = calls info in
-  let decls = Buffer.create 10000 in
-  let codes = Buffer.create 10000 in
-  let structs = Buffer.create 1000 in
-  let max_size = ref 2 in
-  let alloc n = max_size := max n !max_size; Printf.sprintf "alloc(%d)" n in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
   let constrs = constrs info in
   let headed = headers info constrs in
@@ -542,252 +768,257 @@ let to_c : info -> out_channel -> unit = fun info ch ->
   in
   (* functions already translated, and constant closures that are used *)
   let done_ = Hashtbl.create 101 in
+  let funs = ref [] in
   let closures = Hashtbl.create 101 in
-  let const c = Hashtbl.replace closures c (); c in
-  let params n = String.concat ", " (List.init n (fun _ -> "val")) in
-  let pr = Printf.bprintf in
-  (* The result [e] of a term has no effect, except if it is a call. *)
-  let ret ?(call=false) ?(pos="") b dest e = match dest with
-    | Return   -> pr b "return %s;%s\n" e pos
-    | Assign x -> pr b "%s = %s;%s\n" x e pos
-    | Ignore   -> if call then pr b "%s;%s\n" e pos
+  (* true if there is a block in scope whose fields are not known yet *)
+  let filling = ref false in
+  let const c = Hashtbl.replace closures c (); Cst c in
+  (* Is the closure useless for a direct call ? *)
+  let direct l = l.laz = NoLz && closed l in
+  let return k o = match k with
+    | Return    -> Ret o
+    | Result    -> Yield o
+    | Bind(_,f) -> f o
   in
-  let atomic e =
-    let fn c = match c with
-      | 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> true
-      | _                                    -> false
-    in
-    List.for_all fn (List.of_seq (String.to_seq e))
-  in
-  let name b e =
-    if atomic e then e else let x = temp () in pr b "val %s = %s;\n" x e; x
-  in
-  (* Expression for a value. The blocks are allocated first, in the variable
-     [into] if it is given. *)
-  let rec valu ?into b v = match v with
-    | Var x           -> (match x.const with Some c -> const c | None -> vname x)
-    | Glob g          -> const (glob_expr g)
-    | Unit            -> "UNIT"
-    | Con(_,n,None)   -> Printf.sprintf "ATOM(%d)" n
-    | Con(k,n,Some v) ->
-       let start = if constrs.tagged k then 1 else 0 in
-       let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
-       let (start, size, fs) = match v with
-         | Rec(r,fs) when constrs.merged k c ->
+  let name k = match k with Bind(Some x,_) -> x | _ -> temp () in
+  let rec valu ?x v (k : op -> code) : code =
+    let x () = match x with Some x -> x | None -> temp () in
+    match v with
+    | Var y           ->
+       k (match y.const with Some c -> const c | None -> Loc (vname y))
+    | Glob g          -> k (const (glob_expr g))
+    | Unit            -> k (Cst "UNIT")
+    | Con(_,n,None)   -> k (Cst (Printf.sprintf "ATOM(%d)" n))
+    | Con(c,n,Some v) ->
+       let start = if constrs.tagged c then 1 else 0 in
+       let (start, size, fs) = match (v, c) with
+         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
             let start = if headed r then 1 else 0 in
             (start, Hashtbl.find info.layout.sizes r, fs)
          | _                                 -> (start, 1, [(0,v)])
        in
-       block ?into b (at k) (start + size) (header start n size) start fs
-    | Rec(k,fs)       ->
-       let size = Hashtbl.find info.layout.sizes k in
-       let start = if headed k then 1 else 0 in
-       block ?into b (at k) (start + size) (header start 0 size) start fs
-    | Lam l           -> closure ?into b (arity l.node) l
+       block (x ()) (at c) start n size fs k
+    | Rec(r,fs)       ->
+       let size = Hashtbl.find info.layout.sizes r in
+       block (x ()) (at r) (if headed r then 1 else 0) 0 size fs k
+    | Lam l           -> closure (x ()) (arity l.node) l k
 
-  (* The values are computed before the allocation, except if they may use it. *)
-  and block ?into b pos size words start fs =
-    let e = Printf.sprintf "%s;%s" (alloc size) pos in
-    let write x (i,e) = pr b "%s[%d] = %s;\n" x i e in
-    match into with
-    | Some x ->
-       pr b "%s = %s\n" x e;
-       let x' = Printf.sprintf "F(%s)" x in
-       List.iter (write x') words;
-       List.iter (fun (i,v) -> let e = valu b v in write x' (start+i, e)) fs; x
-    | None   ->
-       let fs = List.map (fun (i,v) -> let e = valu b v in (start+i, e)) fs in
-       let x = temp () in
-       pr b "val *%s = %s\n" x e;
-       List.iter (write x) (words @ fs); x
+  (* The fields are computed before the allocation, except in [fix]. *)
+  and block x pos start index size fs k =
+    values (List.map snd fs) (fun os ->
+      let fs = List.map2 (fun (i,_) o -> (start + i, o)) fs os in
+      let fs = header start index size @ holes start size fs in
+      Seq(Alloc(x, start + size, kind start, fs, pos), k (Loc x)))
+
+  and kind start = if start = 0 then "VALUES" else "SKIP"
 
   and header start index size =
-    if start = 0 then [] else [(0, Printf.sprintf "HEADER(%d, %d)" index size)]
+    if start = 0 then [] else [(0, Cst (Printf.sprintf "HEADER(%d, %d)" index size))]
 
-  and closure ?into b n l =
-    code n l;
-    if closed l then const (clos_expr l) else
-      begin
-        let slots = if l.laz then [(1, "UNIT"); (2, "UNIT")] else [] in
-        let start = 1 + List.length slots in
-        let fvs = List.mapi (fun i y -> (i, Var y)) (fvs_lam l []) in
-        let words = (0, Printf.sprintf "(val)%s" (code_name l)) :: slots in
-        block ?into b (at l.node) (start + List.length fvs) words start fvs
-      end
+  and holes start size fs =
+    let fn i = not (List.mem_assoc (start + i) fs) in
+    let hs = List.filter fn (List.init size (fun i -> i)) in
+    fs @ List.map (fun i -> (start + i, Cst "UNIT")) hs
 
-  (* C function for a function with [n] arguments. The last argument is the
-     closure, if it is needed. *)
-  and code n l =
+  and values vs k = match vs with
+    | []    -> k []
+    | v::vs -> valu v (fun o -> values vs (fun os -> k (o::os)))
+
+  and closure x n l k =
+    func n l;
+    if closed l then k (const (clos_expr l)) else
+      let fvs = List.map (fun y -> Loc (vname y)) (fvs_lam l []) in
+      let slots = if l.laz <> NoLz then [Cst "UNIT"; Cst "UNIT"] else [] in
+      let fs = Cst ("(val)" ^ code_name l) :: slots @ fvs in
+      let fs = List.mapi (fun i o -> (i,o)) fs in
+      let c = k (Loc x) in
+      let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
+      Seq(Alloc(x, List.length fs, "SKIP", fs, at l.node), c)
+
+  (* C function for a function with [n] arguments. *)
+  and func n l =
     if not (Hashtbl.mem done_ l.arg.id) then
       begin
-        Hashtbl.add done_ l.arg.id (n, l);
+        Hashtbl.add done_ l.arg.id ();
         let rec args n l acc = match (n, l.body) with
           | (1, t)            -> (List.rev (l.arg::acc), t)
           | (_, Valu(Lam l')) -> args (n-1) l' (l.arg::acc)
           | _                 -> assert false
         in
         let (xs, t) = args n l [] in
-        let names = List.map vname xs @ if direct l then [] else ["env"] in
-        let args = String.concat ", " (List.map ((^) "val ") names) in
-        pr decls "static val %s(%s);\n" (code_name l) (params (List.length names));
-        let b = Buffer.create 1000 in
         let save = !file in
-        begin
-          match l.node with
+        let where = match l.node with
           | Flow.Lam p when p <> ("",0,0) ->
              let (fn, pos) = position p in
-             pr b "/* %s, %s:%s */\n" l.fun_name fn pos;
-             file := fn
-          | _                             -> pr b "/* %s */\n" l.fun_name
-        end;
-        pr b "static val %s(%s) {\n" (code_name l) args;
-        let start = if l.laz then 3 else 1 in
-        let fn i y = pr b "val %s = F(env)[%d];\n" (vname y) (i+start) in
-        List.iteri fn (fvs_lam l []);
-        if l.laz then
-          begin
-            pr b "if (F(env)[1]) return F(env)[2];\nval r;\n";
-            term b (Assign "r") t;
-            pr b "F(env)[2] = r;\nF(env)[1] = ATOM(1);\nreturn r;\n"
-          end
-        else term b Return t;
-        pr b "}\n\n";
+             file := fn;
+             Printf.sprintf "%s, %s:%s" l.fun_name fn pos
+          | _                             -> l.fun_name
+        in
+        let start = if l.laz <> NoLz then 3 else 1 in
+        let body =
+          if l.laz = NoLz then term Return t else
+            Join("r", term Result t, Seq(Lazy("env", Loc "r"), Ret (Loc "r")))
+        in
+        let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
+        let (_, code) = List.fold_left fn (start, body) (fvs_lam l []) in
+        let code =
+          let get = Seq(Load("r", Loc "env", 2), Ret (Loc "r")) in
+          match l.laz with
+          | NoLz     -> code
+          | Lazy     -> Switch(None, [ ("IS_DONE(env)) {", get); ("", code) ])
+          | Parallel ->
+             let wait = { fn = "wait_task"; args = [Loc "env"]; alloc = `Yes; pos = "" } in
+             Switch(None, [ ("IS_DONE(env)) {", get)
+                          ; ("!take_task(env)) {", Tail wait)
+                          ; ("", code) ])
+        in
         file := save;
-        Buffer.add_buffer codes b
+        let closed = if closed l then Some (clos_expr l) else None in
+        funs := { name = code_name l; params = List.map vname xs; where; code
+                ; env = not (direct l); closed; lazy_ = l.laz } :: !funs
       end
 
-  (* Is the closure useless for a direct call ? *)
-  and direct l = not l.laz && closed l
-
-  (* Expression for the value of a term. *)
-  and expr b t = match t with
-    | Valu v       -> valu b v
-    | Fix(x,v)     -> fix b x v
-    | Proj(k,v,l)  -> proj b k v l
-    | _            -> let x = temp () in bind b x t; x
-
-  (* Definition of the C variable [x]. *)
-  and bind b x t = match t with
-    | Valu _
-    | Fix _
-    | Proj _       -> let e = expr b t in pr b "val %s = %s;\n" x e
-    | Appl(t,args) ->
-       let e = apply b t args in
-       pr b "val %s = %s;%s\n" x e (at_args args)
-    | Let(y,t,u)   -> let_ b y t; bind b x u
-    | Save _
-    | Delm _
-    | Rest _
-    | Case _
-    | Prnt _
-    | Fail _       -> pr b "val %s;\n" x; term b (Assign x) t
-
-  and at_args args = at (fst (List.nth args (List.length args - 1)))
-
-  and let_ b x t =
-    if x.const <> None then constant t
-    else if used x then bind b (vname x) t
-    else term b Ignore t
-
-  (* The value of a constant is already known, but not the code of functions. *)
-  and constant t = match t with
-    | Valu(Lam l)
-    | Fix(_,Lam l) -> code (arity l.node) l
-    | _            -> ()
-
-  and proj b k v l =
-    let e = valu b v in
-    let start = if headed k then 1 else 0 in
-    match Hashtbl.find_opt info.layout.projs k with
-    | Some (Some p) -> Printf.sprintf "F(%s)[%d]" e (start + p)
-    | Some None     ->
-       let i = Layout.M.find l info.layout.labels in
-       Printf.sprintf "FIELD(%s, %d)" (name b e) i
-    | None          -> fail b "unknown record"; "UNIT"
-
-  and apply b t args =
-    let args = List.rev_map (fun (k,u) -> (k, expr b u)) (List.rev args) in
-    let rec fn (h : unit -> string) t args = match args with
-      | []       -> h ()
-      | (k,_)::_ ->
-         match arity k with
-         | exception Not_found -> fail b "unknown function"; "UNIT"
-         | n                   ->
-         let (now, later) = (List.filteri (fun i _ -> i < n) args,
-                             List.filteri (fun i _ -> i >= n) args) in
-         let now = List.map snd now in
-         let (f, env) = match known k with
-           | Some l when direct l ->
-              begin
-                match t with
-                | Valu(Var _ | Glob _) -> ()
-                | Valu(Lam l)          -> code (arity l.node) l
-                | _                    -> ignore (h ())
-              end;
-              (code_name l, [])
-           | Some l               -> (code_name l, [h ()])
-           | None                 ->
-              let h = name b (h ()) in
-              (Printf.sprintf "((val (*)(%s))F(%s)[0])" (params (n+1)) h, [h])
-         in
-         let e = Printf.sprintf "%s(%s)" f (String.concat ", " (now @ env)) in
-         if later = [] then e else
-           begin
-             let y = temp () in
-             pr b "val %s = %s;\n" y e; fn (fun () -> y) (Valu Unit) later
-           end
-    in
-    fn (fun () -> expr b t) t args
-
-  and fix b x v = match v with
-    | _ when x.const <> None -> valu b v
-    | Lam _ | Con _ | Rec _  ->
-       pr b "val %s;\n" (vname x);
-       let e = valu ~into:(vname x) b v in
-       if e <> vname x then pr b "%s = %s;\n" (vname x) e;
-       vname x
-    | _                      -> valu b v
-
-  and term b dest t = match t with
-    | Valu _
-    | Fix _
-    | Proj _         -> let e = expr b t in ret b dest e
-    | Appl(t,args)   -> let e = apply b t args in ret ~call:true ~pos:(at_args args) b dest e
-    | Let(x,t,u)     -> let_ b x t; term b dest u
-    | Save l         ->
-       let e = closure b 1 l in
-       ret ~call:true b dest (Printf.sprintf "save(%s, %s)" (fun_name l) e)
-    | Delm l         ->
-       let e = closure b 1 l in
-       ret ~call:true b dest (Printf.sprintf "delim(%s, %s)" (fun_name l) e)
-    | Rest(x,t)      -> let e = expr b t in pr b "restore(%s, %s);\n" (vname x) e
-    | Case(k,v,bs)   -> case b dest k v bs
-    | Prnt s         -> pr b "fputs(%s, stdout);\n" (quote s); ret b dest "UNIT"
-    | Fail s         -> fail b s
-
-  and fail b s = pr b "pml_abort(%s);\n" (quote s)
-
-  (* The C function with the closure as last argument. *)
+  (* The C function with the closure as argument. *)
   and fun_name l =
     if direct l then (ignore (const (clos_expr l)); code_name l ^ "_env")
     else code_name l
 
-  and case b dest k v bs =
-    let e = valu b v in
-    let x = if List.length bs > 1 || List.exists (fun (_,y,_) -> used y) bs then
-              name b e else e in
-    let bs = List.map (fun (c,y,t) -> (c, y, t, constrs.shape k c)) bs in
-    let tagged = constrs.tagged k in
-    let start = if tagged then 1 else 0 in
-    let branch (c,y,t,s) =
-      let arg = match s with
-        | Atoms                          -> "UNIT"
-        | _ when constrs.merged k c      -> x
-        | Blocks                         -> Printf.sprintf "F(%s)[%d]" x start
-        | Both                           -> Printf.sprintf "ARG(%s)" x
+  and term k t : code = match t with
+    | Valu v       -> (match k with
+                       | Bind(Some x,_) -> valu ~x v (return k)
+                       | _              -> valu v (return k))
+    | Fix(x,v)     -> fix k x v
+    | Appl(t,args) -> apply k t args
+    | Let(y,t,u)   ->
+       let u () = term k u in
+       if y.const <> None then (constant t; u ())
+       else if used y then
+         let x = vname y in
+         let fn o = if o = Loc x then u () else Seq(Move(x,o), u ()) in
+         term (Bind(Some x, fn)) t
+       else term (Bind(None, fun _ -> u ())) t
+    | Save l       -> closure (temp ()) 1 l (fun o -> call k "save" l o)
+    | Delm l       -> closure (temp ()) 1 l (fun o -> call k "delim" l o)
+    | Rest(x,t)    -> term (Bind(None, fun o -> Throw(vname x, o))) t
+    | Proj(p,v,l)  ->
+       valu v (fun o ->
+         let start = if headed p then 1 else 0 in
+         let x = name k in
+         match Hashtbl.find_opt info.layout.projs p with
+         | Some (Some i) -> Seq(Load(x, o, start + i), return k (Loc x))
+         | Some None     ->
+            let i = Layout.M.find l info.layout.labels in
+            Seq(Dyn(x, o, i), return k (Loc x))
+         | None          -> Abort "unknown record")
+    | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
+    | Prnt s       -> Seq(Print s, return k (Cst "UNIT"))
+    | Fail s       -> Abort s
+
+  and call k fn l o =
+    let c = { fn; args = [Cst (fun_name l); o]; alloc = `Yes; pos = "" } in
+    result k c
+
+  and result k c = match k with
+    | Return    -> Tail c
+    | Result
+    | Bind _    -> let x = name k in Seq(Call(Some x, c), return k (Loc x))
+
+  (* The value of a constant is already known, but not the code of functions. *)
+  and constant t = match t with
+    | Valu(Lam l)
+    | Fix(_,Lam l) -> func (arity l.node) l
+    | _            -> ()
+
+  and fix k x v = match v with
+    | _ when x.const <> None -> constant (Fix(x,v)); valu (Var x) (return k)
+    | Lam _                  -> valu ~x:(vname x) v (return k)
+    | Con _ | Rec _          -> fix_block k (vname x) v
+    | _                      -> valu v (return k)
+
+  (* The block is allocated first, because the fields contain its address. There is
+     no call before the end. *)
+  and fix_block k x v =
+    let start_of v = match v with
+      | Con(c,_,_) -> if constrs.tagged c then 1 else 0
+      | Rec(r,_)   -> if headed r then 1 else 0
+      | _          -> 0
+    in
+    let (start, index, size, fs, pos) = match v with
+      | Con(c,n,Some (Rec(r,fs) as w))
+           when constrs.merged c (match c with Flow.Con(_,s) -> s | _ -> "") ->
+         (start_of w, n, Hashtbl.find info.layout.sizes r, fs, at c)
+      | Con(c,n,Some w)  -> (start_of v, n, 1, [(0,w)], at c)
+      | Rec(r,fs)        -> (start_of v, 0, Hashtbl.find info.layout.sizes r, fs, at r)
+      | _                -> (0, 0, 0, [], "")
+    in
+    if size = 0 then valu v (return k) else
+    let rec fill fs = match fs with
+      | []        -> filling := false; return k (Loc x)
+      | (i,v)::fs -> filling := true; valu v (fun o -> Seq(Store(x, start + i, o), fill fs))
+    in
+    let init = header start index size @ holes start size [] in
+    Seq(Alloc(x, start + size, kind start, init, pos), fill fs)
+
+  (* The arguments are evaluated from right to left, then the function. *)
+  and apply k t args =
+    let rec eval args acc k = match args with
+      | []        -> k acc
+      | (n,u)::l  -> term (Bind(None, fun o -> eval l ((n,o)::acc) k)) u
+    in
+    let rec fn (head : (op -> code) -> code) t args =
+      let (n,_) = List.hd args in
+      match arity n with
+      | exception Not_found -> Abort "unknown function"
+      | n'                  ->
+      let now = List.filteri (fun i _ -> i < n') args in
+      let later = List.filteri (fun i _ -> i >= n') args in
+      let pos = at (fst (List.nth now (n' - 1))) in
+      let args = List.map snd now in
+      let next c =
+        if later = [] then result k c else
+          let x = temp () in
+          Seq(Call(Some x, c), fn (fun k -> k (Loc x)) (Valu Unit) later)
       in
-      if used y then pr b "val %s = %s;\n" (vname y) arg;
-      term b dest t
+      match known n with
+      | Some l when direct l ->
+         let c = { fn = code_name l; args; alloc = `Fun (code_name l); pos } in
+         begin
+           match t with
+           | Valu(Var _ | Glob _) -> next c
+           | Valu(Lam l)          -> func (arity l.node) l; next c
+           | _                    -> head (fun _ -> next c)
+         end
+      | Some l               ->
+         let f = code_name l in
+         head (fun h -> next { fn = f; args = args @ [h]; alloc = `Fun f; pos })
+      | None                 ->
+         let types = String.concat ", " (List.init (n'+1) (fun _ -> "val")) in
+         head (fun h ->
+           let fn = Printf.sprintf "((val (*)(%s, val *))F(%s)[0])" types
+                      (print_op h) in
+           next { fn; args = args @ [h]; alloc = `Yes; pos })
+    in
+    eval (List.rev args) [] (fun args -> fn (fun k -> term (Bind(None,k)) t) t args)
+
+  and case k c o bs =
+    match (k, bs) with
+    | (Bind(x,f), _::_::_) ->
+       let x = match x with Some x -> x | None -> temp () in
+       Join(x, case Result c o bs, f (Loc x))
+    | _                    ->
+    let x = print_op o in
+    let bs = List.map (fun (s,y,t) -> (s, y, t, constrs.shape c s)) bs in
+    let tagged = constrs.tagged c in
+    let branch (s,y,t,shape) =
+      let start = if tagged then 1 else 0 in
+      let y = vname y and use = used y in
+      let t () = term k t in
+      if not use then t () else
+        match shape with
+        | Atoms                        -> Seq(Move(y, Cst "UNIT"), t ())
+        | _ when constrs.merged c s    -> Seq(Move(y, o), t ())
+        | Blocks                       -> Seq(Load(y, o, start), t ())
+        | Both                         -> Seq(Arg(y, o), t ())
     in
     let all s = List.for_all (fun (_,_,_,r) -> r = s) bs in
     let tag () =
@@ -795,12 +1026,12 @@ let to_c : info -> out_channel -> unit = fun info ch ->
       else if tagged then
         Printf.sprintf (if all Blocks then "BLOCK_INDEX(%s)" else "INDEX(%s)") x
       else
-        let (c,_,_,_) = List.find (fun (_,_,_,s) -> s = Blocks) bs in
-        Printf.sprintf "(IS_ATOMIC(%s) ? ATOM_INDEX(%s) : %d)" x x (index info c)
+        let (s,_,_,_) = List.find (fun (_,_,_,s) -> s = Blocks) bs in
+        Printf.sprintf "(IS_ATOMIC(%s) ? ATOM_INDEX(%s) : %d)" x x (index info s)
     in
-    let comment c = Printf.sprintf "/* %s */" c in
+    let comment s = Printf.sprintf "/* %s */" s in
     match bs with
-    | []        -> fail b "unknown constructor"
+    | []        -> Abort "unknown constructor"
     | [br]      -> branch br
     | [(c1,_,_,s1) as b1; (c2,_,_,s2) as b2]  ->
        let test = match (s1, s2) with
@@ -808,84 +1039,103 @@ let to_c : info -> out_channel -> unit = fun info ch ->
          | (Blocks, Atoms ) -> Printf.sprintf "!IS_ATOMIC(%s)" x
          | _                -> Printf.sprintf "%s == %d" (tag ()) (index info c1)
        in
-       pr b "if (%s) { %s%s\n" test (comment c1) (at k);
-       branch b1;
-       pr b "} else { %s\n" (comment c2);
-       branch b2;
-       pr b "}\n"
+       Test(o, Switch(None, [ (Printf.sprintf "%s) { %s%s" test (comment c1) (at c)
+                              , branch b1)
+                            ; (comment c2, branch b2) ]))
     | _         ->
-       pr b "switch (%s) {%s\n" (tag ()) (at k);
-       let fn i ((c,_,_,_) as br) =
-         if i = List.length bs - 1 then pr b "default: { %s\n" (comment c)
-         else pr b "case %d: { %s\n" (index info c) (comment c);
-         branch br;
-         if dest <> Return then pr b "break;\n";
-         pr b "}\n"
+       let last = List.length bs - 1 in
+       let fn i ((s,_,_,_) as br) =
+         if i = last then (Printf.sprintf "default: { %s" (comment s), branch br)
+         else (Printf.sprintf "case %d: { %s" (index info s) (comment s), branch br)
        in
-       List.iteri fn bs;
-       pr b "}\n"
+       Test(o, Switch(Some (Printf.sprintf "switch (%s) {%s" (tag ()) (at c)),
+                      List.mapi fn bs))
   in
   (* Each file is a structure, with a function to compute its fields. *)
-  let main = Buffer.create 1000 in
-  let file (f, defs) =
+  let structs = Buffer.create 1000 in
+  let pr = Printf.bprintf in
+  (* instructions of the main function, last first *)
+  let main = ref [] in
+  let do_file (f, defs) =
     file := f;
-    let name = ascii f in
-    let b = Buffer.create 1000 in
-    let fields = ref [] in
-    let def g =
-      match g.gconst with
-      | Some _ -> constant g.gterm
-      | None   ->
-         fields := Printf.sprintf "val %s;" g.gname :: !fields;
-         let (_, pos) = position (g.gfile, g.gpos, 0) in
-         pr b "{ /* %s */\n" pos;
-         term b (Assign (glob_expr g)) g.gterm;
-         pr b "}\n"
+    let fields = List.filter (fun g -> g.gconst = None) defs in
+    let set g =
+      let (_, pos) = position (g.gfile, g.gpos, 0) in
+      let code = term Return g.gterm in
+      let name = Printf.sprintf "init_%s" g.gname in
+      let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
+      funs := { name; params = []; env = false; where; code; closed = None
+              ; lazy_ = NoLz } :: !funs;
+      main := `Def(glob_expr g, name) :: !main
     in
-    List.iter def defs;
-    if !fields <> [] then
+    if fields <> [] then
       begin
+        let fs = List.map (fun g -> Printf.sprintf "val %s;" g.gname) fields in
         pr structs "/* %s */\nstatic struct {\n%s\n} %s;\n\n" f
-          (String.concat "\n" (List.rev !fields)) name;
-        pr codes "/* %s */\nstatic void init_%s(void) {\n" f name;
-        Buffer.add_buffer codes b;
-        pr codes "}\n\n";
-        pr main "init_%s();\n" name
-      end
+          (String.concat "\n" fs) (ascii f);
+        main := `File f :: !main
+      end;
+    List.iter (fun g -> if g.gconst <> None then constant g.gterm else set g) defs
   in
-  List.iter file files;
-  (* Constant closures, for the functions that are also used as values. *)
-  let clos _ (n, l) =
-    if closed l && Hashtbl.mem closures (clos_expr l) then
-      begin
-        let slots = if l.laz then ", UNIT, UNIT" else "" in
-        if direct l then
-          begin
-            let xs = List.init n (Printf.sprintf "x%d") in
-            pr decls "static val %s_env(%s, val env) {\nreturn %s(%s);\n}\n"
-              (code_name l) (String.concat ", " (List.map ((^) "val ") xs))
-              (code_name l) (String.concat ", " xs)
-          end;
-        pr decls "static val %s[] = { (val)%s%s };\n" (clos_name l)
-          (if direct l then code_name l ^ "_env" else code_name l) slots
-      end
+  List.iter do_file files;
+  let funs = List.rev !funs in
+  let allocates = allocating funs in
+  let protos = Buffer.create 10000 in
+  let codes = Buffer.create 100000 in
+  let envs = List.filter (fun f -> f.env) funs in
+  let has_top f = allocates f || List.exists (fun g -> g.name = f) envs in
+  let print f =
+    let top = has_top f.name in
+    let ps = f.params @ (if f.env then ["env"] else []) in
+    let types = List.map (fun _ -> "val") ps @ if top then ["val *"] else [] in
+    let args = List.map ((^) "val ") ps @ if top then ["val *top"] else [] in
+    let list l = if l = [] then "void" else String.concat ", " l in
+    pr protos "static val %s(%s);\n" f.name (list types);
+    pr codes "/* %s */\nstatic val %s(%s) {\n" f.where f.name (list args);
+    print_code allocates has_top top codes f.code;
+    pr codes "}\n\n";
+    (* constant closure *)
+    match f.closed with
+    | Some c when Hashtbl.mem closures c ->
+       let name =
+         if f.env then f.name else
+           begin
+             let xs = List.mapi (fun i _ -> Printf.sprintf "x%d" i) f.params in
+             pr protos "static val %s_env(%s, val env, val *top) {\nreturn %s(%s);\n}\n"
+               f.name (String.concat ", " (List.map ((^) "val ") xs)) f.name
+               (String.concat ", " (xs @ if top then ["top"] else []));
+             f.name ^ "_env"
+           end
+       in
+       let (size, slots) = if f.lazy_ <> NoLz then (3, ", UNIT, UNIT") else (1, "") in
+       pr protos "static val %s_clos[] = { WORD(%d, STATIC), (val)%s%s };\n"
+         f.name size name slots
+    | _                                  -> ()
   in
-  Hashtbl.iter clos done_;
-  pr main "return 0;\n}\n";
+  List.iter print funs;
+  pr protos "\n";
+  let all = Buffer.create 100000 in
+  Buffer.add_buffer all structs;
+  Buffer.add_buffer all protos;
+  Buffer.add_buffer all codes;
+  pr all "int main(int argc, char **argv) {\nval *top = pml_init(argv);\n";
+  let fn i = match i with
+    | `File f       ->
+       pr all "/* %s */\nadd_static(&%s, sizeof(%s));\n" f (ascii f) (ascii f)
+    | `Def(e, name) ->
+       pr all "%s = %s(%s);\n" e name (if allocates name then "top" else "")
+  in
+  List.iter fn (List.rev !main);
+  pr all "return 0;\n}\n";
+  if List.exists (fun f -> f.lazy_ = Parallel) funs then
+    output_string ch "#define PARALLEL\n";
   output_string ch Runtime.code;
   output_string ch "\n/* Program */\n\n";
-  let head = Buffer.create 100 in
-  pr head "int main(int argc, char **argv) {\npml_init(argv, %d);\n" !max_size;
-  Buffer.add_buffer head main;
-  pr decls "\n";
-  let all = Buffer.create 100000 in
-  List.iter (Buffer.add_buffer all) [structs; decls; codes; head];
   indent ch all
 
 (** {5 Main function} *)
 
-let cc   = ref "cc -O2 -fno-strict-aliasing"
-let nogc = ref false
+let cc = ref "cc -O2 -fno-strict-aliasing -pthread"
 
 let compile : Flow_abs.edges -> unit = fun edges ->
   match !output with
@@ -925,9 +1175,8 @@ let compile : Flow_abs.edges -> unit = fun edges ->
     begin
       let tmp = Filename.temp_file "pml" ".c" in
       to_file tmp;
-      let opts = if !nogc then "-DPML_NOGC" else "-lgc" in
-      let cmd = Printf.sprintf "%s -o %s %s %s" !cc (Filename.quote fn)
-                  (Filename.quote tmp) opts in
+      let cmd = Printf.sprintf "%s -o %s %s" !cc (Filename.quote fn)
+                  (Filename.quote tmp) in
       let r = Sys.command cmd in
       if r = 0 then Sys.remove tmp else
         (Output.err_msg "The C compiler failed on %s." tmp; exit 1)

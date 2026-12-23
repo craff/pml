@@ -24,8 +24,8 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
                           let x = copy_var x (mk_free V) (name_of x) in
                           term_erasure (bndr_subst b (mk_free V x))
                         in vlabs (Flow.lam (fst b) pos) (binder_name (snd b)) f
-                     | Lazy ->
-                        vlazy (Flow.lam (fst b) pos)
+                     | Lazy | Parallel ->
+                        vlazy (Flow.lam (fst b) pos) l
                           (term_erasure (bndr_subst b (Reco A.empty)))
                    end
   | Cons(c,v)   -> vcons (Flow.cons pos c.elt) c.elt (valu_erasure v)
@@ -57,7 +57,7 @@ and     term_erasure : term -> e_tbox = fun t ->
   | Valu(v)     -> tvalu (valu_erasure v)
   | Appl(t,u,l) -> begin
                      match l with
-                     | Lazy -> tfrce (Flow.app pos (fun_name t)) (term_erasure t)
+                     | Lazy | Parallel -> tfrce (Flow.app pos (fun_name t)) (term_erasure t)
                      | NoLz ->
                         match t.elt, u.elt with
                         | Valu{elt= LAbs(_,b,_)}, Hint({elt = Sugar;_},_)
@@ -141,9 +141,9 @@ let rec to_valu : e_valu -> vbox = fun v ->
                     let x = copy_var x mk_vvari (name_of x) in
                     to_term (subst b (mk_vvari x))
                   in labs no_pos NoLz None (Pos.none (binder_name b)) f
-  | VLazy(_,e)   -> begin
+  | VLazy(_,l,e) -> begin
                     match !e with
-                    | Frz t -> labs no_pos Lazy None
+                    | Frz t -> labs no_pos l None
                                  (Pos.none "_") (fun _ -> to_term t)
                     | Val v -> to_valu v
                   end

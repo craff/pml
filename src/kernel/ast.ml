@@ -14,8 +14,13 @@ module A = Assoc
 (** {6 Main abstract syntax tree type} *)
 
 (** lazy type constructor reuses application, lambda and function type,
-    anotated with the Lazy constant. In this case, argument is always unit *)
-type laz = NoLz | Lazy
+    anotated with the Lazy constant. In this case, argument is always unit.
+    Parallel is Lazy for a value that may be computed by another thread. The order of
+    the constructors is the inverse of inclusion for types. *)
+type laz = NoLz | Lazy | Parallel
+
+(** Parallel and lazy terms are equivalent. *)
+let term_laz = function Parallel -> Lazy | l -> l
 
 (** the hint for the proof checkee *)
 type 'a hint_elt =
@@ -301,7 +306,7 @@ and e_lazy = Frz of e_term | Val of e_valu
 and e_valu =
   | VVari of e_valu Bindlib.var
   | VLAbs of Flow.t * (e_valu, e_term) binder
-  | VLazy of Flow.t * e_lazy ref
+  | VLazy of Flow.t * laz * e_lazy ref
   | VCons of Flow.t * string * e_valu
   | VReco of Flow.t * e_valu A.t
   | VVdef of value

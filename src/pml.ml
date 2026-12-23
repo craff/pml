@@ -39,9 +39,6 @@ let files =
       , Arg.Set_string Compile.cc
       , Printf.sprintf "cmd C compiler and its options (default: %s)."
           !Compile.cc )
-    ; ( "--no-gc"
-      , Arg.Set Compile.nogc
-      , " Compile without garbage collector." )
     ; ( "--log-file"
       , Arg.String(Log.with_file)
       , "file Write logs to the provided file." )

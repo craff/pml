@@ -243,7 +243,9 @@ and fix_schema =
      the only part of the judgment which can contain parameters. *)
 
 and sbndr =
-  | Cst : p ex loc * p ex loc -> sbndr
+  | Cst : (v ex, p ex loc * p ex loc) binder -> sbndr
+  (** "x ∈ a ⊂ b" where the subject x is bound in a and b. Restrictions on the
+      left are conditions on x, those on the right are conclusions. *)
   | Bnd : 'a sort * ('a ex, sbndr) binder -> sbndr
 
 and sub_schema =
@@ -514,8 +516,8 @@ let such : type a b. pos -> a v_or_t -> b desc -> such_var box
     let fn sv b = Pos.in_pos p (Such(t,d,{opt_var = sv; binder = b})) in
     box_apply2 fn sv (aux f)
 
-let cst : pbox -> pbox -> sbndr box =
-  fun a b -> box_apply2 (fun a b -> Cst(a,b)) a b
+let cst : v var -> pbox -> pbox -> sbndr box = fun x a b ->
+  box_apply (fun f -> Cst(f)) (bind_var x (box_pair a b))
 
 let bnd : type a.a sort -> string -> (a var -> sbndr box) -> sbndr box =
   fun s x f ->

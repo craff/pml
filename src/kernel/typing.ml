@@ -268,7 +268,9 @@ type ctxt  =
   ; memo      : memo_tmp
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
-  ; totality  : Effect.t }
+  ; totality  : Effect.t
+  (* position of the macro that is being typed *)
+  ; macro     : pos }
 
 let empty_ctxt ?(memo=empty_memo_tbl ()) () =
   { uvarcount = ref 0
@@ -288,7 +290,8 @@ let empty_ctxt ?(memo=empty_memo_tbl ()) () =
   ; pretty    = []
   ; memo      = (memo, [])
   (* Loop and CallCC not allowed at toplevel *)
-  ; totality  = Effect.(known[]) }
+  ; totality  = Effect.(known[])
+  ; macro     = no_pos }
 
 let add_pretty ctx known p =
   if known then ctx else { ctx with pretty = p :: ctx.pretty }
@@ -412,6 +415,17 @@ let print_goal ctx str pos c =
       Print.pretty ctx.pretty;
       Format.printf "|- %a\n%!" Print.ex c;
     end
+
+(* Is the first position inside the second one ? *)
+let inside : pos -> pos -> bool = fun p q ->
+  has_pos p && Pacomb.Input.filename p.infos = Pacomb.Input.filename q.infos
+  && q.offset_start <= p.offset_start && p.offset_end <= q.offset_end
+
+(* Inside a macro, we keep the position of its use, except for its arguments. *)
+let in_macro : ctxt -> pos -> ctxt = fun ctx p ->
+  if has_pos p && (not (has_pos ctx.macro) || inside p ctx.macro) then
+    { ctx with macro = p }
+  else ctx
 
 let learn_nobox : ctxt -> valu -> ctxt = fun ctx v ->
   let (known, equations) = add_nobox v ctx.equations in
@@ -1847,6 +1861,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
     match v.elt with
     (* Higher-order application. *)
     | HApp(_,_,_) ->
+       let ctx = in_macro ctx v.pos in
        let (_, _, r) = type_valu ctx (Norm.whnf v) c in r
     (* λ-abstraction. *)
     | LAbs(ao,f,l)  ->
@@ -2110,8 +2125,10 @@ and is_typed : type a. a v_or_t -> a ex loc -> bool = fun t e ->
 and warn_unreachable ctx t =
   if not (is_scis t) && not ctx.auto.doing then
     begin
-      if has_pos t.pos then
-        wrn_msg "unreachable code %a" Pos.print_wrn_pos t.pos
+      let p = ctx.macro in
+      let p = if has_pos p && not (inside t.pos p) then p else t.pos in
+      if has_pos p then
+        wrn_msg "unreachable code %a" Pos.print_wrn_pos p
       else
         wrn_msg "unreachable code..."
 
@@ -2127,6 +2144,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     match t.elt with
     (* Higher-order application. *)
     | HApp(_,_,_) ->
+        let ctx = in_macro ctx t.pos in
         let (_,_,r) = type_term ctx (Norm.whnf t) c in r
     (* Value. *)
     | Valu(v)     ->
@@ -2315,6 +2333,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        Typ_Chck(p, type_term ctx t c)
     (* Definition. *)
     | HDef(_,d)   ->
+       let ctx = in_macro ctx t.pos in
        let (_,_,r) = type_term ctx d.expr_def c in r
     (* Goal. *)
     | Goal(_,str,NoCB) ->

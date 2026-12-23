@@ -51,5 +51,15 @@ let rec print_nat n = match n with
   | B0 p -> print_nat p; print_string "0"
   | B1 p -> print_nat p; print_string "1"
 let dble = double
-let ten () = dble (succ (dble (dble (succ (dble Zero)))))
-let _ = print_nat (times (fun _ -> fact (ten ())) Zero); print_string "\n"
+let n10 = dble (succ (dble (dble (succ (dble Zero)))))
+let n20 = dble n10
+let n30 = add n10 n20
+let n50 = add n20 n30
+let n100 = dble n50
+let n1000 = mul n10 n100
+let _ = print_nat (fact n10); print_string "\n"
+let _ = print_nat (fact n20); print_string "\n"
+let _ = print_nat (fact n30); print_string "\n"
+let _ = print_nat (fact n50); print_string "\n"
+let _ = print_nat (fact n100); print_string "\n"
+let _ = print_nat (fact n1000); print_string "\n"

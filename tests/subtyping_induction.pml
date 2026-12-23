@@ -41,8 +41,20 @@ assert ¬ ∀s:τ,∀a:ο, vec⟨a,s⟩ ⊂ wrong_cons⟨a,s⟩
 // Induction where the index of the type on the left changes.
 assert ∀s:τ,∀a:ο, slist⟨a,s⟩ ⊂ list⟨a⟩
 
-// Still not proved: this requires to find the witness for l.
-assert ? ∀s:τ,∀a:ο, slist⟨a,s⟩ ⊂ vec⟨a,s⟩
+// The conclusion of the induction hypothesis on the tail is needed.
+assert ∀s:τ,∀a:ο, slist⟨a,s⟩ ⊂ vec⟨a,s⟩
+assert ¬ ∀s:τ,∀a:ο, slist⟨a,s⟩ ⊂ vec⟨a,S[s]⟩
+assert ¬ ∀s:τ,∀a:ο, list⟨a⟩ ⊂ vec⟨a,s⟩
+assert ¬ ∀s:τ,∀a:ο, wrong_nil⟨a,s⟩ ⊂ vec⟨a,s⟩
+assert ¬ ∀s:τ,∀a:ο, wrong_cons⟨a,s⟩ ⊂ vec⟨a,s⟩
+
+// What is learned in one case or under an hypothesis stays there.
+assert ∀s:τ, { f : (nat | s ≡ Zero) } ⊂ ({ f : nat } | s ≡ Zero)
+assert ¬ ∀s:τ, { f : [ A of ({} | s ≡ Zero) ; B ] }
+             ⊂ ({ f : [ A ; B ] } | s ≡ Zero)
+assert ¬ ∀s:τ, { f : nat } ⊂ ({ f : s ≡ Zero ↪ nat } | s ≡ Zero)
+assert ¬ ∀s:τ, { f : nat ⇒ (nat | s ≡ Zero) }
+             ⊂ ({ f : nat ⇒ nat } | s ≡ Zero)
 
 // Induction where the condition on the subject is not preserved: it is about
 // the root of the tree, and it must be forgotten.
@@ -66,3 +78,9 @@ type rec st⟨a,c⟩ = [ Nil; Node of
 
 assert ∀a,∀c, st⟨a,c⟩ ⊂ bt⟨a⟩
 assert ∀a:ο,∀c,∀e:τ, (∃t:ι, t∈(st⟨a,c⟩ | for_all (λx.is_Ls (c x e)) t)) ⊂ bt⟨a⟩
+
+// Restrictions with unification variables: they must all be proved.
+assert { f : nat } ⊂ (∃p:τ, ({ f : nat } | p ≡ Zero))
+assert ¬ { f : nat } ⊂ (∃p:τ, ({ f : nat } | S[p] ≡ Zero))
+assert ¬ { f : nat } ⊂ (∃p:τ, (({ f : nat } | p ≡ S[Zero]) | p ≡ Zero))
+assert ¬ { f : nat } ⊂ (∃p:τ, (({ f : nat } | p ≡ Zero) | S[Zero] ≡ Zero))

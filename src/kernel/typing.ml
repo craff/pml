@@ -256,6 +256,12 @@ type ctxt  =
   (* terms denoting the current subject of subtyping, and what has been
      learned from the type on the left since we have this subject *)
   ; subject   : term list * rel list
+  (* relations established by the current subtyping proof: what is learned from
+     the type on the left and the conclusions of the induction hypotheses *)
+  ; concls    : rel list ref
+  (* what remains to be proved about the current subject: restrictions of the
+     type on the right *)
+  ; goals     : rel list
   ; top_ih    : Scp.index * ordi array
   ; add_calls : (unit -> unit) list ref
   ; auto      : auto_ctxt
@@ -273,6 +279,8 @@ let empty_ctxt ?(memo=empty_memo_tbl ()) () =
   ; sub_ihs   = []
   ; sub_adone = []
   ; subject   = ([], [])
+  ; concls    = ref []
+  ; goals     = []
   ; top_ih    = (Scp.root, [| |])
   ; add_calls = ref []
   ; auto      = auto_empty ()
@@ -419,9 +427,14 @@ let set_subject : ctxt -> term -> ctxt = fun ctx t ->
   if List.exists (fun u -> t == u || eq_expr t u) (fst ctx.subject) then ctx
   else { ctx with subject = ([t], []) }
 
+(* To use when something is assumed that does not follow from the type on the
+   left: what is established after that can not be used outside. *)
+let local_concls : ctxt -> ctxt = fun ctx -> { ctx with concls = ref [] }
+
 (* Learn a relation as a property of the current subject. *)
 let learn_fact : ctxt -> rel -> ctxt = fun ctx c ->
   let (ts, cs) = ctx.subject in
+  ctx.concls := c :: !(ctx.concls);
   learn { ctx with subject = (ts, c :: cs) } c
 
 (* Learn that the current subject is equal to a term. *)
@@ -659,6 +672,58 @@ let is_sized : prop -> bool = fun a ->
   | FixN(_,o,_,_) -> not (is_conv o)
   | _             -> false
 
+(* Put back the delayed goals in the type on the right. *)
+let rest_goals : ctxt -> prop -> prop = fun ctx b ->
+  List.fold_left (fun b e -> Pos.none (Rest(b,e))) b ctx.goals
+
+let has_goals : ctxt -> prop -> bool = fun ctx b ->
+  match b.elt with
+  | Rest _ -> true
+  | _      -> ctx.goals <> []
+
+(* Prove the delayed goals, knowing [cs] and that [t] has type [a]. *)
+let prove_goals : ctxt -> rel list -> term -> prop -> ctxt = fun ctx cs t a ->
+  let rec fn ctx = function
+    | []       -> ()
+    | e::goals ->
+       (* To instantiate the unification variables of [e], we may need the next
+          goals (typically that they are values). They do not depend on [e]. *)
+       let ctx_e =
+         if rel_uvars e = [] then ctx
+         else try List.fold_left learn ctx (List.rev goals)
+              with Contradiction -> ctx
+       in
+       prove ~blocked:ctx.auto.auto ctx_e.equations ctx.auto.old e;
+       fn ctx goals
+  in
+  if ctx.goals <> [] then
+    begin
+      try fn (learn_equivalences_term (List.fold_left learn ctx cs) t a) ctx.goals
+      with Contradiction -> ()
+    end;
+  { ctx with goals = [] }
+
+(* Prove the goals that do not need a reasoning by cases, to do it only once. *)
+let prove_general_goals : ctxt -> ctxt = fun ctx ->
+  let needs_cases e =
+    let st = save_time ctx.equations in
+    try prove ~blocked:false ctx.equations ctx.auto.old e; false
+    with Failed_to_prove _ -> UTimed.Time.rollback st; true
+  in
+  { ctx with goals = List.filter needs_cases ctx.goals }
+
+(* "x ∈ ∃l, l ∈ b(l)" is equivalent to "x ∈ b(x)" when x is a value. *)
+let self_exists : term -> prop -> prop option = fun t b ->
+  match (Norm.whnf t).elt, b.elt with
+  | Valu v, Exis(V,f) ->
+     let rec fn c = match (Norm.whnf c).elt with
+       | Rest(c,NoBox u) when eq_expr u v -> fn c
+       | Memb(u,c)       when eq_expr u t -> Some c
+       | _                                -> None
+     in
+     fn (bndr_subst f v.elt)
+  | _                 -> None
+
 let rec subtype =
   (* With [~induct:false], the rules are applied to [a] and [b] without looking
      for a schema first. This is how the proof of a schema starts: otherwise,
@@ -674,6 +739,7 @@ let rec subtype =
       print_pos ctx.positives Print.ex t Print.ex a Print.ex b;
     let (t_is_val, _, ctx) = term_is_value t ctx in
     let ctx = set_subject ctx t in
+    let gen_subtype ctx a b = gen_subtype (prove_goals ctx [] t a) a b in
     (* heuristic to instanciate some unification variables *)
     let mu_nu_heuristique : type a. bool -> a sort -> o ex loc ->
                      (a, p) fix_args -> (a, a) bndr -> p ex loc -> pool
@@ -732,6 +798,7 @@ let rec subtype =
       if leq then
         begin
           log_sub "reflexivity applies";
+          ignore (prove_goals ctx [] t a);
           Sub_Equal
         end
       else (
@@ -792,11 +859,23 @@ let rec subtype =
       | (_          , Impl(e,c)  ) ->
          if t_is_val then
            begin
+             let ctx = local_concls (prove_goals ctx [] t a) in
              try  Sub_Impl_r(Some(subtype (learn_fact ctx e) t a c))
              with Contradiction -> Sub_Impl_r(None)
            end
           (* NOTE may need a backtrack because a right rule could work *)
           else gen_subtype ctx a b
+      | (_          , Exis _     ) when t_is_val && self_exists t b <> None ->
+         let b = match self_exists t b with Some b -> b | None -> assert false in
+         Sub_Exis_r(subtype ctx t a b)
+      (* To prove a restriction by induction, we need a size to do it. *)
+      | (FixM(s,o,f,l), _          ) when t_is_val && is_conv o
+                                          && has_goals ctx b ->
+         let f' = raw_binder "o" true 0 (mk_free O)
+                    (fun o -> none (FixM(s,none o,f,l))) in
+         let (o', ctx_names) = owmu ctx.ctx_names o t (no_pos,f') in
+         let ctx = add_positive { ctx with ctx_names } o o' in
+         Sub_FixM_l(false, subtype ctx t (none (FixM(s,o',f,l))) b)
       (* Sized types must first go through [check_sub] below: a schema has to be
          created before unrolling to generalise the arguments of the type. *)
       | (FixM(s,o,f,l), _          ) when not (induct && is_sized a) ->
@@ -822,6 +901,7 @@ let rec subtype =
          if t_is_val then (* avoid creating a witness with a unif var *)
            begin
              let equations = mu_nu_heuristique false s o l f a in
+             let ctx = local_concls (prove_goals ctx [] t a) in
              let ctx = { ctx with equations } in
              let ctx, o' =
                let o = Norm.whnf o in
@@ -855,11 +935,14 @@ let rec subtype =
          begin
            try
              let sub_ihs = (sch, Specific os) :: ctx.sub_ihs in
-             apply_rules { ctx with sub_ihs } t a b
+             let ctx' = local_concls { ctx with sub_ihs } in
+             let r = apply_rules ctx' t a b in
+             ctx.concls := !(ctx'.concls) @ !(ctx.concls); r
            with Need_induction(i) when i = sch.ssch_index ->
              UTimed.Time.rollback st;
              let generic ctx sch os =
                let (ctx, t, a, b) = enter_schema ctx sch os in
+               let ctx = local_concls { ctx with goals = [] } in
                let (_, _, _, r) = subtype ctx t a b in r
              in
              try generic ctx sch os
@@ -881,6 +964,7 @@ let rec subtype =
          if not (Effect.sub t1 t2) then subtype_msg a.pos "Arrow clash";
          if l2 = Lazy && l1 = NoLz then subtype_msg a.pos "Lazy clash";
          log_sub "effect agree";
+         let ctx = local_concls (prove_goals ctx [] t a) in
          (* build the nobox value witness *)
          begin try
          let w =
@@ -949,13 +1033,14 @@ let rec subtype =
           (* the fields of [t] are values *)
           let ctx = try learn_equivalences_term ctx t a
                     with Contradiction -> ctx in
+          let ctx_f = local_concls { ctx with goals = [] } in
           let check_field l (_,p,a2) ps =
             let a1 =
               try snd (A.find l fs1) with Not_found ->
               subtype_msg p ("Product clash on label " ^ l ^ "...")
             in
             let t = unbox (t_proj no_pos (box t) [no_pos, Pos.none l]) in
-            let p = subtype ctx t a1 a2 in
+            let p = subtype ctx_f t a1 a2 in
             p::ps
           in
           (** NOTE: subtype fields with unification variables not under
@@ -967,6 +1052,10 @@ let rec subtype =
           let fs2 = A.mapi (fun l (p,a2) -> (count l a2, p, a2)) fs2 in
           let fs2 = A.sort (fun (n,_,_) (m,_,_) -> m - n) fs2 in
           let ps = A.fold check_field fs2 [] in
+          (* the goals may need what we learned from the fields *)
+          let cs = !(ctx_f.concls) in
+          ctx.concls := cs @ !(ctx.concls);
+          ignore (prove_goals ctx (List.rev cs) t a);
           Sub_Prod(ps)
       (* Disjoint sum types. *)
       | (DSum(cs1)  , DSum(cs2)  ) when t_is_val ->
@@ -974,9 +1063,11 @@ let rec subtype =
           let (wit, ctx) = try learn_value ctx t a
                            with Contradiction -> assert false
           in
+          let ctx = prove_general_goals ctx in
           let check_variant c (_,p,a1) ps =
             try
               Raw.test_constructor (in_pos p c);
+              let ctx = local_concls ctx in
               let cwit = vdot wit c in
               let (vwit, ctx) = learn_value ctx cwit a1 in
               let ctx =
@@ -1008,6 +1099,9 @@ let rec subtype =
       | (Univ(s,f)  , _          ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
+            (* the goals may be a consequence of the instance *)
+            let b = rest_goals ctx b in
+            let ctx = { ctx with goals = [] } in
             Sub_Univ_l(subtype ctx t (bndr_subst f u.elt) b)
           else gen_subtype ctx a b
       (* Existential quantification on the right. *)
@@ -1050,26 +1144,11 @@ let rec subtype =
                prove ~blocked:ctx.auto.auto ctx.equations ctx.auto.old e;
                Sub_Memb_r(prf))
          end ()
-      (* Restriction on the right. *)
+      (* Restriction on the right: its proof is delayed, because it may need to
+         reason by cases or by induction. *)
       | (_          , Rest(c,e)  ) ->
-         (* Learning [e] and then proving it evaluates its terms twice. This is
-            only necessary if [e] may be instantiated by the subtyping. *)
-         if rel_uvars e = [] then
-           begin
-             let ctx_e = learn_equivalences_term ctx t a in
-             prove ~blocked:ctx.auto.auto ctx_e.equations ctx.auto.old e;
-             Sub_Rest_r(Some(subtype ctx t a c))
-           end
-         else
-           begin
-             let prf =
-               try  Some(subtype (learn ctx e) t a c)
-               with Contradiction -> None
-             in
-             let ctx_e = learn_equivalences_term ctx t a in
-             prove ~blocked:ctx.auto.auto ctx_e.equations ctx.auto.old e;
-             Sub_Rest_r(prf)
-           end
+         let ctx = { ctx with goals = e :: ctx.goals } in
+         Sub_Rest_r(Some(subtype ctx t a c))
       (* Implication on the left. *)
       | (Impl(e,c)   , _        ) ->
          (* same remark as above *)
@@ -1081,7 +1160,7 @@ let rec subtype =
          else
            begin
              let prf =
-               try  Some(subtype (learn ctx e) t c b)
+               try  Some(subtype (learn (local_concls ctx) e) t c b)
                with Contradiction -> None
              in
              prove ~blocked:ctx.auto.auto ctx.equations ctx.auto.old e;
@@ -1273,6 +1352,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
+    let ctx = local_concls ctx in
     let (eps, ctx_names) = vwit ~vis:false ctx.ctx_names idt_valu a b in
     let ctx = { ctx with ctx_names } in
     let ctx = learn_nobox ctx eps in
@@ -1312,6 +1392,12 @@ and split_rest : prop -> rel list * prop = fun a ->
   | Rest(a,c) -> let (cs,a) = split_rest a in (c::cs,a)
   | _         -> ([],a)
 
+(* Same as [split_rest c0], unless [c] has restrictions too. *)
+and split_like : prop -> prop -> rel list * prop = fun c c0 ->
+  match (Norm.whnf c).elt with
+  | Rest _ -> ([], c0)
+  | _      -> split_rest c0
+
 and find_suitable ctx t manual a b =
   let ihs = ctx.sub_ihs in
   let ihs_nb = List.length ihs in
@@ -1333,14 +1419,10 @@ and find_suitable ctx t manual a b =
             in
             let spe = elim_sub_schema ctx ih v in
             let (a0, b0) = spe.sspe_judge in
-            (* The conditions of the hypothesis must be proved, but we may not
-               need its conclusions. *)
-            let split c c0 = match (Norm.whnf c).elt with
-              | Rest _ -> ([], c0)
-              | _      -> split_rest c0
-            in
-            let (cs, a0) = split a a0 in
-            let (_ , b0) = split b b0 in
+            (* The conditions of the hypothesis must be proved, and its
+               conclusions are learned. *)
+            let (cs, a0) = split_like a a0 in
+            let (concls, b0) = split_like b b0 in
             let prove c =
               try prove ~blocked:false ctx.equations ctx.auto.old c; true
               with Failed_to_prove _ ->
@@ -1361,7 +1443,9 @@ and find_suitable ctx t manual a b =
                                if cs <> [] && !rejected = None then
                                  rejected := Some ih.ssch_index;
                                false
-                             end))
+                             end) &&
+                          (try ignore (prove_goals ctx concls t a); true
+                           with Failed_to_prove _ -> false))
                       ())
             then raise Exit;
             (* Check positivity of ordinals. *)
@@ -1375,6 +1459,7 @@ and find_suitable ctx t manual a b =
             log_sub "%i subtyping induction hypotheses applies"
               (ihs_nb - List.length ihs);
             add_call ctx (ih.ssch_index, spe.sspe_param) true;
+            ctx.concls := concls @ !(ctx.concls);
             Sub_Ind(ih)
           with Exit -> fn ihs
         end
@@ -1403,6 +1488,7 @@ and is_instance : ctxt -> bool -> prop -> prop
     let spe = elim_sub_schema ctx ih (new_uvar ctx V) in
     let (a0, b0) = spe.sspe_judge in
     let (_, a0) = split_rest a0 in
+    let (_, b0) = split_like b b0 in
     let (b1, po) = leq_expr ctx.equations ctx.positives b0 b in
     b1 && fst (leq_expr po ctx.positives a a0) && same_sizes k spe = same
   in
@@ -1427,7 +1513,8 @@ and check_sub : ctxt -> term -> prop -> prop -> check_sub = fun ctx t a b ->
         (* No matching induction hypothesis. *)
         let no_uvars () =
           uvars ~ignore_epsilon:true a = [] &&
-          uvars ~ignore_epsilon:true b = []
+          uvars ~ignore_epsilon:true b = [] &&
+          List.for_all (fun e -> rel_uvars e = []) ctx.goals
         in
         log_sub "no suitable induction hypothesis";
         match a.elt, b.elt with
@@ -1619,6 +1706,7 @@ and sub_generalise : ctxt -> prop -> prop -> sub_schema * ordi array * ctxt =
   fun ctx b c ->
     (* Extracting ordinal parameters from the goal type. *)
     let (subj, cs) = ctx.subject in
+    let c = rest_goals ctx c in
     let (ssch_judge, os, equations) =
       Misc.bind2_ordinals ctx.equations b c subj (List.rev cs)
     in

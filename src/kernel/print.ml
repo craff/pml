@@ -516,7 +516,8 @@ let print_fix_sch ch sch =
 let print_sub_sch ch sch =
   let (vars,f) = unmbind sch.ssch_judge in
   let rec fn acc = function
-    | Cst(a,b) -> (List.rev acc,a,b)
+    | Cst(f)   -> let (x,(a,b)) = unbind f in
+                  (List.rev (name_of x :: acc),a,b)
     | Bnd(s,f) -> let (x,f) = unbind f in fn (name_of x :: acc) f
   in
   let (vars2, k1, k2) = fn [] f in

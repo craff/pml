@@ -110,7 +110,9 @@ let pure_schema = function
      let mb = s.ssch_judge in
      let (_,f) = unmbind mb in
      let rec fn = function
-       | Cst(a,b) -> pure a && pure b
+       | Cst(f)   ->
+          let (_,(a,b)) = unbind f in
+          pure a && pure b
        | Bnd(s,f) -> fn (snd (unbind f))
      in
      fn f

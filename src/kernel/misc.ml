@@ -160,15 +160,16 @@ type sassoc =
   | Nil : sassoc
   | Cns : 'a sort * 'a ex loc * 'a var * sassoc -> sassoc
 
-let sassoc : type a. Equiv.pool -> a ex loc -> sassoc -> (a var * Equiv.pool) =
-  fun po e l ->
+type equality = { eq : 'a. 'a ex loc -> 'a ex loc -> bool }
+
+let sassoc : type a. equality -> a ex loc -> sassoc -> a var =
+  fun {eq} e l ->
   let (s, e) = sort e in
-  let rec fn : sassoc -> (a var * Equiv.pool) = function
+  let rec fn : sassoc -> a var = function
     | Nil          -> raise Not_found
     | Cns(s1,e1,v1,l) ->
        match eq_sort s s1 with
-       | Eq.Eq  -> let (b,po) = Equiv.unif_expr_test po e e1 in
-                   if b then (v1,po) else fn l
+       | Eq.Eq  -> if eq e e1 then v1 else fn l
        | Eq.NEq -> fn l
   in
   fn l
@@ -178,7 +179,25 @@ let rec mk_sassoc : slist -> sassoc = function
   | Cns(s,e,l) -> let v = new_var (mk_free s) "a" in Cns(s,e,v,mk_sassoc l)
 
 
-let bind_params : Equiv.pool -> p ex loc -> sbndr box * slist * Equiv.pool = fun po e ->
+(** Test if a relation is an equation about one of the given terms. *)
+let is_about : t ex loc list -> rel -> bool = fun ts c ->
+  let occurs : type a. a ex loc -> bool = fun e ->
+    List.exists (fun t ->
+        match (Norm.whnf t).elt with
+        | Valu v -> occur_in v e
+        | _      -> occur_in t e) ts
+  in
+  match c with
+  | Equiv(t,_,u) -> occurs t || occurs u
+  | NoBox _      -> false
+
+(** [bind_params po e subj cs] binds in [e] the subject, denoted by any of the
+    terms in [subj], and the parameters of the schema, that is the arguments of
+    all the inductive and coinductive types occurring in [e]. Only the
+    equations of [cs] about the subject are kept: relations between parameters
+    are usually not preserved by induction. *)
+let bind_params : Equiv.pool -> p ex loc -> t ex loc list -> rel list
+                  -> sbndr box * slist * Equiv.pool = fun po e subj cs ->
   let params = ref (Nil:slist) in
   let open Iter in
   let iterator : type a. recall -> a ex loc -> unit =
@@ -214,20 +233,37 @@ let bind_params : Equiv.pool -> p ex loc -> sbndr box * slist * Equiv.pool = fun
   (* Binding function. *)
   let open Mapper in
   let po = ref po in
-  let bind_all : type a. a ex loc -> a ebox =
+  let x = new_var (mk_free V) "x" in
+  let bind_with eq =
     let mapper : type a. recall -> a ex loc -> a ebox = fun { default } e ->
-      try
-        let (v,npo) = sassoc !po e assoc in
-        po := npo;
-        vari e.pos v
-      with Not_found -> default e
+      match sort e with
+      | (T, t) when is_in t subj                   -> valu e.pos (vari e.pos x)
+      | (V, v) when is_in (Pos.none (Valu v)) subj -> vari e.pos x
+      | _ ->
+      try vari e.pos (sassoc eq e assoc) with Not_found -> default e
     in
     fun e -> map ~mapper:{mapper} e
+  in
+  let bind_all e =
+    let eq e1 e2 =
+      let (b,npo) = Equiv.unif_expr_test !po e1 e2 in
+      po := npo; b
+    in
+    bind_with {eq} e
+  in
+  (* Parameters are searched syntactically in the conditions. Modulo the pool,
+     "length x = s" would become "a = a", because the pool knows this equation. *)
+  let bind_cond e = bind_with {eq = fun e1 e2 -> eq_expr e1 e2} e in
+  let cs =
+    List.filter_map (function
+        | Equiv(t,b,u) as c when is_about subj c ->
+           Some(equiv (bind_cond t) b (bind_cond u))
+        | _ -> None) cs
   in
   (* Building the actual binder. *)
   let rec bind : sassoc -> pbox -> pbox -> sbndr box = fun l e1 e2 ->
     match l with
-    | Nil          -> box_apply2 (fun e1 e2 -> Cst(e1, e2)) e1 e2
+    | Nil          -> cst x (List.fold_left (rest no_pos) e1 cs) e2
     | Cns(s,_,v,l) -> box_apply (fun f -> Bnd(s,f))
                                 (bind_var v (bind l e1 e2))
   in
@@ -244,8 +280,9 @@ let bind_params : Equiv.pool -> p ex loc -> sbndr box * slist * Equiv.pool = fun
   let b = bind assoc p1 p2 in
   (b, params, !po)
 
-let bind2_ordinals : Equiv.pool -> p ex loc -> p ex loc
-    -> (o ex, sbndr) mbinder * ordi array * Equiv.pool = fun po e1 e2 ->
+let bind2_ordinals : Equiv.pool -> p ex loc -> p ex loc -> t ex loc list
+    -> rel list -> (o ex, sbndr) mbinder * ordi array * Equiv.pool =
+  fun po e1 e2 subj cs ->
   let m = A.singleton "1" (no_pos, e1) in
   let m = A.add "2" (no_pos, e2) m in
   let e = Pos.none (Prod m) in
@@ -255,7 +292,7 @@ let bind2_ordinals : Equiv.pool -> p ex loc -> p ex loc
   (* The variables themselves. *)
   let xs = new_mvar (mk_free O) names in
   let p = msubst b (Array.map (mk_free O) xs) in
-  let (b, ps, po) = bind_params po p in
+  let (b, ps, po) = bind_params po p subj cs in
   (unbox (bind_mvar xs b), os, po)
 
 type occ = Pos | Neg | Any

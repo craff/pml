@@ -535,6 +535,7 @@ type instr =
   | Call  of string option * call
   | Print of string
   | Lazy  of string * op                       (** set the value of a lazy block *)
+  | Start of string                            (** computation of a lazy block *)
   | Spawn of string                            (** another thread may compute it *)
 
 type code =
@@ -706,6 +707,9 @@ let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> cod
     | Lazy(x,o)   ->
        let (l, p) = emit false c in
        (ops [Loc x; o] l, fun () -> pr "set_lazy(%s, %s);\n" x (print_op o); p ())
+    | Start x     ->
+       let (l, p) = emit reserved c in
+       (S.add x l, fun () -> pr "start_lazy(%s);\n" x; p ())
     | Spawn x     ->
        let (l, p) = emit reserved c in
        (S.add x l, fun () -> pr "spawn(%s);\n" x; p ())
@@ -857,7 +861,8 @@ let to_c : info -> out_channel -> unit = fun info ch ->
         let start = if l.laz <> NoLz then 3 else 1 in
         let body =
           if l.laz = NoLz then term Return t else
-            Join("r", term Result t, Seq(Lazy("env", Loc "r"), Ret (Loc "r")))
+            Seq(Start "env",
+            Join("r", term Result t, Seq(Lazy("env", Loc "r"), Ret (Loc "r"))))
         in
         let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
         let (_, code) = List.fold_left fn (start, body) (fvs_lam l []) in

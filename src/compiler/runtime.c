@@ -601,10 +601,25 @@ static inline UNUSED val alloc(size_t size, int kind) {
   return p + 1;
 }
 
+/* The values used by a lazy block are not kept alive any more. Only the size in [W]
+   changes. With heaps=3, the static heap must keep the size of its blocks. */
+static inline void forget(val v) {
+  word w = W(v);
+  if (KIND(w) != STATIC && (gc.nb < 3 || !in_minor(v) || in_heap(v, 0)))
+    W(v) = (w & 31) | 3 << 5;
+}
+
+/* The values used by the block have been read. If it is not a task, another thread may
+   also compute it. */
+static UNUSED inline void start_lazy(val v) {
+  if (world.nb == 1 || STATE(v) != UNIT) forget(v);
+}
+
 /* Result of a lazy value. The test is for [v] and not for its content, because the
    result may be in any heap. */
 static UNUSED void set_lazy(val v, val r) {
   F(v)[2] = r;
+  forget(v);
   if (KIND(W(v)) == STATIC) push(&self.lazys, (word)v);
   else if (!in_minor(v) && !IS_ATOMIC(r) && r && in_minor(r)) {
     push(&self.grey, (word)v);
@@ -874,7 +889,7 @@ static UNUSED val *pml_init(char **argv) {
   gc.dynamic = option("dynamic", 1);
   gc.threshold = option("threshold", 30) * 1e-3;
   gc.min = option("min", 256) << 10;
-  gc.max = option("max", 4 << 10) << 10;
+  gc.max = option("max", 8 << 10) << 10;
   gc.reserved = (size_t)1 << 30;
   int threads = 1;
 #ifdef PARALLEL

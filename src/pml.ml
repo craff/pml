@@ -39,7 +39,13 @@ let files =
       , Arg.Set_string Compile.cc
       , Printf.sprintf "cmd C compiler and its options (default: %s)."
           !Compile.cc )
-    ; ( "--log-file"
+    ]
+    @ List.map (fun o ->
+      ( o
+      , Arg.Unit(fun () -> Compile.cc := !Compile.cc ^ " " ^ o)
+      , " Option for the C compiler." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
+    @
+    [ ( "--log-file"
       , Arg.String(Log.with_file)
       , "file Write logs to the provided file." )
     ; ( "--log"

@@ -218,7 +218,9 @@ Mutable data
 ------------
 
 **Lazy values** are written once, when they are computed. Reading a lazy value
-that is already computed costs nothing more.
+that is already computed costs nothing more. The values used by the computation are
+forgotten when it starts, or when it is finished if several threads may compute it:
+the size in `W` is changed to keep only the result.
 
 **Arrays** are the only other mutable data.
 

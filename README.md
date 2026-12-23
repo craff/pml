@@ -55,7 +55,8 @@ make install   # optionally install the program and its library.
 ```
 
 A program can be compiled to an executable with `pml -c main.pml -o main.exe`
-(or `-o main.c` to see the C code). This requires a C compiler.
+(or `-o main.c` to see the C code). This requires a C compiler, which is
+called with `-O2`, or with one of the options `-O0` to `-O3` of `pml`.
 
 Organization of the repository
 ------------------------------

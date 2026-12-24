@@ -57,7 +57,7 @@ make install   # optionally install the program and its library.
 A program can be compiled to an executable with `pml -c main.pml -o main.exe`
 (or `-o main.c` to see the C code). This requires a C compiler, which is
 called with `-O2`, or with one of the options `-O0` to `-O3` of `pml`.
-With `--llvm`, the program is compiled by LLVM (at least version 15: `clang`, `opt`,
+With `--llvm`, the program is compiled by LLVM (version 16 or more: `clang`, `opt`,
 `llc` and `llvm-link` are called), and `-o main.ll` gives its LLVM code.
 
 Organization of the repository

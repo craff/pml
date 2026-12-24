@@ -1066,7 +1066,7 @@ let copies : c_fun -> int = fun f ->
   if !level = "-O0" || !level = "-O1" then 0 else
   match recursive_calls f.name f.code with
   | (1, n) when n <= 100 -> 3
-  | (2, n) when n <= 100 -> 1
+  | (2, n) when n <= 100 -> 2
   | _                    -> 0
 
 (** Print a function, or a copy of it, called [name]. The recursive calls which are not tail

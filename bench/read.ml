@@ -13,6 +13,7 @@ let parity l b = fold_left xor b l
 let rec double n m = match n with Z -> m | S p -> double p (add m m)
 let l = pow2 (of_int 12) (fun l -> true :: false :: l) [true]
 let n = double (of_int 12) (S Z)
+let m = double (of_int 12) (S Z)
 let _ =
-  let b = pow2 (of_int 14) (fun b -> if leq n n then parity l b else b) true in
+  let b = pow2 (of_int 14) (fun b -> if leq n m then parity l b else b) true in
   if b then print_string "true\n" else print_string "false\n"

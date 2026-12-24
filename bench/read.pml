@@ -16,5 +16,6 @@ close pow2 parity double leq
 val main : {} =
   let l : list⟨bool⟩ = pow2 12 (fun l { true :: false :: l }) (true :: []);
   let n : nat = double 12 1;
-  let b = pow2 14 (fun b { if leq n n { parity l b } else { b } }) (true : bool);
+  let m : nat = double 12 1;
+  let b = pow2 14 (fun b { if leq n m { parity l b } else { b } }) (true : bool);
   if b { print "true\n" } else { print "false\n" }

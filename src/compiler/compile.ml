@@ -561,7 +561,7 @@ type tag =
 type test =
   | Atomic  of op
   | Block   of op
-  | Has_tag of tag * op * int
+  | Has_tag of tag * op * int * int          (** which one of two indices ? *)
   | Done    of op                              (** lazy value already computed *)
   | Taken   of op                              (** task taken by another thread *)
 
@@ -603,7 +603,7 @@ let print_const c = match c with
 let print_op = function Cst c -> print_const c | Loc x -> x
 
 let test_op t = match t with
-  | Atomic o | Block o | Has_tag(_,o,_) | Done o | Taken o -> o
+  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o -> o
 
 (** All the branches of a test. *)
 let branches c = match c with
@@ -787,7 +787,7 @@ let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> cod
     let test t = match t with
       | Atomic o       -> Printf.sprintf "IS_ATOMIC(%s)" (print_op o)
       | Block o        -> Printf.sprintf "!IS_ATOMIC(%s)" (print_op o)
-      | Has_tag(t,o,n) -> Printf.sprintf "%s == %d" (tag t o) n
+      | Has_tag(t,o,n,_) -> Printf.sprintf "%s == %d" (tag t o) n
       | Done o         -> Printf.sprintf "is_done(%s)" (print_op o)
       | Taken o        -> Printf.sprintf "!take_task(%s)" (print_op o)
     in
@@ -1132,7 +1132,12 @@ let print_llvm :
   let test env t = match t with
     | Atomic o       -> atomic (value env o)
     | Block o        -> set "xor i1 %s, true" (atomic (value env o))
-    | Has_tag(t,o,n) -> set "icmp eq i64 %s, %d" (tag env t o) n
+    | Has_tag(t,o,n,m) ->
+       (* a bit is enough, and LLVM knows how to simplify this test *)
+       let rec bit i = if (n lxor m) lsr i land 1 = 1 then i else bit (i + 1) in
+       let i = bit 0 in
+       let b = set "trunc i64 %s to i1" (set "lshr i64 %s, %d" (tag env t o) i) in
+       if n lsr i land 1 = 1 then b else set "xor i1 %s, true" b
     | Done o         ->
        set "icmp ne i32 %s, 0"
          (set "call i32 @pml_is_done(ptr %s) #1" (raw (value env o)))
@@ -1646,8 +1651,8 @@ let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
         | Blocks                       -> Seq(Load(y, o, start), t ())
         | Both                         -> Seq(Arg(y, o), t ())
     in
-    let all s = List.for_all (fun (_,_,_,r) -> r = s) bs in
-    let tag () =
+    let tag bs =
+      let all s = List.for_all (fun (_,_,_,r) -> r = s) bs in
       if all Atoms then Atoms_tag
       else if tagged then if all Blocks then Blocks_tag else Any_tag
       else
@@ -1655,19 +1660,25 @@ let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
         Same_tag (index info s)
     in
     let comment s = Printf.sprintf "/* %s */" s in
-    match bs with
+    let has s = List.exists (fun (_,_,_,r) -> r = s) in
+    let rec select bs = match bs with
     | []        -> Abort "unknown constructor"
     | [br]      -> branch br
     | [(c1,_,_,s1) as b1; (c2,_,_,s2) as b2]  ->
        let test = match (s1, s2) with
          | (Atoms , Blocks) -> Atomic o
          | (Blocks, Atoms ) -> Block o
-         | _                -> Has_tag(tag (), o, index info c1)
+         | _                -> Has_tag(tag bs, o, index info c1, index info c2)
        in
        If([(test, comment c1 ^ at c, branch b1)], comment c2, branch b2)
+    | _ when has Atoms bs && has Blocks bs && not (has Both bs) ->
+       let (atoms, blocks) = List.partition (fun (_,_,_,s) -> s = Atoms) bs in
+       If([(Atomic o, at c, select atoms)], "", select blocks)
     | _         ->
        let fn ((s,_,_,_) as br) = (index info s, comment s, branch br) in
-       Switch(tag (), o, at c, List.map fn bs)
+       Switch(tag bs, o, at c, List.map fn bs)
+    in
+    select bs
   in
   (* Each file is a structure, with a function to compute its fields. *)
   let structs = Buffer.create 1000 in

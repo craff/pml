@@ -2161,8 +2161,14 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                   | e when strong && (*is_typed VoT_T f &&*) not (chk_exc e) &&
                              not (is_break e) ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
+                     let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;
-                     check_f ctx false a0
+                     try check_f ctx false a0 with
+                     | Contradiction as e                      -> raise e
+                     | e' when not (chk_exc e' || is_break e') ->
+                        (* less is known here: the first error is the useful one *)
+                        ignore (UTimed.Time.return_futur first);
+                        raise e
              else
                begin
                  log_typ "trying weak application";

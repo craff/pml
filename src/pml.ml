@@ -39,6 +39,9 @@ let files =
     ; ( "--llvm"
       , Arg.Set Compile.use_llvm
       , " Compile with LLVM instead of the C compiler." )
+    ; ( "--clang"
+      , Arg.Set_string Compile.clang
+      , "cmd C compiler and its options for the runtime, with LLVM." )
     ; ( "--cc"
       , Arg.Set_string Compile.cc
       , Printf.sprintf "cmd C compiler and its options (default: %s)."

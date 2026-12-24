@@ -70,6 +70,7 @@ jobs:
       - run: opam exec -- make compile_tests
         env:
           PML_FLAGS: --llvm
+      - run: opam exec -- tests/gc/llvm.sh 60
 
   gc-stress:
     name: GC stress (${{ matrix.os }})

@@ -1737,6 +1737,7 @@ let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
 let cc = ref "cc -fno-strict-aliasing -pthread"
 let level = ref "-O2"
 let use_llvm = ref false
+let clang = ref "clang"
 
 (** Compile and link the program [src]. Some calls do not need an entry in the tables of
     the GC, and would not be tail calls with one. This can only be said after the
@@ -1760,8 +1761,8 @@ let compile_llvm src exe =
   if input_line ic = "; PARALLEL" then output_string ch "#define PARALLEL\n";
   close_in ic;
   output_string ch ("#define LLVM\n" ^ Runtime.code); close_out ch;
-  run "clang %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread \
-       -emit-llvm -S %s -o %s" !level (q (file ".c")) (q (file "0.ll"));
+  run "%s %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread \
+       -emit-llvm -S %s -o %s" !clang !level (q (file ".c")) (q (file "0.ll"));
   (* otherwise they cannot be inlined in the functions of the program *)
   run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
     (q (file "0.ll")) (q (file ".ll"));
@@ -1795,7 +1796,7 @@ let compile_llvm src exe =
   let frames = if first_line "uname -m" = "x86_64" then "" else "--frame-pointer=all" in
   run "llc %s -relocation-model=static %s -filetype=obj %s -o %s" !level frames
     (q (file "4.bc")) (q (file ".o"));
-  run "clang -no-pie -pthread %s -o %s" (q (file ".o")) (q exe);
+  run "%s -no-pie -pthread %s -o %s" !clang (q (file ".o")) (q exe);
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]
 

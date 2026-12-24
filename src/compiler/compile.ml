@@ -566,14 +566,16 @@ let ops l acc =
 
 let print_op = function Cst c -> c | Loc x -> x
 
+let may_alloc : (string -> bool) -> call -> bool = fun allocates c ->
+  match c.alloc with
+  | `Yes   -> true
+  | `No    -> false
+  | `Fun f -> allocates f
+
 (** Functions that may allocate, or call another one that may. *)
 let allocating : c_fun list -> string -> bool = fun funs ->
   let tbl = Hashtbl.create 101 in
-  let call c = match c.alloc with
-    | `Yes   -> true
-    | `No    -> false
-    | `Fun f -> Hashtbl.mem tbl f
-  in
+  let call = may_alloc (Hashtbl.mem tbl) in
   let rec code c = match c with
     | Seq(i,c)    ->
        (match i with
@@ -620,14 +622,19 @@ let uses : string -> code -> bool = fun x c ->
   code c
 
 (** Fields are only read in the branches that use them. A read never moves after an
-    allocation or a call, because it would keep the block alive. *)
-let rec sink : code -> code = fun c -> match c with
+    allocation or a call that may allocate, because it would keep the block alive. *)
+let rec sink : (string -> bool) -> code -> code = fun allocates c ->
+  let sink = sink allocates in
+  match c with
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_)) as i, c) ->
      let c = sink c in
      if not (uses x c) then c else
      let rec push c = match c with
        | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o)) as j, c)
             when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
+       | Seq(Call(_,cl) as j, c)
+            when not (may_alloc allocates cl) && not (List.mem (Loc x) cl.args) ->
+          Option.map (fun c -> Seq(j,c)) (push c)
        | Test(o,c) when o <> Loc x -> Option.map (fun c -> Test(o,c)) (push c)
        | Join(y,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,c,d)) (push c)
        | Switch(e,l) when List.exists (fun (_,c) -> not (uses x c)) l ->
@@ -650,11 +657,6 @@ let rec sink : code -> code = fun c -> match c with
 let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> code -> unit =
   fun allocates has_top top b c ->
   let pr fmt = Printf.bprintf b fmt in
-  let may_alloc c = match c.alloc with
-    | `Yes   -> true
-    | `No    -> false
-    | `Fun f -> allocates f
-  in
   let call c top =
     let args = List.map print_op c.args in
     let args = match c.alloc with
@@ -770,7 +772,7 @@ let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> cod
          pr "%s;%s\n" (call cl top) cl.pos
        in
        (ops cl.args l,
-        fun () -> if may_alloc cl then keep l print else print top; p ())
+        fun () -> if may_alloc allocates cl then keep l print else print top; p ())
     | Alloc(x,n,kind,fs,pos) ->
        let (l, p) = emit true c in
        let l = ops (List.map snd fs) (S.remove x l) in
@@ -1146,7 +1148,7 @@ let to_c : info -> out_channel -> unit = fun info ch ->
     let list l = if l = [] then "void" else String.concat ", " l in
     pr protos "static val %s(%s);\n" f.name (list types);
     pr codes "/* %s */\nstatic val %s(%s) {\n" f.where f.name (list args);
-    print_code allocates has_top top codes (sink f.code);
+    print_code allocates has_top top codes (sink allocates f.code);
     pr codes "}\n\n";
     (* constant closure *)
     match f.closed with

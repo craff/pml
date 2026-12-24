@@ -49,11 +49,18 @@ typedef uintptr_t word;
 #define AGE(f) ((word)(f) & 3)
 #define FRAME_SIZE(f) ((word)(f) >> 2)
 
-#define LOAD(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
-#define SET(p, v) __atomic_store_n(p, v, __ATOMIC_RELEASE)
-#define CAS(p, old, v) \
-  __atomic_compare_exchange_n(p, old, v, 0, __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE)
-#define FENCE() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+/* tests/gc/stress.c includes this file, and changes these definitions. */
+#ifndef GC_TEST
+#define GC_TEST 0
+#define PAUSE() ((void)0)
+#endif
+
+#define LOAD(p) (PAUSE(), __atomic_load_n(p, __ATOMIC_ACQUIRE))
+#define SET(p, v) (PAUSE(), __atomic_store_n(p, v, __ATOMIC_RELEASE))
+#define CAS(p, old, v)                                                              \
+  (PAUSE(), __atomic_compare_exchange_n(p, old, v, 0, __ATOMIC_SEQ_CST,             \
+                                        __ATOMIC_ACQUIRE))
+#define FENCE() (PAUSE(), __atomic_thread_fence(__ATOMIC_SEQ_CST), PAUSE())
 
 #ifdef PARALLEL
 #define LOCAL __thread
@@ -223,7 +230,8 @@ static void release(void) {
   }
   for (size_t i = 0; i < n; i++) {
     heaps.state[s->data[i]] = FREE;
-    if (gc.stress) memset(heaps.base + s->data[i] * REGION, 0xaa, gc.min);
+    if (GC_TEST) memset(heaps.base + s->data[i] * REGION, 0xaa, gc.max);
+    else if (gc.stress) memset(heaps.base + s->data[i] * REGION, 0xaa, gc.min);
   }
   memmove(s->data, s->data + n, (s->nb - n) * sizeof(word));
   s->nb -= n;
@@ -565,7 +573,7 @@ static void sweep(void) {
       for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
         word *c = p->cells + i * n;
         if (!is_dead(LOAD(c))) continue;
-        if (gc.stress) memset(c + 1, 0xaa, (n - 1) * sizeof(word));
+        if (gc.stress || GC_TEST) memset(c + 1, 0xaa, (n - 1) * sizeof(word));
         c[1] = (word)list;
         SET(c, 0);
         list = c;
@@ -863,7 +871,7 @@ static void collect_others(void) {
 
 static int need_major(void) {
   if (LOAD(&major.phase) != IDLE) return 0;
-  if (gc.stress) return self.minors % 8 == 0;
+  if (gc.stress || GC_TEST) return self.minors % 8 == 0;
   return LOAD(&major.used) > major.last + major.last / 2 + (4 << 20);
 }
 
@@ -1006,6 +1014,7 @@ static UNUSED void set_lazy(val v, val r) {
     if (!minor && KIND(W(u)) == STATIC) push(&self.lazys, (word)u);
     if (!minor && young) push(&self.grey, (word)u);
     if (world.nb == 1) { F(u)[1] = DONE; forget(u); return; }
+    PAUSE();
     val s = __atomic_exchange_n(F(u) + 1, DONE, __ATOMIC_SEQ_CST);
     if (IS_WAITED(s)) notify();
     forget(u);                /* not before: another thread may read them */

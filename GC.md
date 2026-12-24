@@ -398,3 +398,7 @@ Tests
 - The programs of `tests/compute` must give the same results as the interpreter in
   this mode.
 - `PML_GC=stats`: number of collections, size of what is promoted, longest pause.
+- `tests/gc/stress.sh SECONDS THREADS`: random test of the runtime alone, with several
+  threads and random pauses before the atomic accesses. When a run fails, the command
+  is printed. The CI workflow can be started by hand to run it, with a duration and a
+  number of threads.

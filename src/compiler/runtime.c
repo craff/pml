@@ -113,6 +113,9 @@ typedef struct {
   val stolen;                 /* task that this thread tries to take */
   int stopped;                /* it waits: another thread can do its GC */
   int busy;                   /* another thread is doing its GC */
+  int private;                /* its GC is running, and only visits its own blocks:
+                                 no other thread can start to use them */
+  int alone;                  /* no other thread visits the same blocks */
   int collecting;             /* it collects the heaps of all the threads */
   struct { size_t size; double rate; } sizes[3]; /* the last collections */
   long minors;
@@ -135,6 +138,27 @@ static struct {
   long stops;
   double max_pause, wait_time;
 } gc;
+
+/* Events, written in the file PML_TRACE at the end: see bench/parallel.py. */
+#define EVENTS (1 << 22)
+static struct event { double time; int id; char kind; } *events;
+static long nb_events;
+
+static double now(void);
+static void trace(int id, char kind) {
+  if (LIKELY(!events)) return;
+  long i = __atomic_fetch_add(&nb_events, 1, __ATOMIC_RELAXED);
+  if (i < EVENTS) events[i] = (struct event){ now(), id, kind };
+}
+
+static void write_trace(void) {
+  FILE *f = fopen(getenv("PML_TRACE"), "w");
+  trace(0, 't');
+  if (!f) return;
+  for (long i = 0; i < nb_events && i < EVENTS; i++)
+    fprintf(f, "%.7f %d %c\n", events[i].time, events[i].id, events[i].kind);
+  fclose(f);
+}
 
 #define TASKS 1024            /* a power of 2 */
 #define MAX_THREADS 256
@@ -254,12 +278,15 @@ static void new_active(thread *t) {
       : gc.stress ? t->hp : t->hp + t->size);
 }
 
-/* This thread is about to use a block of the heap [i]. */
-static void hold(int i) {
+/* This thread is about to use a block of the heap [i]. The result is false if it has to
+   try again later. */
+static int hold(int i) {
+  if (world.threads[i / SLOTS]->private) return 0;
   word h = heaps.horizon[i];
   if (heaps.clock < h) h = heaps.clock;
   if (heaps.state[i] == RETIRED && heaps.date[i] < h) h = heaps.date[i];
   if (h < self.horizon) self.horizon = heaps.horizon[self.active] = h;
+  return 1;
 }
 
 /* {5 Major heap} */
@@ -446,7 +473,7 @@ static val visit(thread *t, val v, int deep) {
     }
     if (!deep && gc.nb == 2 && heap_of(v) == t->active) {
       if (w & MARK) return v;
-      if (world.nb == 1) W(v) = w | MARK;
+      if (self.alone) W(v) = w | MARK;
       else if (!CAS(&W(v), &w, w | MARK)) continue;
       push(&self.todo, (word)v);
       return v;
@@ -459,7 +486,7 @@ static val visit(thread *t, val v, int deep) {
       memcpy(c, v, n * sizeof(val));
       F(c)[1] = s;
     } else memcpy(c, v, n * sizeof(val));
-    if (world.nb == 1) W(v) = (word)c;
+    if (self.alone) W(v) = (word)c;
     else {
       if (!CAS(&W(v), &w, (word)c)) { major_free(c, n); continue; }
       if (KIND(w) == LAZY) { FENCE(); transfer(v, c); }
@@ -607,8 +634,10 @@ static void sweep(void) {
 
 static void major_cycle(void) {
   double start = now();
+  trace(-1, 'M');
   mark_all();
   sweep();
+  trace(-1, 'm');
   major.cycles++;
   major.time += now() - start;
 }
@@ -707,9 +736,10 @@ static size_t trichotomy(thread *t, size_t size, double rate) {
 }
 
 /* A thread that has seen the copy of a block must not use it before what it contains
-   is copied too. A thread never waits when it copies. */
+   is copied too. A thread never waits when it copies. The copies seen by a private
+   collection are finished, because the threads that made them have no horizon. */
 static void wait_copies(void) {
-  if (world.nb == 1 || self.collecting) return;
+  if (self.alone) return;
   FENCE();
   if (!LOAD(&world.copying)) return;
   THREADS(t) {
@@ -735,16 +765,20 @@ static void end_copies(void) {
    can run, and do the same. During a major GC, [new_active] is done later. */
 static void collect(thread *t, size_t need) {
   double start = now();
+  trace(self.id, 'G');
   size_t from = t->hp - t->start, seen = self.seen;
   long nb_tasks = 0;
   val tasks[TASKS];
+  lock();
   if (t->tasks) {
-    lock();
     clean_tasks(t);
     nb_tasks = t->last;
     memcpy(tasks, t->tasks, nb_tasks * sizeof(val));
-    unlock();
   }
+  t->private = !self.collecting;
+  THREADS(u) if (u->horizon != NEVER) t->private = 0;
+  self.alone = t->private || self.collecting;
+  unlock();
   start_copies();
   visit_frames(t, t->stack, t->top, 0);
   t->restored = visit(t, t->restored, 0);
@@ -764,6 +798,7 @@ static void collect(thread *t, size_t need) {
   }
   visit_blocks(t, 0);
   end_copies();
+  self.alone = world.nb == 1;
   for (size_t i = 0; i < nb; i++) {
     val old = (val)self.results.data[2 * i], new = (val)self.results.data[2 * i + 1];
     if (old != new) CAS(F(t->grey.data[i]) + 2, &old, new);
@@ -794,12 +829,18 @@ static void collect(thread *t, size_t need) {
   push(&heaps.retired, old);
   if (gc.nb == 2) t->static_ = t->active;
   t->horizon = NEVER;
+  if (t->private && world.hungry && t->first < t->last) {
+    world.hungry = 0;         /* a worker could not take these tasks */
+    pthread_cond_signal(&world.work);
+  }
+  t->private = 0;
   if (!self.collecting) {
     release();
     new_active(t);
   }
   unlock();
   double pause = now() - start;
+  trace(self.id, 'g');
   t->minor_time += pause;
   if (pause > t->max_pause) t->max_pause = pause;
 }
@@ -973,8 +1014,9 @@ static NOINLINE val foreign_result(val v) {
     int i = heap_of(r);
     if (self.horizon == NEVER || self.horizon > LOAD(&heaps.horizon[i])) {
       lock();
-      hold(i);
+      int held = hold(i);
       unlock();
+      if (!held) { sched_yield(); continue; }
     }
     FENCE();
     if (LOAD(F(v) + 2) == r) return r;
@@ -1149,7 +1191,7 @@ static UNUSED inline int take_task(val v) {
 /* The oldest task of a thread. Called with the mutex. */
 static val steal(void) {
   THREADS(t)
-    while (t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
+    while (!t->private && t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
       val v = t->tasks[t->first & (TASKS - 1)];
       SET(&t->first, t->first + 1);
       if (!v || STATE(resolve(v)) != UNIT) continue;
@@ -1168,6 +1210,7 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
   top[0] = v;
   top[1] = FRAME(1);
   stop(top + 2);
+  trace(self.id, 't');
   world.active--;
   set_hungry();
   if (world.hungry) pthread_cond_signal(&world.work);
@@ -1186,15 +1229,17 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
   }
   restart();
   world.active++;
+  trace(self.id, 'T');
   set_hungry();
   unlock();
   return result(top[0]);
 }
 
 /* The first heaps of a thread. */
-static void init_thread(int id) {
+static void init_thread(int id, int threads) {
   self.id = id;
   self.size = gc.first_size;
+  self.alone = threads == 1;
   self.horizon = NEVER;
   self.static_ = -1;
   if (gc.nb == 2) {
@@ -1211,7 +1256,7 @@ static UNUSED void *worker(void *arg) {
   self.stack = self.shadow_base = reserve(STACK);
   self.tasks = calloc(TASKS, sizeof(val));
   pthread_mutex_lock(&world.mutex);
-  init_thread(id);
+  init_thread(id, 0);
   world.idle++;
   stop(self.stack);
   pthread_cond_signal(&world.all_stopped);
@@ -1234,7 +1279,9 @@ static UNUSED void *worker(void *arg) {
     if (world.hungry) pthread_cond_signal(&world.work);
     self.stolen = v;
     pthread_mutex_unlock(&world.mutex);
+    trace(id, 'T');
     ((fun)F(v)[0])(UNIT, v, self.stack);
+    trace(id, 't');
     self.stolen = UNIT;
     pthread_mutex_lock(&world.mutex);
     stop(self.stack);
@@ -1338,10 +1385,15 @@ static UNUSED val *pml_init(char **argv) {
   heaps.base = reserve(heaps.total);
   self.stack = self.shadow_base = reserve(STACK + PAGE);
   mprotect((char *)self.stack + STACK, PAGE, PROT_NONE);
-  init_thread(0);
+  init_thread(0, threads);
 #ifdef PARALLEL
   if (threads > 1) start_workers(threads);
 #endif
   if (option("stats", 0)) atexit(stats);
+  if (getenv("PML_TRACE")) {
+    events = reserve(EVENTS * sizeof(struct event));
+    atexit(write_trace);
+    trace(0, 'T');
+  }
   return self.stack;
 }

@@ -21,13 +21,14 @@ static void random_pause(void);
 #define TIMEOUT 60            /* seconds, then it is a deadlock */
 
 /* Called before each atomic access. The thread of the major GC, which has no shadow
-   stack, is slower: more things happen during its cycles. */
+   stack, and the private collections are slower: more things happen at the same time. */
 static void random_pause(void) {
   static __thread unsigned long r;
   if (!r) r = (unsigned long)&r * 2654435761u ^ getpid();
   r ^= r << 13; r ^= r >> 7; r ^= r << 17;
   unsigned n = r % 2000;
-  if (!self.stack && world.nb > 1 ? n < 100 : n < 4) usleep(r % 60);
+  int slow = world.nb > 1 && (!self.stack || self.private);
+  if (n < (slow ? 100 : 4)) usleep(r % 60);
   else if (n < 24) sched_yield();
 }
 

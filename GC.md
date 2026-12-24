@@ -329,6 +329,12 @@ To read the result of a lazy value which is in another minor heap, `B` reads it,
 its horizon, and reads it again. If it has not changed, the heap was not free, because
 its owner updates this result before its heap is retired.
 
+**Private collections.** If no thread has a horizon when a collection starts, no other
+thread has a pointer to the heaps that are collected. This is the usual case when the
+tasks are long. The collection is then *private*: a thread that wants a first pointer to
+these heaps waits for its end. So the blocks are visited without atomic operations, and
+there is no copy in progress to wait for.
+
 **Copies in progress.** The address of a copy is visible before what the copy contains
 is updated. When a thread has finished its own copies, it waits until those of the other
 threads are finished too. Only then, it updates the results that all the threads can
@@ -402,3 +408,5 @@ Tests
   threads and random pauses before the atomic accesses. When a run fails, the command
   is printed. The CI workflow can be started by hand to run it, with a duration and a
   number of threads.
+- `PML_TRACE=FILE`: write what each thread does and when. `bench/parallel.py` uses it to
+  draw a chart.

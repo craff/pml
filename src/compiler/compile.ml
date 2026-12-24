@@ -911,6 +911,7 @@ declare void @pml_spawn(ptr)
 declare i32 @pml_take_task(ptr)
 declare ptr @pml_global(ptr)
 declare void @pml_add_static(ptr)
+declare ptr @pml_arg(i64)
 declare ptr @pml_enter(ptr)
 declare void @pml_leave(ptr)
 declare void @pml_set_root(ptr)
@@ -987,6 +988,35 @@ define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example"
   ret ptr %hp1
 }
 |llvm}
+
+(** The first arguments are in registers. The GC cannot find the size of a frame if a
+    tail call changes the number of arguments in the stack, so there are none: the
+    others are written in an array, and read at the beginning of the function. *)
+let in_registers = 5
+
+let split_args l =
+  let l = List.mapi (fun i x -> (i - in_registers, x)) l in
+  let (l1, l2) = List.partition (fun (i,_) -> i < 0) l in
+  (List.map snd l1, l2)
+
+let arg_slot b i =
+  let x = Printf.sprintf "%%a.%d" (new_id ()) in
+  Printf.bprintf b "  %s = call ptr @pml_arg(i64 %d) #1\n" x i; x
+
+(** Print what is before a call, and return the arguments with their types. *)
+let pass_args b values =
+  let (l1, l2) = split_args values in
+  let fn (i,v) = Printf.bprintf b "  store %s %s, ptr %s\n" gc v (arg_slot b i) in
+  List.iter fn l2; List.map (fun v -> gc ^ " " ^ v) l1
+
+(** The parameters with their types. The function prints the beginning of the body. *)
+let get_args b names =
+  let (l1, l2) = split_args names in
+  let fn (i,x) =
+    let p = arg_slot b i in
+    Printf.bprintf b "  %%%s = load %s, ptr %s\n" x gc p
+  in
+  (List.map (fun x -> gc ^ " %" ^ x) l1, fun () -> List.iter fn l2)
 
 type join = { label : string; mutable from : (string * string * string) list }
 
@@ -1080,11 +1110,12 @@ let print_llvm :
   in
   (* The function and its arguments, and whether it takes the allocation pointer. *)
   let call env hp c =
-    let arg o = match (c.fn, o) with
-      | (Runtime _, Cst (CCode f)) -> Printf.sprintf "ptr @%s" f
-      | _                          -> Printf.sprintf "%s %s" gc (value env o)
+    let args = match (c.fn, c.args) with
+      | (Runtime _, Cst (CCode f)::l) ->
+         ("ptr @" ^ f) :: List.map (fun o -> gc ^ " " ^ value env o) l
+      | _                             ->
+         let vs = List.map (value env) c.args in pass_args b vs
     in
-    let args = List.map arg c.args in
     let (fn, takes) = match c.fn with
       | Direct f  -> ("@" ^ f, has_hp f)
       | Runtime f -> ("@pml_" ^ f, true)
@@ -1154,7 +1185,7 @@ let print_llvm :
        pr "  call void @pml_abort(ptr %s) #1\n  unreachable\n" (str s)
     | Throw(k,o)         ->
        let k = raw (value env (Loc k)) in
-       pr "  call void @pml_restore(ptr %s, ptr %s, ptr %s) #1\n  unreachable\n" hp k
+       pr "  call void @pml_restore(ptr %s, ptr %s, ptr %s)\n  unreachable\n" hp k
          (raw (value env o))
     | Seq(i,c)           ->
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
@@ -1213,11 +1244,12 @@ let print_llvm :
           bind ~hp ~reserved:true x (of_raw p)
   in
   let ps = f.params @ (if f.env then ["env"] else []) in
-  let args = List.map (fun x -> Printf.sprintf "%s %%%s" gc x) ps in
+  let (args, start) = get_args b ps in
   let args = if own then "ptr %hp" :: args else args in
   pr "; %s\ndefine internal tailcc %s @%s(%s) #%d gc \"statepoint-example\" {\nentry:\n"
     f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) f.name (String.concat ", " args)
     (if allocates f.name then 0 else 1);
+  start ();
   let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty ps in
   emit env (if own then "%hp" else "null") false None (sink allocates f.code);
   pr "}\n\n"
@@ -1242,11 +1274,13 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
       let code =
         if f.env then f.name else
           begin
-            let args = List.map (Printf.sprintf "%s %%%s" gc) f.params in
             let list l = String.concat ", " l in
+            let (args, start) = get_args b (f.params @ ["env"]) in
             pr "define internal tailcc { ptr, ptr addrspace(1) } @%s_env(%s) #%d gc \"statepoint-example\" {\n"
-              f.name (list ("ptr %hp" :: args @ [gc ^ " %env"]))
+              f.name (list ("ptr %hp" :: args))
               (if allocates f.name then 0 else 1);
+            start ();
+            let args = pass_args b (List.map ((^) "%") f.params) in
             if has_hp f.name then
               pr "  %%r = musttail call tailcc { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n" f.name
                 (list ("ptr %hp" :: args))

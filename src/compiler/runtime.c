@@ -130,8 +130,8 @@ typedef struct {
   frame last_frame;           /* the last one, when it stops */
   /* see [visit_stack] */
   char *seen_sp, *old_sp;
-  word *slot, real;
-  char *slot_fp;
+  word real;
+  char *seen_fp;
   int stride;
 #endif
   word *free[CLASSES];        /* free blocks of the major heap */
@@ -654,14 +654,28 @@ static inline frame caller(frame f, site *s, ptrdiff_t d) {
    [gc.nb] of them, because their values are in the major heap. The stack pointer of a
    frame is at least [t->seen_sp] if it did not run since the last collection, and
    [t->old_sp] if it did not have to be visited. To know it, the return address to the
-   first frame after [t->seen_sp] is replaced by [pml_stub], which moves the limit. This
-   address is in [t->slot], and the real one in [t->real]. */
+   first frame after [t->seen_sp] is replaced by [pml_stub], which moves the limit. The
+   real one is in [t->real], or 0. The position of this address may change in a tail
+   call. */
 #define NOWHERE ((char *)~(word)0)
 extern char pml_stub[];
 
+/* Where the return address is replaced. */
+static word *stub_slot(thread *t) {
+  if (!t->real) return 0;
+  frame f = t->last_frame;
+  for (;;) {
+    site *s = find_site(f.pc);
+    if (!s) pml_abort("the limit of the frames is lost");
+    if (*RETURN_SLOT(f, s) == (word)pml_stub) return RETURN_SLOT(f, s);
+    f = caller(f, s, 0);
+  }
+}
+
 static void remove_stub(thread *t) {
-  if (t->slot) *t->slot = t->real;
-  t->slot = 0;
+  word *slot = stub_slot(t);
+  if (slot) *slot = t->real;
+  t->real = 0;
 }
 
 /* All the frames must be visited. */
@@ -674,19 +688,18 @@ static void forget_frames(thread *t) {
 static void set_limit(thread *t, frame f, site *s) {
   frame c = caller(f, s, 0);
   if (!find_site(c.pc)) { t->seen_sp = t->old_sp = NOWHERE; return; }
-  t->slot = RETURN_SLOT(f, s);
   t->real = c.pc;
-  *t->slot = (word)pml_stub;
+  *RETURN_SLOT(f, s) = (word)pml_stub;
   t->seen_sp = c.sp;
-  t->slot_fp = c.fp;
+  t->seen_fp = c.fp;
   if (t->old_sp < t->seen_sp) t->old_sp = t->seen_sp;
 }
 
 /* The program returns to the frame of the limit. The result is its address. */
 __attribute__((used)) word pml_move_limit(void) {
   word pc = self.real;
-  frame f = { pc, self.seen_sp, self.slot_fp };
-  self.slot = 0;
+  frame f = { pc, self.seen_sp, self.seen_fp };
+  self.real = 0;
   for (int i = 0; i < self.stride; i++) {
     frame c = caller(f, find_site(f.pc), 0);
     if (!find_site(c.pc)) break;
@@ -1394,11 +1407,16 @@ NOINLINE result_hp pml_capture(char *hp) {
   cont *k = new_cont();
   if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
   memcpy(k->data, k->top, k->base - k->top);
-  char *slot = (char *)self.slot;
-  if (slot >= k->top && slot < k->base)
+  char *slot = (char *)stub_slot(&self);
+  if (slot && slot < k->base)
     *(word *)(k->data + (slot - k->top)) = self.real;
   return (result_hp){ self.hp, k };
 }
+
+/* Arguments that are not in registers. */
+#define MAX_ARGS 1024
+static LOCAL val more_args[MAX_ARGS];
+val *pml_arg(size_t i) { return more_args + i; }
 
 val pml_restored(void) { return self.restored; }
 
@@ -1735,8 +1753,8 @@ static UNUSED val *pml_init(char **argv) {
 }
 
 #ifdef LLVM
-void pml_restore(char *hp, val k, val v) {
-  self.hp = hp;
+NOINLINE void pml_restore(char *hp, val k, val v) {
+  ENTER(hp);
   restore(k, v);
 }
 void pml_add_static(val *p) { add_static(p, sizeof(val)); }

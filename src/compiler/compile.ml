@@ -1131,7 +1131,7 @@ let to_c : info -> out_channel -> unit = fun info ch ->
        pr all "%s = global(%s(%s));\n" e name (if allocates name then "top" else "")
   in
   List.iter fn (List.rev !main);
-  pr all "return 0;\n}\n";
+  pr all "exit(0);\n}\n";
   if List.exists (fun f -> f.lazy_ = Parallel) funs then
     output_string ch "#define PARALLEL\n";
   output_string ch Runtime.code;

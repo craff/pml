@@ -67,6 +67,20 @@ typedef uintptr_t word;
 #else
 #define LOCAL
 #endif
+/* The allocation pointer is in a register that the C functions preserve. [self.hp] is
+   only up to date in the GC, and when the thread is stopped. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+register char *alloc_ptr asm("r15");
+#define HP alloc_ptr
+#elif defined(__GNUC__) && !defined(__clang__) && defined(__aarch64__)
+register char *alloc_ptr asm("x28");
+#define HP alloc_ptr
+#else
+#define HP self.hp
+#endif
+#define SAVE_HP() ((void)(self.hp = HP))
+#define LOAD_HP() ((void)(HP = self.hp))
+
 #define NOINLINE __attribute__((noinline))
 #define UNUSED __attribute__((unused))
 #define LIKELY(b) __builtin_expect(!!(b), 1)
@@ -933,6 +947,7 @@ static void wait_major(val *top) {
    least [need] bytes. */
 static NOINLINE void pml_gc(val *top, size_t need) {
   self.top = top;
+  SAVE_HP();
   wait_major(top);
   if (world.nb == 1) {
     double start = now();
@@ -941,6 +956,7 @@ static NOINLINE void pml_gc(val *top, size_t need) {
     collect(&self, need);
     if (is_major) end_snapshot();
     if (now() - start > gc.max_pause) gc.max_pause = now() - start;
+    LOAD_HP();
     return;
   }
   lock();
@@ -961,16 +977,17 @@ static NOINLINE void pml_gc(val *top, size_t need) {
     }
   } while (self.hp + need > self.start + self.size);
   unlock();
+  LOAD_HP();
 }
 
 /* Allocation of [n] words, for one or several blocks. */
 #define FULL(n) \
-  __builtin_expect(self.hp + (n) * sizeof(val)                                 \
+  __builtin_expect(HP + (n) * sizeof(val)                                      \
                    > __atomic_load_n(&self.limit, __ATOMIC_RELAXED), 0)
 
 static inline UNUSED val alloc(size_t size, int kind) {
-  val *p = (val *)self.hp;
-  self.hp += (size + 1) * sizeof(val);
+  val *p = (val *)HP;
+  HP += (size + 1) * sizeof(val);
   p[0] = WORD(size, kind);
   return p + 1;
 }
@@ -1109,7 +1126,10 @@ static NOINLINE UNUSED cont *new_cont(val *env, val *shadow_top) {
 static NOINLINE UNUSED val save(fun f, val env, val *top) {
   __builtin_unwind_init();
   cont *k = new_cont(&env, top);
-  if (setjmp(k->regs)) return self.restored;
+  if (setjmp(k->regs)) {
+    LOAD_HP();                /* [longjmp] has restored an old value */
+    return self.restored;
+  }
   memcpy(k->data, k->top, k->base - k->top);
   return f(k, env, top);
 }
@@ -1119,6 +1139,7 @@ static NOINLINE UNUSED _Noreturn void restore_stack(cont *k) {
   self.shadow_base = k->shadow_base;
   memcpy(k->shadow_base, cont_shadow(k), k->shadow_size * sizeof(val));
   memcpy(k->top, k->data, k->base - k->top);
+  SAVE_HP();
   longjmp(k->regs, 1);
 }
 
@@ -1209,6 +1230,7 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
   lock();
   top[0] = v;
   top[1] = FRAME(1);
+  SAVE_HP();
   stop(top + 2);
   trace(self.id, 't');
   world.active--;
@@ -1228,6 +1250,7 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
     if (resolve(LOAD(top)) == u) pthread_cond_wait(&world.done, &world.mutex);
   }
   restart();
+  LOAD_HP();
   world.active++;
   trace(self.id, 'T');
   set_hungry();
@@ -1271,6 +1294,7 @@ static UNUSED void *worker(void *arg) {
       }
     }
     self.stopped = 0;
+    LOAD_HP();
     world.stopped--;
     world.idle--;
     world.active++;
@@ -1284,6 +1308,7 @@ static UNUSED void *worker(void *arg) {
     trace(id, 't');
     self.stolen = UNIT;
     pthread_mutex_lock(&world.mutex);
+    SAVE_HP();
     stop(self.stack);
     world.idle++;
     world.active--;
@@ -1395,5 +1420,6 @@ static UNUSED val *pml_init(char **argv) {
     atexit(write_trace);
     trace(0, 'T');
   }
+  LOAD_HP();
   return self.stack;
 }

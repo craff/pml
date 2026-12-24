@@ -226,5 +226,5 @@ int main(int argc, char **argv) {
   val v = leaf(roots);
   for (int i = 0; i < ROOTS; i++) roots[i] = v;
   check(run(roots, atoi(argv[1]) * 7919u + 1, atoi(argv[2]), 0), 3);
-  return 0;
+  exit(0);
 }

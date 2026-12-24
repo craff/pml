@@ -176,6 +176,16 @@ The mark bits are not cleared. A block is marked when it is in the active heap,
 and the bit is not used any more when this heap becomes static.
 
 
+### Allocation
+
+An allocation increments a pointer, and compares it to the end of the active heap. With
+GCC, this pointer is always in a register (`r15` on x86-64, `x28` on ARM), as in OCaml.
+Otherwise each allocation would wait for the previous one to be written in memory. The
+register is copied in the state of the thread when a GC starts or when the thread stops,
+and read again after. `restore` must do the same, because `longjmp` restores the old
+value of the register.
+
+
 ### Size of the minor heaps
 
 Each thread chooses the size of its own heaps. The cost of a minor collection is the

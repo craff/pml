@@ -132,10 +132,10 @@ a C function in the middle of the stack. `delim`, `save` and the forcing of a ta
 written in LLVM, and call C functions that return immediately.
 
 **Calls.** The allocation pointer is the first argument of the functions, and their first
-result, so it is always in a register. The convention `tailcc` makes all the tail calls
-jumps. All the arguments must be in registers, because a tail call between functions with
-a different number of arguments in the stack would change the size of the frame. After
-the fifth value, they are written in an array, that the called function reads before
+result, so it is always in a register. All the functions that may allocate have the same
+type, with six parameters in registers, and undefined values for the ones which are not
+used. So LLVM can guarantee that the tail calls are jumps (`musttail`). After the fifth
+value, the arguments are written in an array, that the called function reads before
 anything else.
 
 **Age of the frames.** The frames contain no age, but the GC must know which ones did

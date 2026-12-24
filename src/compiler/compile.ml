@@ -936,17 +936,18 @@ define internal ptr addrspace(1) @here(ptr addrspace(1) %v) alwaysinline #1 {
   ret ptr addrspace(1) %r
 }
 
-define internal tailcc { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr %f, ptr addrspace(1) %env) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
+  %f = load ptr, ptr addrspace(1) %env
   %here = call ptr @llvm.frameaddress.p0(i32 0)
   %old = call ptr @pml_enter(ptr %here) #1
-  %r = call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
   call void @pml_leave(ptr %old) #1
   ret { ptr, ptr addrspace(1) } %r
 }
 
 ; [pml_capture] returns once with the continuation, and then without it each time it is
 ; used. The closure is not in the frame, because the continuation would keep it.
-define internal tailcc { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr %f, ptr addrspace(1) %env) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %env) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_capture(ptr %hp)
@@ -958,7 +959,8 @@ first:
   %e1 = call ptr @pml_get_root() #1
   %env1 = call ptr addrspace(1) @val(ptr %e1) #1
   %k1 = call ptr addrspace(1) @val(ptr %k) #1
-  %r = musttail call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1)
+  %f = load ptr, ptr addrspace(1) %env1
+  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
   ret { ptr, ptr addrspace(1) } %r
 resume:
   %v = call ptr @pml_restored() #1
@@ -968,7 +970,7 @@ resume:
   ret { ptr, ptr addrspace(1) } %r1
 }
 
-define internal tailcc { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %v) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_wait(ptr %hp)
@@ -983,15 +985,15 @@ define internal tailcc { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr add
 ; A task, computed by another thread.
 define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example" {
   %v1 = call ptr addrspace(1) @val(ptr %v) #1
-  %r = call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
   %hp1 = extractvalue { ptr, ptr addrspace(1) } %r, 0
   ret ptr %hp1
 }
 |llvm}
 
-(** The first arguments are in registers. The GC cannot find the size of a frame if a
-    tail call changes the number of arguments in the stack, so there are none: the
-    others are written in an array, and read at the beginning of the function. *)
+(** All the functions have the same number of parameters, which are in registers: this is
+    what LLVM needs for [musttail]. The other arguments are written in an array, and read
+    at the beginning of the function. *)
 let in_registers = 5
 
 let split_args l =
@@ -1008,7 +1010,9 @@ let arg_slot b i =
 let pass_args b values =
   let (l1, l2) = split_args values in
   let fn (i,v) = Printf.bprintf b "  store %s %s, ptr %s\n" gc v (arg_slot b i) in
-  List.iter fn l2; List.map (fun v -> gc ^ " " ^ v) l1
+  List.iter fn l2;
+  let missing = List.init (in_registers - List.length l1) (fun _ -> "undef") in
+  List.map (fun v -> gc ^ " " ^ v) (l1 @ missing)
 
 (** The parameters with their types. The function prints the beginning of the body. *)
 let get_args b names =
@@ -1017,7 +1021,9 @@ let get_args b names =
     let p = arg_slot b i in
     Printf.bprintf b "  %%%s = load %s, ptr %s\n" x gc p
   in
-  (List.map (fun x -> gc ^ " %" ^ x) l1, fun () -> List.iter fn l2)
+  let missing = List.init (in_registers - List.length l1) (fun _ -> "") in
+  let l1 = List.map (fun x -> " %" ^ x) l1 @ missing in
+  (List.map (fun x -> gc ^ x) l1, fun () -> List.iter fn l2)
 
 type join = { label : string; mutable from : (string * string * string) list }
 
@@ -1111,12 +1117,12 @@ let print_llvm :
   in
   (* The function and its arguments, and whether it takes the allocation pointer. *)
   let call env hp c =
+    (* the closure given to [save] or [delim] contains the address of its code *)
     let args = match (c.fn, c.args) with
-      | (Runtime _, Cst (CCode f)::l) ->
-         ("ptr @" ^ f) :: List.map (fun o -> gc ^ " " ^ value env o) l
-      | _                             ->
-         let vs = List.map (value env) c.args in pass_args b vs
+      | (Runtime _, Cst (CCode _)::l) -> l
+      | (_, l)                        -> l
     in
+    let args = pass_args b (List.map (value env) args) in
     let (fn, takes) = match c.fn with
       | Direct f  -> ("@" ^ f, has_hp f)
       | Runtime f -> ("@pml_" ^ f, true)
@@ -1124,7 +1130,7 @@ let print_llvm :
     in
     let args = if takes then ("ptr " ^ hp) :: args else args in
     let args = String.concat ", " args in
-    (Printf.sprintf "tailcc %s %s(%s) #%d" (if takes then "{ ptr, ptr addrspace(1) }" else gc) fn args
+    (Printf.sprintf "%s %s(%s) #%d" (if takes then "{ ptr, ptr addrspace(1) }" else gc) fn args
        (match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0), takes)
   in
   let result env hp c =
@@ -1247,7 +1253,7 @@ let print_llvm :
   let ps = f.params @ (if f.env then ["env"] else []) in
   let (args, start) = get_args b ps in
   let args = if own then "ptr %hp" :: args else args in
-  pr "; %s\ndefine internal tailcc %s @%s(%s) #%d gc \"statepoint-example\" {\nentry:\n"
+  pr "; %s\ndefine internal %s @%s(%s) #%d gc \"statepoint-example\" {\nentry:\n"
     f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) f.name (String.concat ", " args)
     (if allocates f.name then 0 else 1);
   start ();
@@ -1277,17 +1283,17 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
           begin
             let list l = String.concat ", " l in
             let (args, start) = get_args b (f.params @ ["env"]) in
-            pr "define internal tailcc { ptr, ptr addrspace(1) } @%s_env(%s) #%d gc \"statepoint-example\" {\n"
+            pr "define internal { ptr, ptr addrspace(1) } @%s_env(%s) #%d gc \"statepoint-example\" {\n"
               f.name (list ("ptr %hp" :: args))
               (if allocates f.name then 0 else 1);
             start ();
             let args = pass_args b (List.map ((^) "%") f.params) in
             if has_hp f.name then
-              pr "  %%r = musttail call tailcc { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n" f.name
+              pr "  %%r = musttail call { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n" f.name
                 (list ("ptr %hp" :: args))
             else
               begin
-                pr "  %%v = call tailcc %s @%s(%s) #1\n" gc f.name (list args);
+                pr "  %%v = call %s @%s(%s) #1\n" gc f.name (list args);
                 pr "  %%r = insertvalue { ptr, ptr addrspace(1) } undef, ptr %%hp, 0\n";
                 pr "  %%s = insertvalue { ptr, ptr addrspace(1) } %%r, %s %%v, 1\n  ret { ptr, ptr addrspace(1) } %%s\n}\n\n" gc
               end;
@@ -1306,6 +1312,7 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
   in
   pr "define void @pml_main(ptr %%hp0) noinline #0 gc \"statepoint-example\" {\n";
   let hp = ref "%hp0" in
+  let none = String.concat ", " (pass_args b []) in
   let fn d = match d with
     | `File _       -> ()
     | `Def(e, name) ->
@@ -1315,12 +1322,13 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
        pr "  call void @pml_add_static(ptr %s) #1\n" g;
        if has_hp name then
          begin
-           pr "  %%r.%d = call tailcc { ptr, ptr addrspace(1) } @%s(ptr %s)\n" i name !hp;
+           pr "  %%r.%d = call { ptr, ptr addrspace(1) } @%s(ptr %s, %s)\n" i name !hp
+             none;
            pr "  %%v.%d = extractvalue { ptr, ptr addrspace(1) } %%r.%d, 1\n" i i;
            pr "  %%hp.%d = extractvalue { ptr, ptr addrspace(1) } %%r.%d, 0\n" i i;
            hp := Printf.sprintf "%%hp.%d" i
          end
-       else pr "  %%v.%d = call tailcc %s @%s() #1\n" i gc name;
+       else pr "  %%v.%d = call %s @%s(%s) #1\n" i gc name none;
        pr "  %%p.%d = call ptr @raw(%s %%v.%d) #1\n" i gc i;
        pr "  %%q.%d = call ptr @pml_global(ptr %%p.%d) #1\n" i i;
        pr "  %%w.%d = call %s @val(ptr %%q.%d) #1\n" i gc i;

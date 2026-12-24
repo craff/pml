@@ -58,7 +58,7 @@ val rec add_aux : ∀a:ο, (a⇒a⇒cmp) ⇒ a ⇒ tree23⟨a⟩ ⇒ add23⟨a�
               }
        | Eq → N1[t]
        | Gr → case add_aux f x c.r {
-              | N1[t] → N1[N3[l=c.l,x=c.x,m=t,y=c.y,r=c.r]]
+              | N1[t] → N1[N3[l=c.l,x=c.x,m=c.m,y=c.y,r=t]]
               | N2[n] → N2[l=N2[l=c.l,x=c.x,r=c.m]
                            ,x=c.y
                            ,r=N2[l=n.l,x=n.x,r=n.r]]
@@ -228,3 +228,4 @@ val rec add_aux_ok : ∀a:ο, ∀f∈order⟨a⟩, ∀x∈a,
         }
     }
   }
+

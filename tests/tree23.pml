@@ -215,17 +215,174 @@ val rec add_aux_ok : ∀a:ο, ∀f∈order⟨a⟩, ∀x∈a,
           Ls → let _ = add_aux_ok f x c.l;
                case add_aux f.f x c.l {
                  N1[u] → qed
-                 N2[n] → {-set auto 10 10 10; qed-}
+                 N2[n] → case f.f x n.x { Ls → qed | Eq → qed | Gr → qed }
                }
           Eq → qed
-          Gr → {--}
+          Gr → let _ = add_aux_ok f x c.r;
+               case add_aux f.f x c.r {
+                 N1[u] → qed
+                 N2[n] → case f.f x n.x { Ls → qed | Eq → qed | Gr → qed }
+               }
         }
       N3[c] →
         case f.f x c.x {
-          Ls →  {--}
+          Ls → let _ = add_aux_ok f x c.l;
+               case add_aux f.f x c.l { N1[u] → qed | N2[n] → qed }
           Eq → qed
-          Gr → {--}
+          Gr →
+            case f.f x c.y {
+              Ls → let _ = add_aux_ok f x c.m;
+                   case add_aux f.f x c.m {
+                     N1[u] → qed
+                     N2[n] → case f.f x n.x { Ls → qed | Eq → qed | Gr → qed }
+                   }
+              Eq → qed
+              Gr → let _ = add_aux_ok f x c.r;
+                   case add_aux f.f x c.r { N1[u] → qed | N2[n] → qed }
+            }
         }
     }
   }
 
+val add_ok : ∀a:ο, ∀f∈order⟨a⟩, ∀x∈a, ∀t∈tree23⟨a⟩, mem f.f x (add f.f x t) =
+  fun f x t {
+    let _ = add_aux_ok f x t;
+    case add_aux f.f x t { N1[u] → qed | N2[c] → qed }
+  }
+
+// Is there an element that satisfies the predicate ?
+val rec exist : ∀a:ο, (a⇒bool) ⇒ tree23⟨a⟩ ⇒ bool =
+  fun p t {
+    case t {
+      E     → false
+      N2[c] → exist p c.l || p c.x || exist p c.r
+      N3[c] → exist p c.l || p c.x || exist p c.m || p c.y || exist p c.r
+    }
+  }
+
+val exist_aux : ∀a:ο, (a⇒bool) ⇒ add23⟨a⟩ ⇒ bool =
+  fun p t {
+    case t {
+      N1[u] → exist p u
+      N2[c] → exist p N2[c]
+    }
+  }
+
+// The insertion does not lose any element.
+val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
+                  ∀t∈(tree23⟨a⟩ | exist p t ≡ true),
+                  exist_aux p (add_aux f x t) ≡ true =
+  fun f p x t {
+    case t {
+      E → ✂
+      N2[c] →
+        case f x c.x {
+          Ls → if exist p c.l {
+                 let _ = exist_ok f p x c.l;
+                 case add_aux f x c.l {
+                   N1[u] → qed
+                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
+                           qed }}
+                 }
+               } else {
+                 case add_aux f x c.l {
+                   N1[u] → if exist p u { qed } else { if p c.x { qed } else {
+                           qed }}
+                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
+                           if exist p n.r { qed } else { if p c.x { qed } else {
+                           qed }}}}
+                 }
+               }
+          Eq → qed
+          Gr → if exist p c.r {
+                 let _ = exist_ok f p x c.r;
+                 case add_aux f x c.r {
+                   N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
+                           qed }}
+                   N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
+                           if exist p n.l { qed } else { if p n.x { qed } else {
+                           qed }}}}
+                 }
+               } else {
+                 case add_aux f x c.r {
+                   N1[u] → if exist p c.l { qed } else { if p c.x { qed } else { ✂ }}
+                   N2[n] → if exist p c.l { qed } else { if p c.x { qed } else { ✂ }}
+                 }
+               }
+        }
+      N3[c] →
+        case f x c.x {
+          Ls → if exist p c.l {
+                 let _ = exist_ok f p x c.l;
+                 case add_aux f x c.l {
+                   N1[u] → qed
+                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
+                           qed }}
+                 }
+               } else {
+                 case add_aux f x c.l {
+                   N1[u] → if exist p u { qed } else { if p c.x { qed } else {
+                           if exist p c.m { qed } else { if p c.y { qed } else {
+                           qed }}}}
+                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
+                           if exist p n.r { qed } else { if p c.x { qed } else {
+                           if exist p c.m { qed } else { if p c.y { qed } else {
+                           qed }}}}}}
+                 }
+               }
+          Eq → qed
+          Gr →
+            case f x c.y {
+              Ls → if exist p c.m {
+                     let _ = exist_ok f p x c.m;
+                     case add_aux f x c.m {
+                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               qed }}
+                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p n.l { qed } else { if p n.x { qed } else {
+                               qed }}}}
+                     }
+                   } else {
+                     case add_aux f x c.m {
+                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p u { qed } else { if p c.y { qed } else {
+                               qed }}}}
+                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p n.l { qed } else { if p n.x { qed } else {
+                               if exist p n.r { qed } else { if p c.y { qed } else {
+                               qed }}}}}}
+                     }
+                   }
+              Eq → qed
+              Gr → if exist p c.r {
+                     let _ = exist_ok f p x c.r;
+                     case add_aux f x c.r {
+                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p c.m { qed } else { if p c.y { qed } else {
+                               qed }}}}
+                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p c.m { qed } else { if p c.y { qed } else {
+                               if exist p n.l { qed } else { if p n.x { qed } else {
+                               qed }}}}}}
+                     }
+                   } else {
+                     case add_aux f x c.r {
+                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p c.m { qed } else { if p c.y { qed } else {
+                               ✂ }}}}
+                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
+                               if exist p c.m { qed } else { if p c.y { qed } else {
+                               ✂ }}}}
+                     }
+                   }
+            }
+        }
+    }
+  }
+
+val add_exist : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
+                ∀t∈(tree23⟨a⟩ | exist p t ≡ true), exist p (add f x t) ≡ true =
+  fun f p x t {
+    let _ = exist_ok f p x t;
+    case add_aux f x t { N1[u] → qed | N2[c] → qed }
+  }

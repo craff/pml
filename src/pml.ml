@@ -34,7 +34,11 @@ let files =
       , "file Compile the given file to an executable." )
     ; ( "-o"
       , Arg.String(fun fn -> output := Some fn)
-      , "file Name of the executable (or of a C file if it ends with \".c\")." )
+      , "file Name of the executable (or of a C file if it ends with \".c\", or of an \
+          LLVM file if it ends with \".ll\")." )
+    ; ( "--llvm"
+      , Arg.Set Compile.use_llvm
+      , " Compile with LLVM instead of the C compiler." )
     ; ( "--cc"
       , Arg.Set_string Compile.cc
       , Printf.sprintf "cmd C compiler and its options (default: %s)."
@@ -42,8 +46,8 @@ let files =
     ]
     @ List.map (fun o ->
       ( o
-      , Arg.Unit(fun () -> Compile.cc := !Compile.cc ^ " " ^ o)
-      , " Option for the C compiler." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
+      , Arg.Unit(fun () -> Compile.level := o)
+      , " Level of optimisation." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
     @
     [ ( "--log-file"
       , Arg.String(Log.with_file)

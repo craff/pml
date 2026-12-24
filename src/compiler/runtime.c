@@ -1,5 +1,6 @@
 /* Runtime of the programs compiled by PML. */
 #include <setjmp.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,9 @@
 #include <time.h>
 #include <pthread.h>
 #include <sched.h>
+
+/* With LLVM defined, this file is linked with a program compiled by LLVM: the values are
+   in the C stack, and there is no shadow stack. */
 
 /* Values are pointers to blocks, or odd integers for constructors without
    argument. Dead values and the empty record are UNIT. See GC.md. */
@@ -85,7 +89,7 @@ register char *alloc_ptr asm("x28");
 #define UNUSED __attribute__((unused))
 #define LIKELY(b) __builtin_expect(!!(b), 1)
 
-static NOINLINE UNUSED _Noreturn void pml_abort(const char *msg) {
+NOINLINE UNUSED _Noreturn void pml_abort(const char *msg) {
   fflush(stdout);
   fprintf(stderr, "pml: %s\n", msg);
   exit(2);
@@ -104,6 +108,10 @@ static inline void push(stack *s, word w) {
 
 #define CLASSES 34            /* sizes of the small blocks of the major heap */
 
+/* Frame of a function compiled by LLVM, where it calls the next one: return address of
+   this call, stack pointer and frame pointer. */
+typedef struct { word pc; char *sp, *fp; } frame;
+
 /* State of a thread. */
 typedef struct {
   char *hp, *limit;           /* allocation in the active heap */
@@ -117,6 +125,15 @@ typedef struct {
   char *base;                 /* bottom of the C stack for [save] */
   val *shadow_base;           /* the same for the shadow stack */
   val restored;
+#ifdef LLVM
+  val root;                   /* another value that the GC must visit */
+  frame last_frame;           /* the last one, when it stops */
+  /* see [visit_stack] */
+  char *seen_sp, *old_sp;
+  word *slot, real;
+  char *slot_fp;
+  int stride;
+#endif
   word *free[CLASSES];        /* free blocks of the major heap */
   stack todo;                 /* blocks to visit */
   stack grey;                 /* lazy values of the major heap with a young result */
@@ -391,6 +408,9 @@ typedef struct {
   char *top, *base;
   val *shadow_top, *shadow_base;
   size_t size, shadow_size;
+#ifdef LLVM
+  frame last_frame;
+#endif
   char data[];
 } cont;
 
@@ -511,6 +531,7 @@ static val visit(thread *t, val v, int deep) {
   }
 }
 
+#ifndef LLVM
 /* Visit the frames between two addresses. The age of a frame is the number of
    collections that have visited it. A value is in the major heap after [gc.nb] ones,
    and the frames below are at least as old: they do not have to be visited. This is
@@ -527,6 +548,201 @@ static void visit_frames(thread *t, val *bottom, val *top, int copy) {
   }
 }
 
+static void visit_stack(thread *t) { visit_frames(t, t->stack, t->top, 0); }
+
+static void visit_cont(thread *t, cont *k, int copy) {
+  val *bottom = cont_shadow(k);
+  visit_frames(t, bottom, bottom + k->shadow_size, copy);
+}
+
+static void mark_cont(cont *k) {
+  val *bottom = cont_shadow(k), *top = bottom + k->shadow_size;
+  while (top > bottom) {
+    word n = FRAME_SIZE(top[-1]);
+    top -= n + 1;
+    for (word i = 0; i < n; i++) mark(top[i]);
+  }
+}
+
+#else
+/* LLVM gives a table with the return address of each call where a GC is possible, the
+   size of the frame, and the position of the values from the stack pointer. There is a
+   mask for each 64 words. */
+extern char __LLVM_StackMaps[] __attribute__((weak));
+typedef struct { word pc, size, nb; word *masks, mask; } site;
+static struct { site *data; word max; } sites;
+
+static inline site *find_site(word pc) {
+  if (!pc) return 0;
+  for (word i = pc * 0x9E3779B97F4A7C15 >> 32;; i++) {
+    site *s = sites.data + (i & (sites.max - 1));
+    if (s->pc == pc) return s;
+    if (!s->pc) return 0;
+  }
+}
+
+#if defined(__x86_64__)
+#define SP 7
+#define CALLER_SP() ((char *)__builtin_frame_address(0) + 16)
+#define RETURN_SLOT(f, s) ((word *)((f).sp + (s)->size))
+#elif defined(__aarch64__)
+#define SP 31
+#define CALLER_SP() ((char *)__builtin_sponentry())
+#define RETURN_SLOT(f, s) ((word *)(f).fp + 1)
+#endif
+
+/* The format is described in https://llvm.org/docs/StackMaps.html. */
+static void init_sites(void) {
+  struct { uint8_t version, pad[3]; uint32_t funs, constants, records; } *h =
+    (void *)__LLVM_StackMaps;
+  sites.max = 1;
+  if (!h) { sites.data = calloc(1, sizeof(site)); return; }
+  if (h->version != 3) pml_abort("unknown version of the stack maps");
+  while (sites.max < 2 * h->records + 1) sites.max *= 2;
+  sites.data = calloc(sites.max, sizeof(site));
+  word *fun = (word *)(h + 1);
+  char *p = (char *)(fun + 3 * h->funs + h->constants);
+#define ALIGN(p) ((char *)(((word)(p) + 7) & ~(word)7))
+  for (uint32_t i = 0; i < h->funs; i++, fun += 3)
+    for (word j = 0; j < fun[2]; j++) {
+      site s = { .pc = fun[0] + *(uint32_t *)(p + 8), .size = fun[1] };
+      int n = *(uint16_t *)(p + 14);
+      struct { uint8_t kind, pad; uint16_t size, reg, pad2; int32_t pos; } *l =
+        (void *)(p + 16);
+      word max = 0;
+      /* 3 constants, and then the position of the base of each value and its own one */
+      for (int k = 4; k < n; k += 2) {
+        if (l[k].kind != 3 || l[k].reg != SP || l[k].size != 8 || l[k].pos < 0)
+          pml_abort("unexpected position in the stack maps");
+        if (l[k].pos / 512u + 1 > max) max = l[k].pos / 512u + 1;
+      }
+      s.nb = max;
+      if (max > 1) s.masks = calloc(max, sizeof(word));
+      for (int k = 4; k < n; k += 2)
+        *(max > 1 ? s.masks + l[k].pos / 512 : &s.mask) |=
+          (word)1 << l[k].pos / 8 % 64;
+      word k = s.pc * 0x9E3779B97F4A7C15 >> 32;
+      while (sites.data[k & (sites.max - 1)].pc) k++;
+      sites.data[k & (sites.max - 1)] = s;
+      p = ALIGN(l + n);
+      p = ALIGN(p + 4 + 4 * *(uint16_t *)(p + 2));
+    }
+}
+
+/* The frame of the function that called the one of [f]. [d] is added to the addresses,
+   to read the copy of a stack. */
+static inline frame caller(frame f, site *s, ptrdiff_t d) {
+  frame c = { *(word *)((char *)RETURN_SLOT(f, s) + d), 0, 0 };
+#if defined(__x86_64__)
+  c.sp = f.sp + s->size + 8;
+#else
+  c.sp = f.sp + s->size;
+  c.fp = *(char **)(f.fp + d);
+#endif
+  return c;
+}
+
+/* Execute the code for all the addresses [x] of the values of a frame. */
+#define VALUES_OF(s, sp, x, code)                                                      \
+  for (word i_ = 0; i_ < (s)->nb; i_++)                                             \
+    for (word m_ = (s)->nb > 1 ? (s)->masks[i_] : (s)->mask; m_; m_ &= m_ - 1) {    \
+      val *x = (val *)(sp) + 64 * i_ + __builtin_ctzl(m_);                          \
+      code;                                                                         \
+    }
+
+/* The collections of a thread do not visit again the frames that did not run since
+   [gc.nb] of them, because their values are in the major heap. The stack pointer of a
+   frame is at least [t->seen_sp] if it did not run since the last collection, and
+   [t->old_sp] if it did not have to be visited. To know it, the return address to the
+   first frame after [t->seen_sp] is replaced by [pml_stub], which moves the limit. This
+   address is in [t->slot], and the real one in [t->real]. */
+#define NOWHERE ((char *)~(word)0)
+extern char pml_stub[];
+
+static void remove_stub(thread *t) {
+  if (t->slot) *t->slot = t->real;
+  t->slot = 0;
+}
+
+/* All the frames must be visited. */
+static void forget_frames(thread *t) {
+  remove_stub(t);
+  t->seen_sp = t->old_sp = NOWHERE;
+}
+
+/* Put the limit at the frame that called the one of [f]. */
+static void set_limit(thread *t, frame f, site *s) {
+  frame c = caller(f, s, 0);
+  if (!find_site(c.pc)) { t->seen_sp = t->old_sp = NOWHERE; return; }
+  t->slot = RETURN_SLOT(f, s);
+  t->real = c.pc;
+  *t->slot = (word)pml_stub;
+  t->seen_sp = c.sp;
+  t->slot_fp = c.fp;
+  if (t->old_sp < t->seen_sp) t->old_sp = t->seen_sp;
+}
+
+/* The program returns to the frame of the limit. The result is its address. */
+__attribute__((used)) word pml_move_limit(void) {
+  word pc = self.real;
+  frame f = { pc, self.seen_sp, self.slot_fp };
+  self.slot = 0;
+  for (int i = 0; i < self.stride; i++) {
+    frame c = caller(f, find_site(f.pc), 0);
+    if (!find_site(c.pc)) break;
+    f = c;
+  }
+  if (self.stride < 256) self.stride = 2 * self.stride + 1;
+  set_limit(&self, f, find_site(f.pc));
+  return pc;
+}
+
+/* It keeps the registers that contain the result of a function. */
+#if defined(__x86_64__)
+__asm__(".text\n.globl pml_stub\npml_stub:\n"
+        "push %rbp\nmov %rsp, %rbp\npush %rax\npush %rdx\nand $-16, %rsp\n"
+        "call pml_move_limit\nmov %rax, %r11\n"
+        "mov -8(%rbp), %rax\nmov -16(%rbp), %rdx\nmov %rbp, %rsp\npop %rbp\n"
+        "jmp *%r11\n");
+#else
+__asm__(".text\n.globl pml_stub\npml_stub:\n"
+        "stp x0, x1, [sp, #-16]!\nbl pml_move_limit\nmov x16, x0\n"
+        "ldp x0, x1, [sp], #16\nbr x16\n");
+#endif
+
+static void visit_stack(thread *t) {
+  frame f = t->last_frame;
+  site *s, *last = find_site(f.pc);
+  char *end = gc.snapshot ? NOWHERE : t->old_sp;
+  t->root = visit(t, t->root, 0);
+  if (!last) return;
+  remove_stub(t);
+  while (f.sp < end && (s = find_site(f.pc))) {
+    VALUES_OF(s, f.sp, x, *x = visit(t, *x, 0));
+    f = caller(f, s, 0);
+  }
+  t->old_sp = gc.nb == 2 ? t->seen_sp : 0;
+  t->stride = 0;
+  set_limit(t, t->last_frame, last);
+}
+
+/* All the frames of the copy of a continuation are visited: another thread may have
+   been changing them during the copy. */
+static void visit_cont(thread *t, cont *k, int copy) {
+  frame f = k->last_frame;
+  ptrdiff_t d = k->data - k->top;
+  for (site *s; f.sp < k->base && (s = find_site(f.pc)); f = caller(f, s, d))
+    VALUES_OF(s, f.sp + d, x, *x = visit(t, *x, copy));
+}
+
+static void mark_cont(cont *k) {
+  frame f = k->last_frame;
+  ptrdiff_t d = k->data - k->top;
+  for (site *s; f.sp < k->base && (s = find_site(f.pc)); f = caller(f, s, d))
+    VALUES_OF(s, f.sp + d, x, mark(*x));
+}
+#endif
+
 /* Visit what the blocks contain. */
 static void visit_blocks(thread *t, int deep) {
   while (self.todo.nb) {
@@ -537,8 +753,7 @@ static void visit_blocks(thread *t, int deep) {
     int minor = in_minor(v);
     self.seen += n + 1;
     if (KIND(w) == CONT) {
-      val *bottom = cont_shadow((cont *)v);
-      visit_frames(t, bottom, bottom + ((cont *)v)->shadow_size, !minor);
+      visit_cont(t, v, !minor);
       continue;
     }
     for (size_t i = KIND(w) != VALUES; i < n; i++) {
@@ -554,14 +769,6 @@ static void visit_blocks(thread *t, int deep) {
 
 /* {5 Major GC} */
 
-static void mark_frames(val *bottom, val *top) {
-  while (top > bottom) {
-    word n = FRAME_SIZE(top[-1]);
-    top -= n + 1;
-    for (word i = 0; i < n; i++) mark(top[i]);
-  }
-}
-
 /* Visit all that can be reached from [major.todo] and [major.shaded]. A block of a
    minor heap has been visited by the first collection, or is more recent. */
 static void mark_all(void) {
@@ -570,10 +777,8 @@ static void mark_all(void) {
     while (major.todo.nb) {
       val v = (val)major.todo.data[--major.todo.nb];
       word w = LOAD(&W(v));
-      if (KIND(w) == CONT) {
-        cont *k = v;
-        mark_frames(cont_shadow(k), cont_shadow(k) + k->shadow_size);
-      } else
+      if (KIND(w) == CONT) mark_cont(v);
+      else
         for (size_t i = KIND(w) != VALUES; i < WSIZE(w); i++) mark(LOAD(F(v) + i));
     }
     pthread_mutex_lock(&major.mutex);
@@ -794,7 +999,7 @@ static void collect(thread *t, size_t need) {
   self.alone = t->private || self.collecting;
   unlock();
   start_copies();
-  visit_frames(t, t->stack, t->top, 0);
+  visit_stack(t);
   t->restored = visit(t, t->restored, 0);
   for (long i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
   if (world.nb == 1)
@@ -1087,6 +1292,7 @@ static UNUSED val global(val v) {
   return world.nb > 1 && !IS_ATOMIC(v) && v ? promote(v) : v;
 }
 
+#ifndef LLVM
 typedef val (*fun)(val, val, val *);
 
 static NOINLINE UNUSED val delim(fun f, val env, val *top) {
@@ -1134,10 +1340,84 @@ static NOINLINE UNUSED val save(fun f, val env, val *top) {
   return f(k, env, top);
 }
 
+#else
+/* The functions that the program calls. The ones that may do a GC have the allocation
+   pointer as first argument, and as first result. */
+typedef struct { char *hp; val v; } result_hp;
+
+#define ENTER(hp_)                                                                  \
+  (self.hp = (hp_),                                                                 \
+   self.last_frame = (frame){ (word)__builtin_return_address(0), CALLER_SP(),       \
+                              *(char **)__builtin_frame_address(0) })
+
+NOINLINE __attribute__((cold)) char *pml_collect(char *hp, size_t need) {
+  ENTER(hp);
+  pml_gc(0, need);
+  return self.hp;
+}
+
+int pml_full(char *hp, size_t n) {
+  return __builtin_expect(hp + n > __atomic_load_n(&self.limit, __ATOMIC_RELAXED), 0);
+}
+
+char *pml_enter(char *base) {
+  char *old = self.base;
+  self.base = base;
+  return old;
+}
+void pml_leave(char *old) { self.base = old; }
+void pml_set_root(val v) { self.root = v; }
+val pml_get_root(void) {
+  val v = self.root;
+  self.root = UNIT;
+  return v;
+}
+
+/* The frame of this function is below the one of [pml_capture], which is copied
+   entirely. */
+static NOINLINE cont *new_cont(void) {
+  char *top = __builtin_frame_address(0);
+  size_t n = (self.base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
+  size_t size = (sizeof(cont) + n) / sizeof(val) + 1;
+  if (FULL(size + 1)) pml_gc(0, (size + 1) * sizeof(val));
+  cont *k = alloc(size, CONT);
+  k->top = top;
+  k->base = self.base;
+  k->size = n;
+  k->last_frame = self.last_frame;
+  return k;
+}
+
+NOINLINE result_hp pml_capture(char *hp) {
+  __builtin_unwind_init();
+  ENTER(hp);
+  cont *k = new_cont();
+  if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
+  memcpy(k->data, k->top, k->base - k->top);
+  char *slot = (char *)self.slot;
+  if (slot >= k->top && slot < k->base)
+    *(word *)(k->data + (slot - k->top)) = self.real;
+  return (result_hp){ self.hp, k };
+}
+
+val pml_restored(void) { return self.restored; }
+
+int pml_is_done(val v) { return is_done(v); }
+val pml_result(val v) { return result(v); }
+void pml_start_lazy(val v) { start_lazy(v); }
+void pml_set_lazy(val v, val r) { set_lazy(v, r); }
+val pml_global(val v) { return global(v); }
+void pml_print(const char *s) { fputs(s, stdout); }
+#endif
+
 static NOINLINE UNUSED _Noreturn void restore_stack(cont *k) {
   self.base = k->base;
+#ifdef LLVM
+  forget_frames(&self);
+#else
   self.shadow_base = k->shadow_base;
   memcpy(k->shadow_base, cont_shadow(k), k->shadow_size * sizeof(val));
+#endif
   memcpy(k->top, k->data, k->base - k->top);
   SAVE_HP();
   longjmp(k->regs, 1);
@@ -1228,16 +1508,22 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
   if (v == self.stolen) { self.stolen = UNIT; return UNIT; }
   for (int i = 0; i < 1000; i++) if (is_done(v)) return result(v);
   lock();
-  top[0] = v;
+#ifdef LLVM
+  val *root = &self.root;
+#else
+  val *root = top;
   top[1] = FRAME(1);
+  top += 2;
+#endif
+  *root = v;
   SAVE_HP();
-  stop(top + 2);
+  stop(top);
   trace(self.id, 't');
   world.active--;
   set_hungry();
   if (world.hungry) pthread_cond_signal(&world.work);
   for (;;) {
-    val u = resolve(LOAD(top)), s = STATE(u);
+    val u = resolve(LOAD(root)), s = STATE(u);
     if (s == DONE) break;
     if (!s) {                 /* its new state is not known yet */
       unlock();
@@ -1247,7 +1533,7 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
     }
     if (!IS_WAITED(s) && !CAS(F(u) + 1, &s, WAITED(s))) continue;
     FENCE();
-    if (resolve(LOAD(top)) == u) pthread_cond_wait(&world.done, &world.mutex);
+    if (resolve(LOAD(root)) == u) pthread_cond_wait(&world.done, &world.mutex);
   }
   restart();
   LOAD_HP();
@@ -1255,12 +1541,28 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
   trace(self.id, 'T');
   set_hungry();
   unlock();
-  return result(top[0]);
+  return result(*root);
 }
+
+#ifdef LLVM
+NOINLINE result_hp pml_wait(char *hp) {
+  ENTER(hp);
+  val v = wait_task(self.root, 0);
+  self.root = UNIT;
+  return (result_hp){ self.hp, v };
+}
+void pml_spawn(val v) { spawn(v); }
+int pml_take_task(val v) { return take_task(v); }
+
+char *pml_run(char *hp, val code, val env);
+#endif
 
 /* The first heaps of a thread. */
 static void init_thread(int id, int threads) {
   self.id = id;
+#ifdef LLVM
+  self.seen_sp = self.old_sp = NOWHERE;
+#endif
   self.size = gc.first_size;
   self.alone = threads == 1;
   self.horizon = NEVER;
@@ -1304,7 +1606,12 @@ static UNUSED void *worker(void *arg) {
     self.stolen = v;
     pthread_mutex_unlock(&world.mutex);
     trace(id, 'T');
+#ifdef LLVM
+    self.hp = pml_run(self.hp, F(v)[0], v);
+    self.last_frame.pc = 0;
+#else
     ((fun)F(v)[0])(UNIT, v, self.stack);
+#endif
     trace(id, 't');
     self.stolen = UNIT;
     pthread_mutex_lock(&world.mutex);
@@ -1406,6 +1713,9 @@ static UNUSED val *pml_init(char **argv) {
   if (world.max_active > 1) threads = 4 * world.max_active;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
+#ifdef LLVM
+  init_sites();
+#endif
   heaps.total = threads * SLOTS * REGION;
   heaps.base = reserve(heaps.total);
   self.stack = self.shadow_base = reserve(STACK + PAGE);
@@ -1423,3 +1733,18 @@ static UNUSED val *pml_init(char **argv) {
   LOAD_HP();
   return self.stack;
 }
+
+#ifdef LLVM
+void pml_restore(char *hp, val k, val v) {
+  self.hp = hp;
+  restore(k, v);
+}
+void pml_add_static(val *p) { add_static(p, sizeof(val)); }
+
+void pml_main(char *hp);
+int main(int argc, char **argv) {
+  pml_init(argv);
+  pml_main(self.hp);
+  exit(0);
+}
+#endif

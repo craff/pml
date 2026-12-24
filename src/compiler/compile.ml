@@ -675,6 +675,13 @@ let uses : string -> code -> bool = fun x c ->
   in
   code c
 
+(** Number of words allocated without any call. *)
+let rec run c = match c with
+  | Seq(Alloc(_,n,_,_,_),c)               -> n + 1 + run c
+  | Seq((Call _ | Lazy _ | Print _),_)    -> 0
+  | Seq(_,c)                              -> run c
+  | _                                     -> 0
+
 (** Fields are only read in the branches that use them. A read never moves after an
     allocation or a call that may allocate, because it would keep the block alive. *)
 let rec sink : (string -> bool) -> code -> code = fun allocates c ->
@@ -737,13 +744,6 @@ let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> cod
   in
   (* a function that does not allocate may have no [top] *)
   let top = if top then "top" else "0" in
-  (* number of words allocated without any call *)
-  let rec run c = match c with
-    | Seq(Alloc(_,n,_,_,_),c)               -> n + 1 + run c
-    | Seq((Call _ | Lazy _ | Print _),_)    -> 0
-    | Seq(_,c)                              -> run c
-    | _                                     -> 0
-  in
   let rec emit : bool -> S.t -> code -> S.t * (unit -> unit) =
     fun reserved after c -> match c with
     | Ret o        -> (ops [o] S.empty, fun () -> pr "return %s;\n" (print_op o))
@@ -883,6 +883,421 @@ let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> cod
   let (_, p) = emit false S.empty c in
   p ()
 
+(** {5 Production of LLVM} *)
+
+module M = Map.Make(String)
+
+(** Values are pointers in the address space 1: LLVM knows that the GC may change
+    them during a call. A function that may allocate has the allocation pointer as first
+    argument, and gives it back with its result. *)
+let gc = "ptr addrspace(1)"
+
+(** What comes before the program: the functions with a frame that the GC must read, or
+    that are called by the C code. *)
+let prelude = {llvm|
+attributes #0 = { nounwind }
+attributes #1 = { nounwind "gc-leaf-function" }
+declare ptr @llvm.frameaddress.p0(i32)
+declare ptr @pml_collect(ptr, i64)
+declare i32 @pml_full(ptr, i64)
+declare void @pml_print(ptr)
+declare void @pml_abort(ptr)
+declare void @pml_restore(ptr, ptr, ptr)
+declare i32 @pml_is_done(ptr)
+declare ptr @pml_result(ptr)
+declare void @pml_start_lazy(ptr)
+declare void @pml_set_lazy(ptr, ptr)
+declare void @pml_spawn(ptr)
+declare i32 @pml_take_task(ptr)
+declare ptr @pml_global(ptr)
+declare void @pml_add_static(ptr)
+declare ptr @pml_enter(ptr)
+declare void @pml_leave(ptr)
+declare void @pml_set_root(ptr)
+declare ptr @pml_get_root()
+declare { ptr, ptr } @pml_capture(ptr)
+declare ptr @pml_restored()
+declare { ptr, ptr } @pml_wait(ptr)
+
+; The GC only updates the values in the address space 1, which are not in a structure.
+; The conversions and the results of functions use an empty assembly instruction, that
+; LLVM cannot move after a call, nor remove when the same one was done before a call.
+define internal ptr @raw(ptr addrspace(1) %v) alwaysinline #1 {
+  %r = call ptr asm sideeffect "", "=r,0"(ptr addrspace(1) %v) #1
+  ret ptr %r
+}
+define internal ptr addrspace(1) @val(ptr %p) alwaysinline #1 {
+  %v = call ptr addrspace(1) asm sideeffect "", "=r,0"(ptr %p) #1
+  ret ptr addrspace(1) %v
+}
+define internal ptr addrspace(1) @here(ptr addrspace(1) %v) alwaysinline #1 {
+  %r = call ptr addrspace(1) asm sideeffect "", "=r,0"(ptr addrspace(1) %v) #1
+  ret ptr addrspace(1) %r
+}
+
+define internal tailcc { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr %f, ptr addrspace(1) %env) noinline #0 gc "statepoint-example" {
+  %here = call ptr @llvm.frameaddress.p0(i32 0)
+  %old = call ptr @pml_enter(ptr %here) #1
+  %r = call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env)
+  call void @pml_leave(ptr %old) #1
+  ret { ptr, ptr addrspace(1) } %r
+}
+
+; [pml_capture] returns once with the continuation, and then without it each time it is
+; used. The closure is not in the frame, because the continuation would keep it.
+define internal tailcc { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr %f, ptr addrspace(1) %env) noinline #0 gc "statepoint-example" {
+  %e = call ptr @raw(ptr addrspace(1) %env) #1
+  call void @pml_set_root(ptr %e) #1
+  %c = call { ptr, ptr } @pml_capture(ptr %hp)
+  %hp1 = extractvalue { ptr, ptr } %c, 0
+  %k = extractvalue { ptr, ptr } %c, 1
+  %again = icmp eq ptr %k, null
+  br i1 %again, label %resume, label %first
+first:
+  %e1 = call ptr @pml_get_root() #1
+  %env1 = call ptr addrspace(1) @val(ptr %e1) #1
+  %k1 = call ptr addrspace(1) @val(ptr %k) #1
+  %r = musttail call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1)
+  ret { ptr, ptr addrspace(1) } %r
+resume:
+  %v = call ptr @pml_restored() #1
+  %v1 = call ptr addrspace(1) @val(ptr %v) #1
+  %r0 = insertvalue { ptr, ptr addrspace(1) } undef, ptr %hp1, 0
+  %r1 = insertvalue { ptr, ptr addrspace(1) } %r0, ptr addrspace(1) %v1, 1
+  ret { ptr, ptr addrspace(1) } %r1
+}
+
+define internal tailcc { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v) noinline #0 gc "statepoint-example" {
+  %e = call ptr @raw(ptr addrspace(1) %v) #1
+  call void @pml_set_root(ptr %e) #1
+  %c = call { ptr, ptr } @pml_wait(ptr %hp)
+  %hp1 = extractvalue { ptr, ptr } %c, 0
+  %r = extractvalue { ptr, ptr } %c, 1
+  %r1 = call ptr addrspace(1) @val(ptr %r) #1
+  %r2 = insertvalue { ptr, ptr addrspace(1) } undef, ptr %hp1, 0
+  %r3 = insertvalue { ptr, ptr addrspace(1) } %r2, ptr addrspace(1) %r1, 1
+  ret { ptr, ptr addrspace(1) } %r3
+}
+
+; A task, computed by another thread.
+define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example" {
+  %v1 = call ptr addrspace(1) @val(ptr %v) #1
+  %r = call tailcc { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1)
+  %hp1 = extractvalue { ptr, ptr addrspace(1) } %r, 0
+  ret ptr %hp1
+}
+|llvm}
+
+type join = { label : string; mutable from : (string * string * string) list }
+
+let word n kind =
+  let k = match kind with
+    | "VALUES" -> 0
+    | "SKIP"   -> 8
+    | "STATIC" -> 24
+    | "LAZY"   -> 32
+    | _        -> assert false
+  in
+  (n lsl 6) lor k lor 1
+
+(** Constants, except the global variables. *)
+let llvm_const c = match c with
+  | CUnit      -> "null"
+  | CAtom n    -> Printf.sprintf "inttoptr (i64 %d to %s)" (2 * n + 1) gc
+  | CHead(n,s) -> Printf.sprintf "inttoptr (i64 %d to %s)" ((n lsl 16) lor s) gc
+  | CClos f    ->
+     Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @%s_clos, i64 8) to %s)" f gc
+  | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
+  | CGlob _    -> assert false
+
+let print_llvm :
+      (string -> bool) -> (string -> bool) -> (string -> string) -> Buffer.t -> c_fun -> unit =
+  fun allocates has_hp str b f ->
+  let pr fmt = Printf.bprintf b fmt in
+  let fresh x = Printf.sprintf "%s.%d" x (new_id ()) in
+  let label () = fresh "L" in
+  let block = ref "entry" in
+  let start l = pr "%s:\n" l; block := l in
+  let set fmt =
+    let x = fresh "%v" in
+    Printf.ksprintf (fun s -> pr "  %s = %s\n" x s; x) fmt
+  in
+  let value env o = match o with
+    | Loc x              -> (try M.find x env with Not_found -> assert false)
+    | Cst (CGlob(f,x))   -> set "load %s, ptr @%s.%s" gc f x
+    | Cst c              -> llvm_const c
+  in
+  (* for the functions written in C *)
+  let raw v = set "call ptr @raw(%s %s) #1" gc v in
+  let of_raw p = set "call %s @val(ptr %s) #1" gc p in
+  let field v i = set "getelementptr ptr, %s %s, i64 %s" gc v i in
+  let load v i = set "load %s, %s %s" gc gc (field v (string_of_int i)) in
+  let header v = set "load i64, %s %s" gc v in
+  let int v = set "ptrtoint %s %s to i64" gc v in
+  let atomic v = set "trunc i64 %s to i1" (int v) in
+  let own = has_hp f.name in
+  let ret hp v =
+    if own then
+      let r = set "insertvalue { ptr, ptr addrspace(1) } undef, ptr %s, 0" hp in
+      pr "  ret { ptr, ptr addrspace(1) } %s\n" (set "insertvalue { ptr, ptr addrspace(1) } %s, %s %s, 1" r gc v)
+    else pr "  ret %s %s\n" gc v
+  in
+  let phi ty l = 
+    set "phi %s %s" ty
+      (String.concat ", " (List.map (fun (v,l) -> Printf.sprintf "[%s, %%%s]" v l) l))
+  in
+  (* Test with a value for each case *)
+  let choose c ty yes no =
+    let (l1, l2, l3) = (label (), label (), label ()) in
+    pr "  br i1 %s, label %%%s, label %%%s\n" c l1 l2;
+    start l1; let v1 = yes () in let b1 = !block in pr "  br label %%%s\n" l3;
+    start l2; let v2 = no () in let b2 = !block in pr "  br label %%%s\n" l3;
+    start l3; phi ty [(v1,b1); (v2,b2)]
+  in
+  let blocks_index v = set "ashr i64 %s, 16" (header v) in
+  let atoms_index v = set "ashr i64 %s, 1" (int v) in
+  let tag env t o =
+    let v = value env o in
+    match t with
+    | Atoms_tag  -> atoms_index v
+    | Blocks_tag -> blocks_index v
+    | Any_tag    ->
+       choose (atomic v) "i64" (fun () -> atoms_index v) (fun () -> blocks_index v)
+    | Same_tag n ->
+       let i = atoms_index v in
+       set "select i1 %s, i64 %s, i64 %d" (atomic v) i n
+  in
+  let test env t = match t with
+    | Atomic o       -> atomic (value env o)
+    | Block o        -> set "xor i1 %s, true" (atomic (value env o))
+    | Has_tag(t,o,n) -> set "icmp eq i64 %s, %d" (tag env t o) n
+    | Done o         ->
+       set "icmp ne i32 %s, 0"
+         (set "call i32 @pml_is_done(ptr %s) #1" (raw (value env o)))
+    | Taken o        ->
+       set "icmp eq i32 %s, 0"
+         (set "call i32 @pml_take_task(ptr %s) #1" (raw (value env o)))
+  in
+  (* The function and its arguments, and whether it takes the allocation pointer. *)
+  let call env hp c =
+    let arg o = match (c.fn, o) with
+      | (Runtime _, Cst (CCode f)) -> Printf.sprintf "ptr @%s" f
+      | _                          -> Printf.sprintf "%s %s" gc (value env o)
+    in
+    let args = List.map arg c.args in
+    let (fn, takes) = match c.fn with
+      | Direct f  -> ("@" ^ f, has_hp f)
+      | Runtime f -> ("@pml_" ^ f, true)
+      | Closure o -> (set "load ptr, %s %s" gc (value env o), true)
+    in
+    let args = if takes then ("ptr " ^ hp) :: args else args in
+    let args = String.concat ", " args in
+    (Printf.sprintf "tailcc %s %s(%s) #%d" (if takes then "{ ptr, ptr addrspace(1) }" else gc) fn args
+       (match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0), takes)
+  in
+  let result env hp c =
+    let (c, takes) = call env hp c in
+    let r = set "call %s" c in
+    if takes then
+      let hp' = set "extractvalue { ptr, ptr addrspace(1) } %s, 0" r in
+      let v = set "extractvalue { ptr, ptr addrspace(1) } %s, 1" r in
+      ((if own then hp' else hp), set "call %s @here(%s %s) #1" gc gc v)
+    else (hp, r)
+  in
+  let rec emit env hp reserved join c = match c with
+    | Ret o              -> ret hp (value env o)
+    | Yield o            ->
+       let v = value env o in
+       let j = match join with Some j -> j | None -> assert false in
+       j.from <- (v, hp, !block) :: j.from;
+       pr "  br label %%%s\n" j.label
+    | Tail c             ->
+       let takes = match c.fn with Direct f -> has_hp f | _ -> true in
+       if takes = own then
+         let (c, _) = call env hp c in
+         let r = set "musttail call %s" c in
+         pr "  ret %s %s\n" (if own then "{ ptr, ptr addrspace(1) }" else gc) r
+       else
+         let (hp, v) = result env hp c in ret hp v
+    | Join(x,c,d)        ->
+       let j = { label = label (); from = [] } in
+       emit env hp false (Some j) c;
+       if j.from <> [] then
+         begin
+           start j.label;
+           let v = phi gc (List.map (fun (v,_,l) -> (v,l)) j.from) in
+           let hp =
+             if own then phi "ptr" (List.map (fun (_,h,l) -> (h,l)) j.from) else hp in
+           emit (M.add x v env) hp false join d
+         end
+    | If(l,_,d)          ->
+       let fn (t,_,c) =
+         let t = test env t in
+         let (l1, l2) = (label (), label ()) in
+         pr "  br i1 %s, label %%%s, label %%%s\n" t l1 l2;
+         start l1; emit env hp false join c;
+         start l2
+       in
+       List.iter fn l; emit env hp false join d
+    | Switch(t,o,_,l)    ->
+       let i = tag env t o in
+       let l = List.map (fun (n,_,c) -> (n, label (), c)) l in
+       let (cases, (_,default,_)) = match List.rev l with
+         | d::l -> (List.rev l, d)
+         | []   -> assert false
+       in
+       pr "  switch i64 %s, label %%%s [%s]\n" i default
+         (String.concat " "
+            (List.map (fun (n,l,_) -> Printf.sprintf "i64 %d, label %%%s" n l) cases));
+       List.iter (fun (_,l,c) -> start l; emit env hp false join c) l
+    | Abort s            ->
+       pr "  call void @pml_abort(ptr %s) #1\n  unreachable\n" (str s)
+    | Throw(k,o)         ->
+       let k = raw (value env (Loc k)) in
+       pr "  call void @pml_restore(ptr %s, ptr %s, ptr %s) #1\n  unreachable\n" hp k
+         (raw (value env o))
+    | Seq(i,c)           ->
+       let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
+       let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
+       match i with
+       | Move(x,o)    -> bind x (value env o)
+       | Load(x,o,i)  -> bind x (load (value env o) i)
+       | Dyn(x,o,i)   ->
+          let v = value env o in
+          let size = set "and i64 %s, 65535" (header v) in
+          let i = set "urem i64 %d, %s" i size in
+          bind x (set "load %s, %s %s" gc gc (field v (set "add i64 %s, 1" i)))
+       | Arg(x,o)     ->
+          let v = value env o in
+          bind x (choose (atomic v) gc (fun () -> "null") (fun () -> load v 1))
+       | Store(x,i,o) ->
+          let v = value env o in
+          let p = field (value env (Loc x)) (string_of_int i) in
+          pr "  store %s %s, %s %s\n" gc v gc p; next env
+       | Print s      ->
+          pr "  call void @pml_print(ptr %s) #1\n" (str s); next ~reserved:false env
+       | Lazy(x,o)    ->
+          let r = raw (value env o) in
+          pr "  call void @pml_set_lazy(ptr %s, ptr %s) #1\n"
+            (raw (value env (Loc x))) r;
+          next ~reserved:false env
+       | Value(x,o)   ->
+          bind x (of_raw (set "call ptr @pml_result(ptr %s) #1" (raw (value env o))))
+       | Start x      ->
+          pr "  call void @pml_start_lazy(ptr %s) #1\n" (raw (value env (Loc x)));
+          next env
+       | Spawn x      ->
+          pr "  call void @pml_spawn(ptr %s) #1\n" (raw (value env (Loc x))); next env
+       | Call(x,cl)   ->
+          let (hp, v) = result env hp cl in
+          let env = match x with Some x -> M.add x v env | None -> env in
+          next ~hp ~reserved:false env
+       | Alloc(x,n,kind,fs,_) ->
+          let hp =
+            if reserved then hp else
+              let size = 8 * (n + 1 + run c) in
+              let full =
+                set "icmp ne i32 %s, 0"
+                  (set "call i32 @pml_full(ptr %s, i64 %d) #1" hp size) in
+              choose full "ptr"
+                (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
+                (fun () -> hp)
+          in
+          let fs = List.map (fun (i,o) -> (i, value env o)) fs in
+          pr "  store i64 %d, ptr %s\n" (word n kind) hp;
+          let p = set "getelementptr ptr, ptr %s, i64 1" hp in
+          List.iter (fun (i,v) ->
+            pr "  store %s %s, ptr %s\n" gc v
+              (set "getelementptr ptr, ptr %s, i64 %d" p i)) fs;
+          let hp = set "getelementptr ptr, ptr %s, i64 %d" hp (n + 1) in
+          bind ~hp ~reserved:true x (of_raw p)
+  in
+  let ps = f.params @ (if f.env then ["env"] else []) in
+  let args = List.map (fun x -> Printf.sprintf "%s %%%s" gc x) ps in
+  let args = if own then "ptr %hp" :: args else args in
+  pr "; %s\ndefine internal tailcc %s @%s(%s) #%d gc \"statepoint-example\" {\nentry:\n"
+    f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) f.name (String.concat ", " args)
+    (if allocates f.name then 0 else 1);
+  let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty ps in
+  emit env (if own then "%hp" else "null") false None (sink allocates f.code);
+  pr "}\n\n"
+
+(** Print the whole program: functions, and definitions of the global variables in their
+    order. *)
+let llvm_program allocates has_hp is_used parallel funs main ch =
+  let b = Buffer.create 100000 in
+  let data = Buffer.create 10000 in
+  let pr fmt = Printf.bprintf b fmt in
+  let str s =
+    let name = Printf.sprintf "@str.%d" (new_id ()) in
+    let c = Buffer.create 100 in
+    String.iter (fun x -> Printf.bprintf c "\\%02X" (Char.code x)) s;
+    Printf.bprintf data "%s = private constant [%d x i8] c\"%s\\00\"\n" name
+      (String.length s + 1) (Buffer.contents c);
+    name
+  in
+  let print f =
+    print_llvm allocates has_hp str b f;
+    if is_used f then
+      let code =
+        if f.env then f.name else
+          begin
+            let args = List.map (Printf.sprintf "%s %%%s" gc) f.params in
+            let list l = String.concat ", " l in
+            pr "define internal tailcc { ptr, ptr addrspace(1) } @%s_env(%s) #%d gc \"statepoint-example\" {\n"
+              f.name (list ("ptr %hp" :: args @ [gc ^ " %env"]))
+              (if allocates f.name then 0 else 1);
+            if has_hp f.name then
+              pr "  %%r = musttail call tailcc { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n" f.name
+                (list ("ptr %hp" :: args))
+            else
+              begin
+                pr "  %%v = call tailcc %s @%s(%s) #1\n" gc f.name (list args);
+                pr "  %%r = insertvalue { ptr, ptr addrspace(1) } undef, ptr %%hp, 0\n";
+                pr "  %%s = insertvalue { ptr, ptr addrspace(1) } %%r, %s %%v, 1\n  ret { ptr, ptr addrspace(1) } %%s\n}\n\n" gc
+              end;
+            f.name ^ "_env"
+          end
+      in
+      let n = if f.lazy_ <> NoLz then 3 else 1 in
+      let slots = if n = 3 then ", ptr null, ptr null" else "" in
+      Printf.bprintf data "@%s_clos = internal global { i64, ptr%s } { i64 %d, ptr @%s%s }\n"
+        f.name (if n = 3 then ", ptr, ptr" else "") (word n "STATIC") code slots
+  in
+  List.iter print funs;
+  let global e = match e with
+    | CGlob(f,x) -> Printf.sprintf "@%s.%s" f x
+    | _          -> assert false
+  in
+  pr "define void @pml_main(ptr %%hp0) noinline #0 gc \"statepoint-example\" {\n";
+  let hp = ref "%hp0" in
+  let fn d = match d with
+    | `File _       -> ()
+    | `Def(e, name) ->
+       let i = new_id () in
+       let g = global e in
+       Printf.bprintf data "%s = internal global %s null\n" g gc;
+       pr "  call void @pml_add_static(ptr %s) #1\n" g;
+       if has_hp name then
+         begin
+           pr "  %%r.%d = call tailcc { ptr, ptr addrspace(1) } @%s(ptr %s)\n" i name !hp;
+           pr "  %%v.%d = extractvalue { ptr, ptr addrspace(1) } %%r.%d, 1\n" i i;
+           pr "  %%hp.%d = extractvalue { ptr, ptr addrspace(1) } %%r.%d, 0\n" i i;
+           hp := Printf.sprintf "%%hp.%d" i
+         end
+       else pr "  %%v.%d = call tailcc %s @%s() #1\n" i gc name;
+       pr "  %%p.%d = call ptr @raw(%s %%v.%d) #1\n" i gc i;
+       pr "  %%q.%d = call ptr @pml_global(ptr %%p.%d) #1\n" i i;
+       pr "  %%w.%d = call %s @val(ptr %%q.%d) #1\n" i gc i;
+       pr "  store %s %%w.%d, ptr %s\n" gc i g
+  in
+  List.iter fn main;
+  pr "  ret void\n}\n";
+  Printf.fprintf ch "; %s\n" (if parallel then "PARALLEL" else "");
+  output_string ch prelude;
+  Buffer.output_buffer ch data; output_char ch '\n';
+  Buffer.output_buffer ch b
+
 (** {5 From terms to low level code} *)
 
 (** What to do with the result of a term. *)
@@ -891,7 +1306,7 @@ type cont =
   | Result                                 (** of a [Join] *)
   | Bind of string option * (op -> code)   (** possible name of the variable *)
 
-let to_c : info -> out_channel -> unit = fun info ch ->
+let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
   let files = files info in
   List.iter (fun (_,defs) ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
@@ -1213,10 +1628,19 @@ let to_c : info -> out_channel -> unit = fun info ch ->
   List.iter do_file files;
   let funs = List.rev !funs in
   let allocates = allocating funs in
+  let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
+  let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in
+  if llvm then
+    let is_used f = match f.closed with
+      | Some c -> Hashtbl.mem closures c
+      | None   -> false
+    in
+    let has_hp f = allocates f || is_env f in
+    llvm_program allocates has_hp is_used parallel funs (List.rev !main) ch
+  else
   let protos = Buffer.create 10000 in
   let codes = Buffer.create 100000 in
-  let envs = List.filter (fun f -> f.env) funs in
-  let has_top f = allocates f || List.exists (fun g -> g.name = f) envs in
+  let has_top f = allocates f || is_env f in
   let print f =
     let top = has_top f.name in
     let ps = f.params @ (if f.env then ["env"] else []) in
@@ -1260,15 +1684,77 @@ let to_c : info -> out_channel -> unit = fun info ch ->
   in
   List.iter fn (List.rev !main);
   pr all "exit(0);\n}\n";
-  if List.exists (fun f -> f.lazy_ = Parallel) funs then
-    output_string ch "#define PARALLEL\n";
+  if parallel then output_string ch "#define PARALLEL\n";
   output_string ch Runtime.code;
   output_string ch "\n/* Program */\n\n";
   indent ch all
 
 (** {5 Main function} *)
 
-let cc = ref "cc -O2 -fno-strict-aliasing -pthread"
+let cc = ref "cc -fno-strict-aliasing -pthread"
+let level = ref "-O2"
+let use_llvm = ref false
+
+(** Compile and link the program [src]. Some calls do not need an entry in the tables of
+    the GC, and would not be tail calls with one. This can only be said after the
+    optimisations, because these calls may be inlined. *)
+let compile_llvm src exe =
+  let tmp = Filename.temp_file "pml" "" in
+  let q = Filename.quote in
+  let file s = tmp ^ s in
+  let run fmt =
+    Printf.ksprintf (fun cmd ->
+      if Sys.command cmd <> 0 then
+        (Output.err_msg "This command failed: %s" cmd; exit 1)) fmt
+  in
+  let first_line cmd =
+    let ch = Unix.open_process_in cmd in
+    let l = try input_line ch with End_of_file -> "" in
+    ignore (Unix.close_process_in ch); l
+  in
+  let ch = open_out (file ".c") in
+  let ic = open_in src in
+  if input_line ic = "; PARALLEL" then output_string ch "#define PARALLEL\n";
+  close_in ic;
+  output_string ch ("#define LLVM\n" ^ Runtime.code); close_out ch;
+  run "clang %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread \
+       -emit-llvm -S %s -o %s" !level (q (file ".c")) (q (file "0.ll"));
+  (* otherwise they cannot be inlined in the functions of the program *)
+  run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
+    (q (file "0.ll")) (q (file ".ll"));
+  run "llvm-link -suppress-warnings %s %s -o %s" (q (file ".ll")) (q src) (q (file "1.bc"));
+  run "opt -passes='internalize,default<%s>' -internalize-public-api-list=main \
+       -vectorize-slp=false -vectorize-loops=false -S %s -o %s"
+    (String.sub !level 1 (String.length !level - 1)) (q (file "1.bc")) (q (file "2.ll"));
+  let ic = open_in (file "2.ll") in
+  let ch = open_out (file "3.ll") in
+  let contains l s =
+    let n = String.length s in
+    let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
+    fn 0
+  in
+  begin
+    try while true do
+      let l = input_line ic in
+      let l =
+        if contains l " musttail call " then
+          let i = String.rindex l ')' + 1 in
+          String.sub l 0 i ^ " \"gc-leaf-function\""
+          ^ String.sub l i (String.length l - i)
+        else l
+      in
+      output_string ch l; output_char ch '\n'
+    done with End_of_file -> close_in ic; close_out ch
+  end;
+  run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
+    (q (file "3.ll")) (q (file "4.bc"));
+  (* the GC needs the frame pointer to find the return addresses *)
+  let frames = if first_line "uname -m" = "x86_64" then "" else "--frame-pointer=all" in
+  run "llc %s -relocation-model=static %s -filetype=obj %s -o %s" !level frames
+    (q (file "4.bc")) (q (file ".o"));
+  run "clang -no-pie -pthread %s -o %s" (q (file ".o")) (q exe);
+  List.iter (fun s -> Sys.remove (file s))
+    [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]
 
 let compile : Flow_abs.edges -> unit = fun edges ->
   match !output with
@@ -1300,15 +1786,22 @@ let compile : Flow_abs.edges -> unit = fun edges ->
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl () } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
-  let to_file fn =
+  let to_file llvm fn =
     let ch = open_out fn in
-    to_c info ch; close_out ch
+    print llvm info ch; close_out ch
   in
-  if Filename.check_suffix fn ".c" then to_file fn else
+  if Filename.check_suffix fn ".c" then to_file false fn
+  else if Filename.check_suffix fn ".ll" then to_file true fn
+  else if !use_llvm then
+    begin
+      let tmp = Filename.temp_file "pml" ".ll" in
+      to_file true tmp; compile_llvm tmp fn; Sys.remove tmp
+    end
+  else
     begin
       let tmp = Filename.temp_file "pml" ".c" in
-      to_file tmp;
-      let cmd = Printf.sprintf "%s -o %s %s" !cc (Filename.quote fn)
+      to_file false tmp;
+      let cmd = Printf.sprintf "%s %s -o %s %s" !cc !level (Filename.quote fn)
                   (Filename.quote tmp) in
       let r = Sys.command cmd in
       if r = 0 then Sys.remove tmp else

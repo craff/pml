@@ -59,7 +59,7 @@ val rec add_aux : ∀a:ο, (a⇒a⇒cmp) ⇒ a ⇒ tree23⟨a⟩ ⇒ add23⟨a�
               }
        | Eq → N1[t]
        | Ge → case add_aux f x c.r {
-              | N1[t] → N1[N3[l=c.l,x=c.x,m=t,y=c.y,r=c.r]]
+              | N1[t] → N1[N3[l=c.l,x=c.x,m=c.m,y=c.y,r=t]]
               | N2[n] → N2[l=N2[l=c.l,x=c.x,r=c.m]
                            ,x=c.y
                            ,r=N2[l=n.l,x=n.x,r=n.r]]
@@ -205,3 +205,19 @@ val add_height : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
   }
 
 type bal23⟨a:ο⟩ = ∃t n:ι, t ∈ tree23⟨a⟩ | height t n ≡ true
+
+// The insertion does not lose elements: this is only a test, evaluated by the type
+// checker.
+val cmp_nat : nat ⇒ nat ⇒ cmp = fun n m {
+  if eq n m { Eq } else { if leq n m { Le } else { Ge } }
+}
+
+val rec fill : nat ⇒ tree23⟨nat⟩ = fun n {
+  case n { 0 → E | S[p] → add cmp_nat p (fill p) }
+}
+
+val rec mem_all : nat ⇒ tree23⟨nat⟩ ⇒ bool = fun n t {
+  case n { 0 → true | S[p] → and (mem cmp_nat p t) (mem_all p t) }
+}
+
+val fill_test : mem_all 12 (fill 12) ≡ true = {}

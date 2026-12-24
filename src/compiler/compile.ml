@@ -995,6 +995,7 @@ define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example"
 let in_registers = 5
 
 let split_args l =
+  assert (List.length l <= 1024);          (* MAX_ARGS in runtime.c *)
   let l = List.mapi (fun i x -> (i - in_registers, x)) l in
   let (l1, l2) = List.partition (fun (i,_) -> i < 0) l in
   (List.map snd l1, l2)

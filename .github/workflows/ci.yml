@@ -51,6 +51,26 @@ jobs:
       - run: opam exec -- make compile_tests
       - run: opam exec -- make book_tests
 
+  llvm:
+    name: LLVM (${{ matrix.os }})
+    if: ${{ !(inputs.gc_minutes > 0) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "4.14"
+      - run: sudo apt-get install -y clang llvm
+      - run: opam install . --deps-only
+      - run: opam exec -- make compile_tests
+        env:
+          PML_FLAGS: --llvm
+
   gc-stress:
     name: GC stress (${{ matrix.os }})
     if: ${{ inputs.gc_minutes > 0 }}

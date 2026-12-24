@@ -113,6 +113,54 @@ at least as old. So a collection stops at the first frame of age 2, and a deep s
 visited again and again. (The major GC still has to visit all of it.)
 
 
+Native stack, with LLVM
+-----------------------
+
+With `pml --llvm`, there is no shadow stack: the values are in the native stack, where
+LLVM wants to put them.
+
+**Tables.** A value is a pointer in the address space 1, and the calls that may start a
+GC are *statepoints*. For each of them, LLVM saves the living values in the frame, reads
+them after the call, and gives a table with the return address, the size of the frame and
+the positions of these values. The runtime makes a hash table of it, with a mask for each
+64 words of the frame. To visit the stack, the GC starts from the return address of the
+function that called it. The table gives the values to update, and the size gives the
+next frame, with its return address. The program writes nothing for the GC.
+
+**Frames.** Only functions compiled by LLVM can call other ones, so there is no frame of
+a C function in the middle of the stack. `delim`, `save` and the forcing of a task are
+written in LLVM, and call C functions that return immediately.
+
+**Calls.** The allocation pointer is the first argument of the functions, and their first
+result, so it is always in a register. The convention `tailcc` makes all the tail calls
+jumps. All the arguments must be in registers, because a tail call between functions with
+a different number of arguments in the stack would change the size of the frame. After
+the fifth value, they are written in an array, that the called function reads before
+anything else.
+
+**Age of the frames.** The frames contain no age, but the GC must know which ones did
+not run since the last collections. It replaces the return address to the first frame that
+it does not have to visit again by the address of a small function. As long as the
+program does not return there, nothing has changed below. When it does, this function
+puts the limit further in the stack, always twice as far, and jumps to the real address.
+A second limit, below this one, is the first frame that has been visited by two
+collections. So a call costs nothing. A tail call may move the return address: the GC
+finds it again when it visits the stack.
+
+This is not possible if the processor checks the return addresses (*shadow stack* of
+some x86 processors), which must not be enabled for these programs.
+
+**Continuations.** The copy of the native stack is visited like the stack itself: a
+constant is added to all the addresses. The copy contains the real return address.
+`restore` forgets the limits, so the next collection visits all the frames.
+
+**What LLVM may do.** Before the statepoints are added, LLVM does not know that a call
+moves the blocks. It must never move an address after a call in another form than a value
+of the address space 1: an integer, a C pointer, or a field of a structure. The
+conversions, and the results of functions, use an empty assembly instruction which cannot
+be moved.
+
+
 Continuations
 -------------
 
@@ -413,6 +461,7 @@ Tests
   in a frame.
 - The programs of `tests/compute` must give the same results as the interpreter in
   this mode.
+- `PML_FLAGS=--llvm tests/compile.sh FILES`: the same tests with LLVM.
 - `PML_GC=stats`: number of collections, size of what is promoted, longest pause.
 - `tests/gc/stress.sh SECONDS THREADS`: random test of the runtime alone, with several
   threads and random pauses before the atomic accesses. When a run fails, the command

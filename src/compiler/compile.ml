@@ -896,6 +896,9 @@ let gc = "ptr addrspace(1)"
     that are called by the C code. *)
 let prelude = {llvm|
 attributes #0 = { nounwind }
+!0 = !{!"branch_weights", i32 1, i32 1000000} ; for the calls of the GC
+!1 = !{!"branch_weights", i32 16, i32 1}
+!2 = !{!"branch_weights", i32 1, i32 16}
 attributes #1 = { nounwind "gc-leaf-function" }
 declare ptr @llvm.frameaddress.p0(i32)
 declare ptr @pml_collect(ptr, i64)
@@ -1059,6 +1062,16 @@ let rec recursive_calls : string -> code -> int * int = fun f c ->
   | Join(_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
   | c -> sum (List.map (recursive_calls f) (branches c))
 
+(** Greatest number of recursive calls during one execution of the code. *)
+let rec depth_calls : string -> code -> int = fun f c ->
+  let max l = List.fold_left max 0 (List.map (depth_calls f) l) in
+  match c with
+  | Tail {fn = Direct g; _} when g = f           -> 1
+  | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> 1 + depth_calls f c
+  | Seq(_,c)                                     -> depth_calls f c
+  | Join(_,c,d)                                  -> depth_calls f c + depth_calls f d
+  | c                                            -> max (branches c)
+
 (** LLVM never inlines a function in itself. So we give it copies: the function calls
     the first one, which calls the second one, etc., and the last one calls the
     function. *)
@@ -1109,9 +1122,9 @@ let print_llvm :
       (String.concat ", " (List.map (fun (v,l) -> Printf.sprintf "[%s, %%%s]" v l) l))
   in
   (* Test with a value for each case *)
-  let choose c ty yes no =
+  let choose ?(prof="") c ty yes no =
     let (l1, l2, l3) = (label (), label (), label ()) in
-    pr "  br i1 %s, label %%%s, label %%%s\n" c l1 l2;
+    pr "  br i1 %s, label %%%s, label %%%s%s\n" c l1 l2 prof;
     start l1; let v1 = yes () in let b1 = !block in pr "  br label %%%s\n" l3;
     start l2; let v2 = no () in let b2 = !block in pr "  br label %%%s\n" l3;
     start l3; phi ty [(v1,b1); (v2,b2)]
@@ -1199,10 +1212,19 @@ let print_llvm :
            emit (M.add x v env) hp false join d
          end
     | If(l,_,d)          ->
+       (* The branch with a recursive call is more likely, because the other one is only
+          used once at the end. This is false if there are several calls: a binary tree
+          has as many leaves as nodes. *)
+       let calls c = depth_calls f.name c in
+       let prof c = match (l, calls c, calls d) with
+         | ([_], 1, 0) -> ", !prof !1"
+         | ([_], 0, 1) -> ", !prof !2"
+         | _           -> ""
+       in
        let fn (t,_,c) =
          let t = test env t in
          let (l1, l2) = (label (), label ()) in
-         pr "  br i1 %s, label %%%s, label %%%s\n" t l1 l2;
+         pr "  br i1 %s, label %%%s, label %%%s%s\n" t l1 l2 (prof c);
          start l1; emit env hp false join c;
          start l2
        in
@@ -1267,7 +1289,7 @@ let print_llvm :
               let full =
                 set "icmp ne i32 %s, 0"
                   (set "call i32 @pml_full(ptr %s, i64 %d) #1" hp size) in
-              choose full "ptr"
+              choose ~prof:", !prof !0" full "ptr"
                 (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
                 (fun () -> hp)
           in

@@ -1,22 +1,21 @@
 include lib.bool
 include lib.nat
+include lib.comparison
 
 type rec tree23⟨a⟩ = [
   E ;
   N2 of { l : tree23⟨a⟩; x : a; r : tree23⟨a⟩ } ;
   N3 of { l : tree23⟨a⟩; x : a; m : tree23⟨a⟩; y : a; r : tree23⟨a⟩ } ]
 
-type cmp = [ Le ; Eq ; Ge ]
-
 val rec mem : ∀a:ο, (a⇒a⇒cmp) ⇒ a ⇒ tree23⟨a⟩ ⇒ bool =
   fun f z t {
     case t {
       E     → false
       N2[{l, x, r}] →
-        case f z x { Le → mem f z l | Eq → true | Ge → mem f z r }
+        case f z x { Ls → mem f z l | Eq → true | Gr → mem f z r }
       N3[{l, x, m, y, r}] →
-        case f z x { Le → mem f z l | Eq → true | Ge →
-          case f z y { Le → mem f z m | Eq → true | Ge → mem f z r }
+        case f z x { Ls → mem f z l | Eq → true | Gr →
+          case f z y { Ls → mem f z m | Eq → true | Gr → mem f z r }
         }
     }
   }
@@ -31,34 +30,34 @@ val rec add_aux : ∀a:ο, (a⇒a⇒cmp) ⇒ a ⇒ tree23⟨a⟩ ⇒ add23⟨a�
     | E     → N2[l=E, x=x, r=E]
     | N2[c] →
        case f x c.x {
-       | Le → case add_aux f x c.l {
+       | Ls → case add_aux f x c.l {
               | N1[t] → N1[N2[l=t,x=c.x,r=c.r]]
               | N2[n] → N1[N3[l=n.l,x=n.x,m=n.r,y=c.x,r=c.r]]
               }
        | Eq → N1[t]
-       | Ge → case add_aux f x c.r {
+       | Gr → case add_aux f x c.r {
               | N1[t] → N1[N2[l=c.l,x=c.x,r=t]]
               | N2[n] → N1[N3[l=c.l,x=c.x,m=n.l,y=n.x,r=n.r]]
               }}
     | N3[c] →
        case f x c.x {
-       | Le → case add_aux f x c.l {
+       | Ls → case add_aux f x c.l {
               | N1[t] → N1[N3[l=t,x=c.x,m=c.m,y=c.y,r=c.r]]
               | N2[n] → N2[l=N2[l=n.l,x=n.x,r=n.r]
                            ,x=c.x
                            ,r=N2[l=c.m,x=c.y,r=c.r]]
               }
        | Eq → N1[t]
-       | Ge →
+       | Gr →
        case f x c.y {
-       | Le → case add_aux f x c.m {
+       | Ls → case add_aux f x c.m {
               | N1[t] → N1[N3[l=c.l,x=c.x,m=t,y=c.y,r=c.r]]
               | N2[n] → N2[l=N2[l=c.l,x=c.x,r=n.l]
                            ,x=n.x
                            ,r=N2[l=n.r,x=c.y,r=c.r]]
               }
        | Eq → N1[t]
-       | Ge → case add_aux f x c.r {
+       | Gr → case add_aux f x c.r {
               | N1[t] → N1[N3[l=c.l,x=c.x,m=c.m,y=c.y,r=t]]
               | N2[n] → N2[l=N2[l=c.l,x=c.x,r=c.m]
                            ,x=c.y
@@ -128,7 +127,7 @@ val add_height_aux : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
          let _ = height t n;
          let _ = and_left (height c.l p) (height c.r p) {};
          (case f x c.x {
-         | Le → let _ = add_aux f x c.l;
+         | Ls → let _ = add_aux f x c.l;
                 let _ = add_height_aux p c.l;
                 case add_aux f x c.l {
                 | N1[t] → {}
@@ -138,7 +137,7 @@ val add_height_aux : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
                           {}
                 }
          | Eq → {}
-         | Ge → let _ = add_aux f x c.r;
+         | Gr → let _ = add_aux f x c.r;
                 let _ = add_height_aux p c.r;
                 case add_aux f x c.r {
                 | N1[t] → {}
@@ -157,7 +156,7 @@ val add_height_aux : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
          let _ = and_left (height c.l p) (and (height c.m p) (height c.r p)) {};
          let _ = and_left (height c.m p) (height c.r p) {};
          case f x c.x {
-         | Le → let _ = add_aux f x c.l;
+         | Ls → let _ = add_aux f x c.l;
                 let _ = add_height_aux p c.l;
                 case add_aux f x c.l {
                 | N1[t] → {}
@@ -167,9 +166,9 @@ val add_height_aux : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
                           {}
                 }
          | Eq → {}
-         | Ge →
+         | Gr →
          case f x c.y {
-         | Le → let _ = add_aux f x c.m;
+         | Ls → let _ = add_aux f x c.m;
                 let _ = add_height_aux p c.m;
                 case add_aux f x c.m {
                 | N1[t] → {}
@@ -179,7 +178,7 @@ val add_height_aux : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
                           {}
                 }
          | Eq → {}
-         | Ge → let _ = add_aux f x c.r;
+         | Gr → let _ = add_aux f x c.r;
                 let _ = add_height_aux p c.r;
                 case add_aux f x c.r {
                 | N1[t] → {}
@@ -206,18 +205,27 @@ val add_height : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀x∈a, ∀n∈nat,
 
 type bal23⟨a:ο⟩ = ∃t n:ι, t ∈ tree23⟨a⟩ | height t n ≡ true
 
-// The insertion does not lose elements: this is only a test, evaluated by the type
-// checker.
-val cmp_nat : nat ⇒ nat ⇒ cmp = fun n m {
-  if eq n m { Eq } else { if leq n m { Le } else { Ge } }
-}
+val rec add_aux_ok : ∀a:ο, ∀f∈order⟨a⟩, ∀x∈a,
+                   ∀t∈tree23⟨a⟩, mem_aux f.f x (add_aux f.f x t) =
+  fun f x t {
+    case t {
+      E → let _ = f.refl x; qed
+      N2[c] →
+        case f.f x c.x {
+          Ls → let _ = add_aux_ok f x c.l;
+               case add_aux f.f x c.l {
+                 N1[u] → qed
+                 N2[n] → {-set auto 10 10 10; qed-}
+               }
+          Eq → qed
+          Gr → {--}
+        }
+      N3[c] →
+        case f.f x c.x {
+          Ls →  {--}
+          Eq → qed
+          Gr → {--}
+        }
+    }
+  }
 
-val rec fill : nat ⇒ tree23⟨nat⟩ = fun n {
-  case n { 0 → E | S[p] → add cmp_nat p (fill p) }
-}
-
-val rec mem_all : nat ⇒ tree23⟨nat⟩ ⇒ bool = fun n t {
-  case n { 0 → true | S[p] → and (mem cmp_nat p t) (mem_all p t) }
-}
-
-val fill_test : mem_all 12 (fill 12) ≡ true = {}

@@ -28,6 +28,29 @@ val compose : cmp ⇒ cmp ⇒ cmp' = fun c1 c2 {
   }
 }
 
+val agree : cmp ⇒ cmp' ⇒ bool = fun c1 c2 {
+  case c1 {
+    Ls → case c2 {
+      Ls → true
+      Eq → false
+      Gr → false
+      Bot → true
+    }
+    Eq → case c2 {
+      Ls → false
+      Eq → true
+      Gr → false
+      Bot → true
+    }
+    Gr → case c2 {
+      Ls → false
+      Eq → false
+      Gr → true
+      Bot → true
+    }
+  }
+}
+
 val inverse : cmp ⇒ cmp = fun c {
   case c {
     Ls → Gr
@@ -47,13 +70,13 @@ type preorder⟨a⟩ = ∃f,
   { f     : f ∈ (a ⇒ a ⇒ cmp)
   ; sym   : ∀x y∈a, f y x ≡ inverse (f x y)
   ; refl  : ∀x∈a, f x x ≡ Eq
-  ; trans : ∀x y z∈a, f x z ≡ compose (f x y) (f y z)
+  ; trans : ∀x y z∈a, agree (f x z) (compose (f x y) (f y z))
   ; ⋯ }
 
 type order⟨a⟩ = ∃f,
   { f     : f ∈ (a ⇒ a ⇒ cmp)
   ; sym   : ∀x y∈a, f y x ≡ inverse (f x y)
-  ; refl  : ∀x∈a, f x x
-  ; trans : ∀x y z∈a, f x z ≡ compose (f x y) (f y z)
+  ; refl  : ∀x∈a, f x x ≡ Eq
+  ; trans : ∀x y z∈a, agree (f x z) (compose (f x y) (f y z))
   ; anti  : ∀x y∈a, f x y ≡ Eq ⇒ x ≡ y
   ; ⋯ }

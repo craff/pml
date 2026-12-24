@@ -837,7 +837,7 @@ let to_c : info -> out_channel -> unit = fun info ch ->
       let fs = List.mapi (fun i o -> (i,o)) fs in
       let c = k (Loc x) in
       let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
-      Seq(Alloc(x, List.length fs, "SKIP", fs, at l.node), c)
+      Seq(Alloc(x, List.length fs, (if l.laz = NoLz then "SKIP" else "LAZY"), fs, at l.node), c)
 
   (* C function for a function with [n] arguments. *)
   and func n l =
@@ -867,13 +867,13 @@ let to_c : info -> out_channel -> unit = fun info ch ->
         let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
         let (_, code) = List.fold_left fn (start, body) (fvs_lam l []) in
         let code =
-          let get = Seq(Load("r", Loc "env", 2), Ret (Loc "r")) in
+          let get = Ret (Cst "result(env)") in
           match l.laz with
           | NoLz     -> code
-          | Lazy     -> Switch(None, [ ("IS_DONE(env)) {", get); ("", code) ])
+          | Lazy     -> Switch(None, [ ("is_done(env)) {", get); ("", code) ])
           | Parallel ->
              let wait = { fn = "wait_task"; args = [Loc "env"]; alloc = `Yes; pos = "" } in
-             Switch(None, [ ("IS_DONE(env)) {", get)
+             Switch(None, [ ("is_done(env)) {", get)
                           ; ("!take_task(env)) {", Tail wait)
                           ; ("", code) ])
         in
@@ -1128,7 +1128,7 @@ let to_c : info -> out_channel -> unit = fun info ch ->
     | `File f       ->
        pr all "/* %s */\nadd_static(&%s, sizeof(%s));\n" f (ascii f) (ascii f)
     | `Def(e, name) ->
-       pr all "%s = %s(%s);\n" e name (if allocates name then "top" else "")
+       pr all "%s = global(%s(%s));\n" e name (if allocates name then "top" else "")
   in
   List.iter fn (List.rev !main);
   pr all "return 0;\n}\n";

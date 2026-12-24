@@ -106,10 +106,10 @@ detect an overflow without any test.
 **Deep recursion.** The GC visits the shadow stack from the top. A frame is not
 modified while the function called from it is running. When all its values are in the
 major heap, they remain there, and the minor collections do not need it any more.
-After a collection, a frame is *clean* if it only contains such values and if the
-frame below is clean. This is written in one bit of the scan code, which is written
-again if the frame is used for another call. The next collections stop at the first
-clean frame. A frame is clean after at most two collections, so a deep stack is not
+The *age* of a frame is the number of minor collections that have visited it. It is in
+the scan code, so it is 0 when the frame is written, and only the GC changes it. The
+values of a frame are in the major heap after two collections, and the frames below are
+at least as old. So a collection stops at the first frame of age 2, and a deep stack is not
 visited again and again. (The major GC still has to visit all of it.)
 
 
@@ -123,8 +123,12 @@ The GC visits the copy of the shadow stack like the shadow stack itself. The cop
 the C stack may contain old addresses, but they are never used: the program reads its
 values in the shadow stack after each call.
 
-A copy is allocated in the major heap. It may point to the minor heaps, so it is
-visited by the next minor collections until it is clean.
+A copy is an ordinary block: it is allocated in the active heap, visited only if the
+program can still use it, and promoted like the others.
+
+The age of its frames has the same meaning: each collection that visits a continuation
+also visits the frames below its `delim`, so they are at least as old, and this is still
+true after `restore`.
 
 
 Minor heaps
@@ -139,8 +143,8 @@ A minor collection starts when the active heap is full. It promotes the living
 blocks of the static heap, which is then empty. The blocks of the active heap do
 not move:
 
-1. The roots are visited: the shadow stack, the structures of the files, the
-   continuations and the grey values.
+1. The roots are visited: the shadow stack, the structures of the files and the grey
+   values.
 2. To visit a value:
    - it is atomic or in the major heap: nothing to do;
    - it is in the active heap: if it is not marked, mark it and visit its fields;
@@ -166,14 +170,8 @@ values: a stream which is read once is a chain of lazy values, each of them poin
 to a more recent one. If one dead cell is a root (because it is in the major heap, or
 in a heap which is not visited), all the next cells are kept alive.
 
-`PML_GC` can select two other policies, to compare (see `bench/gc.sh`):
-
-- `heaps=1`: a single minor heap, whose living blocks are promoted immediately;
-- `heaps=3`: the living blocks of the active heap are copied in the static heap,
-  which is not visited: a write in one of its blocks adds the block to a list. When
-  the static heap is full, both heaps are collected, and only the blocks of the
-  static heap are promoted. A third heap receives the blocks of the active heap.
-
+With `PML_GC=heaps=1`, there is a single minor heap, whose living blocks are promoted
+immediately, to compare (see `bench/gc.sh`).
 The mark bits are not cleared. A block is marked when it is in the active heap,
 and the bit is not used any more when this heap becomes static.
 
@@ -258,7 +256,7 @@ simple for immutable blocks, because they do not change while they are visited. 
 cycle has three phases:
 
 1. *Roots.* Each thread gives its roots at its next minor collection: all the
-   pointers to the major heap found in its shadow stack (clean frames too), in the living
+   pointers to the major heap found in its shadow stack (old frames too), in the living
    blocks of its minor heaps and in the blocks of other threads that it uses. The GC
    already marks what it has received.
 2. *Mark.* The GC visits everything that can be reached. The blocks promoted during
@@ -296,44 +294,67 @@ Several threads
 All the state of the GC is in a structure, and never in global variables. There is
 one structure for each thread, with its minor heaps. The major heap is shared.
 
+**Each thread collects its own minor heaps**, while the others run or do the same.
+
 **A thread can use young values of another one.** They are not copied when they are
-shared. Two copies of an immutable block are equivalent, and the new address is not
-written in a field, so a thread `B` can read a block of `A` even after `A` has promoted
-it. The old memory only has to be kept as long as somebody may read it:
+shared. Two copies of an immutable block are equivalent, so a thread `B` can read a
+block of `A` even after `A` has promoted it. The old memory only has to be kept as long
+as somebody may read it:
 
 - After a collection of `A`, its static heap is *retired*, and `A` uses another heap.
   Nobody waits.
-- `B` can only find a first pointer to a minor heap of `A` by reading a mutable block
-  that both can see, or by stealing a task. It then notes that it *holds* this heap.
-  Reading the fields of immutable blocks needs no test.
-- At its next collection, `B` replaces the addresses of the blocks of other threads
-  that it uses by their new addresses. If a block has not been promoted yet, `B`
-  promotes it, with what it contains: the copy is made first, then its address is
-  written in `W` with an atomic compare-and-swap, and the first thread wins. After
-  that, `B` does not hold any heap.
+- `B` can only find a first pointer to a minor heap of `A` by reading the result of a
+  lazy value, or by stealing a task. Reading the fields of immutable blocks needs no
+  test.
+- When a collection of `B` visits a block of `A`, it promotes it, with all that it
+  contains. The copy is made first, then its address is written in `W` with an atomic
+  compare-and-swap, and the first thread wins. After its collection, `B` does not use
+  any block of another thread.
 
-A retired heap is used again when nobody holds it. A heap may contain pointers to
-other minor heaps, so it also retains them while it is itself held:
+Nothing has to be done for `A` when `B` promotes one of its blocks: the old block can
+still be read, and the next collection of `A` finds the new address in `W`.
 
-- the heaps that its thread was holding when it was active;
-- the heap that was static when it was active.
+**Horizons.** The retired heaps are numbered. Each thread, and each heap, has a
+*horizon* `h`: it may only contain pointers to heaps retired after `h`, or not retired.
 
-A thread also retains the heaps that its own active and static heaps may point to.
-This is a small graph with a few heaps, not a graph of blocks.
+- After its collection, a thread has no horizon, because it only uses its own heaps.
+- When it reads a first pointer to a heap, its horizon becomes at most the one of this
+  heap, and at most the current number.
+- A heap keeps the horizon that its thread had when it was active.
+- A retired heap is used again when its number is less than all the horizons: those of
+  the threads, and those of the heaps that are kept.
 
-A grey value is in a block that several threads can see. When a thread writes in such
-a block a pointer to its own minor heap, it adds the field to its list, and updates
-it when the value is promoted. When it writes a value that belongs to another
-thread, it promotes it first: this value may already be dead for its owner.
+So a thread that shares nothing never prevents the others from using their heaps
+again. If a thread has more than two retired heaps, it asks the threads with a horizon
+to do a collection. If one of them sleeps, the collection is done for it.
 
-To hold a heap, `B` reads the field, notes the heap, and reads the field again. If it
-has not changed, the heap was not free, because the owner updates its grey values
-before its heap can be used again.
+To read the result of a lazy value which is in another minor heap, `B` reads it, changes
+its horizon, and reads it again. If it has not changed, the heap was not free, because
+its owner updates this result before its heap is retired.
 
-The flow graph tells which lazy values and arrays may be seen by several threads.
-They are allocated in the major heap, so they never move, and there is only one copy
-to read and to write. Their reads and writes are atomic. The others only have the
-barrier described above.
+**Copies in progress.** The address of a copy is visible before what the copy contains
+is updated. When a thread has finished its own copies, it waits until those of the other
+threads are finished too. Only then, it updates the results that all the threads can
+see, and forgets its horizon. A thread never waits when it copies, so there is no
+deadlock. A thread that reads a result in a copy which may be in progress waits too.
+
+**Lazy values** are the only blocks that change. A block and its copy must have the same
+result, even if a thread writes while another one copies:
+
+- the thread that writes does it in the block, and then reads `W`. If there is a copy, it
+  writes in the copy too;
+- the thread that copies writes the address in `W`, and then reads the state of the block
+  again. If it has changed, it changes the copy.
+
+At least one of them sees what the other has done. The same is true for the states of
+the tasks.
+
+A result may stay in a minor heap if it belongs to the thread that writes it, and if the
+lazy value is in its own heap or in the major heap (it is then a grey value). Otherwise,
+the result is promoted first.
+
+Two threads can compute the same lazy value: the results are equivalent. The values of
+the files are promoted when they are defined, so they can be read without any test.
 
 Parallel lazy values
 --------------------

@@ -1611,16 +1611,15 @@ exception Failed_to_prove of rel * blocked list
 let equiv_error : rel -> blocked list -> 'a =
   fun rel bls -> raise (Failed_to_prove(rel, bls))
 
-(* Search a vwit or a projection equal to a given term in the pool *)
-let term_vwit : term -> pool -> Ptr.t * term = fun t po ->
+(* Search a vwit or a projection equal to a given term in the pool. The best
+   candidates come first. *)
+let term_vwit : term -> pool -> Ptr.t * (Ptr.t * term) list = fun t po ->
   log_gph "term_vwit: %a" Print.ex t;
   let (pt, po) = add_term true true po t in
   let fn (p,t) = eq_ptr po p pt in
   let l = List.find_all fn po.os in
+  if l <> [] then (pt, List.sort cmp_orig l) else
   try
-    if l = [] then raise Not_found;
-    List.hd (List.sort cmp_orig l)
-  with Not_found -> try
       let is_appl = function TN_Appl _ | TN_Proj _ -> true | _ -> false in
       let ls = List.find_all (fun (v',nn) ->
                    eq_ptr po (Ptr.T_ptr v') pt && is_appl nn) po.ts
@@ -1635,13 +1634,13 @@ let term_vwit : term -> pool -> Ptr.t * term = fun t po ->
              | TN_Appl(u1,u2,l) ->
                 let u1 = none (TPtr u1) in
                 let u2 = none (TPtr u2) in
-                (Ptr.T_ptr v', none (Appl(u1, u2,l)))
+                (pt, [Ptr.T_ptr v', none (Appl(u1, u2,l))])
              | TN_Proj(u1,l) ->
                 (* Need to build projection of a term, not a valu to
                    be able to find an original term *)
-                (Ptr.T_ptr v', unbox (t_proj no_pos
-                                        (box (none (Valu (none (VPtr u1)))))
-                                        [no_pos, l]))
+                (pt, [Ptr.T_ptr v', unbox (t_proj no_pos
+                                             (box (none (Valu (none (VPtr u1)))))
+                                             [no_pos, l])])
              | _ -> assert false
            with
              Not_found -> gn ls
@@ -1666,12 +1665,12 @@ let term_vwit : term -> pool -> Ptr.t * term = fun t po ->
                  None -> raise Not_found
                | Some u -> u
              in
-             (Ptr.V_ptr u, none (Proj (none (VPtr u), none l)))
+             (pt, [Ptr.V_ptr u, none (Proj (none (VPtr u), none l))])
            with Not_found -> gn ls
       in gn ls
 
 (* Search a vwit or a projection equal to a given valu in the pool *)
-let valu_vwit : valu -> pool -> Ptr.t * valu = fun t po ->
+let valu_vwit : valu -> pool -> Ptr.t * (Ptr.t * valu) list = fun t po ->
   log_gph "valu_vwit: %a" Print.ex t;
   let (pt, po) = add_valu true po t in
   let fn (p,t) =
@@ -1680,11 +1679,11 @@ let valu_vwit : valu -> pool -> Ptr.t * valu = fun t po ->
                                   | _      -> false)
   in
   let l = List.find_all fn po.os in
-  if l = [] then raise Not_found;
-  let (p,t) = List.hd (List.sort cmp_orig l) in
-  match (Norm.repr t).elt with
-  | Valu v -> (p,v)
-  | _      -> assert false
+  let fn (p,t) = match (Norm.repr t).elt with
+    | Valu v -> (p,v)
+    | _      -> assert false
+  in
+  (Ptr.V_ptr pt, List.map fn (List.sort cmp_orig l))
 
 
 (** test is a node is a nobox value *)
@@ -1726,33 +1725,48 @@ let get_cases : Ptr.v_ptr -> pool -> A.key list option = fun pv po ->
 let get_orig : Ptr.t -> pool -> int * term =
   fun p po ->
     let age = ref (-1) in
-    let read (p,v) = age := max !age (ptr_adr p); v in
+    let busy = ref [] in
+    (* use the first candidate whose pointers all have an original term *)
+    let read : type a b. (a -> b) -> Ptr.t * (Ptr.t * a) list -> b =
+      fun f (p0, l) ->
+        if List.exists (eq_ptr po p0) !busy then raise Not_found;
+        let save_age = !age and save_busy = !busy in
+        busy := p0 :: save_busy;
+        let rec fn = function
+          | []         -> busy := save_busy; raise Not_found
+          | (p,v) :: l ->
+             age := max save_age (ptr_adr p);
+             try let r = f v in busy := save_busy; r
+             with Not_found -> fn l
+        in
+        fn l
+    in
     let open Mapper in
     let mapper : type a. recall -> a ex loc -> a ebox = fun r t ->
       match t.elt with
       | UWit _ | EWit _ ->
          begin
            match sort t with
-           | (T, t) -> r.recall (read (term_vwit t po))
-           | (V, t) -> r.recall (read (valu_vwit t po))
+           | (T, t) -> read r.recall (term_vwit t po)
+           | (V, t) -> read r.recall (valu_vwit t po)
            | _      -> r.default t
          end
       | VPtr _ ->
          begin
            match sort t with
-           | (V, t) -> r.recall (read (valu_vwit t po))
+           | (V, t) -> read r.recall (valu_vwit t po)
            | _      -> .
          end
       | TPtr _ ->
          begin
            match sort t with
-           | (T, t) -> r.recall (read (term_vwit t po))
+           | (T, t) -> read r.recall (term_vwit t po)
            | _      -> .
          end
       | Valu(v) ->
          begin
            match (Norm.whnf v).elt with
-           | UWit _ | EWit _ | VPtr _ -> r.recall (read (term_vwit t po))
+           | UWit _ | EWit _ | VPtr _ -> read r.recall (term_vwit t po)
            | _ -> r.default t
          end
       | _      -> r.default t

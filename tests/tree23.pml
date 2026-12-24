@@ -274,7 +274,7 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                   exist_aux p (add_aux f x t) ≡ true =
   fun f p x t {
     case t {
-      E → ✂
+      E → qed
       N2[c] →
         case f x c.x {
           Ls → if exist p c.l {
@@ -305,8 +305,8 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                  }
                } else {
                  case add_aux f x c.r {
-                   N1[u] → if exist p c.l { qed } else { if p c.x { qed } else { ✂ }}
-                   N2[n] → if exist p c.l { qed } else { if p c.x { qed } else { ✂ }}
+                   N1[u] → if exist p c.l { qed } else { if p c.x { qed } else { qed }}
+                   N2[n] → if exist p c.l { qed } else { if p c.x { qed } else { qed }}
                  }
                }
         }
@@ -369,10 +369,10 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                      case add_aux f x c.r {
                        N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
                                if exist p c.m { qed } else { if p c.y { qed } else {
-                               ✂ }}}}
+                               qed }}}}
                        N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
                                if exist p c.m { qed } else { if p c.y { qed } else {
-                               ✂ }}}}
+                               qed }}}}
                      }
                    }
             }

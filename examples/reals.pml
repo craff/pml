@@ -174,8 +174,8 @@ val rec big_average_aux : stream⟨man⟩ ⇒ bds⟨p4⟩ = fun xs { lazy {
    let { hd = b , tl = x0 } = force x0;
    let { hd = c , tl = x1 } = force x1;
    let d = p2* bti a + bti b + bti c;
-   let _ : le d p4 = (set auto 1 0; {});
-   let _ : ge d n4 = (set auto 1 0; {});
+   let _ : le d p4 = (set auto 2 0; {});
+   let _ : ge d n4 = (set auto 2 0; {});
    { hd = d
    , tl = big_average_aux (lazy { hd = average x0 x1, tl = xs }) }
 } }

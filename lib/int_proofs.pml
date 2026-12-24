@@ -1,11 +1,11 @@
 include lib.int
 
 val suc_pre : ∀n∈int, suc (pre n) ≡ n = fun n {
-  set auto 1 1; {}
+  set auto 2 0; {}
 }
 
 val pre_suc : ∀n∈int, pre (suc n) ≡ n = fun n {
-  set auto 1 1; {}
+  set auto 2 0; {}
 }
 
 val rec add_zero_right : ∀n∈int, n + Zero ≡ n = fun n {
@@ -215,7 +215,7 @@ val rec non_neg_add : ∀m n∈{ x ∈ int | non_negative x}, non_negative (m + 
     case m {
       Zero  → {}
       S[pm] → show non_negative pm using (set auto 1 0; {});
-              non_neg_add pm n; set auto 1 1; {}
+              non_neg_add pm n; set auto 4 1; {}
       P[sm] → ✂
     }
   }
@@ -249,7 +249,7 @@ val not_le_is_gt : ∀m n∈int, le m n ≡ false ⇒ gt m n = fun m n _ {
 }
 
 val lt_is_le : ∀m n∈int, lt m n ⇒ le m n = fun m n _ {
-  set auto 1 1; qed
+  set auto 2 1; qed
 }
 
 val not_ge_is_lt : ∀m n∈int, ge m n ≡ false ⇒ lt m n =

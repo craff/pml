@@ -352,6 +352,9 @@ let {eq_expr; eq_bndr } =
     | (_             , Coer(_,e2,_)  ) -> eq_expr e1 e2
     | (Such(_,_,r)   , _             ) -> eq_expr (bseq_open r.binder) e2
     | (_             , Such(_,_,r)   ) -> eq_expr e1 (bseq_open r.binder)
+    (* The goals of auto. Those of the user are only equal to themselves. *)
+    | (Goal(_,s1,c1) , Goal(_,s2,c2) ) ->
+       c1 != NoCB && c2 != NoCB && s1 = s2
     | (VWit(w1)      , VWit(w2)      ) ->
        w1.valu == w2.valu ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])

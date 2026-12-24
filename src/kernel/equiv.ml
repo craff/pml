@@ -339,7 +339,7 @@ let rec add_term :  bool -> bool -> pool -> term
                     -> Ptr.t * pool = fun o free po t0 ->
   let t = Norm.whnf t0 in
   log_edp2 "add_term %b %a" o Print.ex t;
-  match Timed.get po.time t0.usr with
+  match get_usr t0.usr po with
   | NPtr p | BPtr(_,p) when free      -> (find p po, po)
   | UPtr p | BPtr(p,_) when not free  -> (find p po, po)
   | UPtr p             when free      -> normalise p po
@@ -448,11 +448,11 @@ let rec add_term :  bool -> bool -> pool -> term
   let po = if o then add_orig po p t0 else po in
   let po =
     let time =
-      match (free, Timed.get po.time t0.usr) with
-      | (true , Nothing) -> Timed.set po.time t0.usr (NPtr p)
-      | (false, Nothing) -> Timed.set po.time t0.usr (UPtr p)
-      | (true , UPtr q ) -> Timed.set po.time t0.usr (BPtr(q,p))
-      | (false, NPtr q ) -> Timed.set po.time t0.usr (BPtr(p,q))
+      match (free, get_usr t0.usr po) with
+      | (true , Nothing) -> set_usr t0.usr (NPtr p) po
+      | (false, Nothing) -> set_usr t0.usr (UPtr p) po
+      | (true , UPtr q ) -> set_usr t0.usr (BPtr(q,p)) po
+      | (false, NPtr q ) -> set_usr t0.usr (BPtr(p,q)) po
       | (_    , EPtr _ ) -> assert false
       | (_    , _      ) -> po.time (* node was recursively added ?*)
 
@@ -465,7 +465,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
   (*log_edp2 "add_valu %a" Print.ex v;*)
   let v = Norm.whnf v0 in
   log_edp2 "add_valu %b %a" o Print.ex v;
-  match Timed.get po.time v0.usr with
+  match get_usr v0.usr po with
   | EPtr p -> (p, po)
   | BPtr _ | NPtr _ | UPtr _  -> assert false
   | _      ->
@@ -521,7 +521,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
     | FixN(_)     -> invalid_arg "nu in values forbidden"
   in
   let po = if o then add_value_orig po p v0 else po in
-  let po = {po with time = Timed.set po.time v0.usr (EPtr p)} in
+  let po = {po with time = set_usr v0.usr (EPtr p) po} in
   (p, po)
 
 (** case of closure for binder *)
@@ -1595,7 +1595,8 @@ let learn : pool -> rel -> bool * pool = fun pool rel ->
     case analysis and totality in auto_prove *)
 type blocked =
   | BTot of int * Ptr.t * term
-  | BCas of int * Ptr.t * term * A.key list
+  | BCas of int * Ptr.t * term * A.key list * bool
+  (** the boolean is true when no constructor has an argument *)
 
 let incrt p = incr p; true
 
@@ -1603,7 +1604,7 @@ let eq_blocked : blocked -> blocked -> bool =
   fun b1 b2 ->
     match (b1, b2) with
     | (BTot(_,pt,e)  , BTot(c,pu,f)  ) -> eq_expr e f
-    | (BCas(_,pt,e,_), BCas(c,pu,f,_)) -> eq_expr e f
+    | (BCas(_,pt,e,_,_), BCas(c,pu,f,_,_)) -> eq_expr e f
     | (_             , _             ) -> false
 
 (** the exception when failing to prove carry the blocked evaluations *)
@@ -1694,8 +1695,8 @@ let test_value : Ptr.t -> pool -> bool = fun p po ->
     | Ptr.T_ptr(_) -> false
 
 (** Try to get the list of cases from the type in a VWit to limit
-    the cases in auto *)
-let get_cases : Ptr.v_ptr -> pool -> A.key list option = fun pv po ->
+    the cases in auto, and test if no constructor has an argument. *)
+let get_cases : Ptr.v_ptr -> pool -> (A.key list * bool) option = fun pv po ->
   let is_vwit = function VN_VWit _ -> true | _ -> false in
   let l = List.find_all (fun (v',nn) ->
               eq_ptr po (Ptr.V_ptr v') (Ptr.V_ptr pv)
@@ -1707,7 +1708,13 @@ let get_cases : Ptr.v_ptr -> pool -> A.key list option = fun pv po ->
        let rec fn a =
          match (Norm.whnf a).elt with
          | HDef(_,d) -> fn d.expr_def
-         | DSum(s)   -> Some(A.keys s)
+         | DSum(s)   ->
+            let rec is_unit a = match (Norm.whnf a).elt with
+              | Prod(m)               -> A.is_empty m
+              | Memb(_,a) | Rest(a,_) -> is_unit a
+              | _                     -> false
+            in
+            Some(A.keys s, A.for_all (fun _ (_,a) -> is_unit a) s)
          | FixM(s,_,b,l) -> fn (apply_args (bndr_term b) l)
          | FixN(s,_,b,l) -> fn (apply_args (bndr_term b) l)
          | Memb(_,a) -> fn a
@@ -1781,8 +1788,44 @@ let is_let_underscore e = match e.elt with
         -> binder_constant (snd b)
   | _   -> false
 
-(** get all terms blocking evaluation in the pool *)
-let get_blocked : pool -> blocked list -> blocked list = fun po old ->
+(** Classes needed to evaluate the given pointers, with their rank: the nearest
+    first. *)
+let demanded : pool -> Ptr.t list -> (int, int) Hashtbl.t = fun po ps ->
+  let adr p = ptr_adr (find p po) in
+  let nodes = Hashtbl.create 67 in
+  let add (tp,tn) =
+    if not (get_ns tp po) then Hashtbl.add nodes (adr (Ptr.T_ptr tp)) tn in
+  List.iter add (List.rev po.ts);
+  let ranks = Hashtbl.create 67 in
+  let todo = Queue.create () in
+  List.iter (fun p -> Queue.add p todo) ps;
+  while not (Queue.is_empty todo) do
+    let a = adr (Queue.pop todo) in
+    if not (Hashtbl.mem ranks a) then
+      begin
+        Hashtbl.add ranks a (Hashtbl.length ranks);
+        let next = function
+          | TN_Appl(t,u,_) -> Queue.add u todo; Queue.add t todo
+          | TN_Case(v,_)   -> Queue.add (Ptr.V_ptr v) todo
+          | TN_Proj(v,_)   -> Queue.add (Ptr.V_ptr v) todo
+          | _              -> ()
+        in
+        List.iter next (Hashtbl.find_all nodes a)
+      end
+  done;
+  ranks
+
+(** get all terms blocking evaluation in the pool. The [goals] are the terms
+    whose evaluation is useful. *)
+let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
+  fun po goals old ->
+  let needed = demanded po goals in
+  let rank u = Hashtbl.find_opt needed (ptr_adr (find u po)) in
+  let is_old b u = rank u = None && List.exists (eq_blocked b) old in
+  let priority age u = match rank u with
+    | None   -> age
+    | Some n -> max_int - n
+  in
   log_aut "get blocked context:\n%a\n\n" (print_pool "        ") po;
   (*Format.eprintf "coucou 0 %d\n%!" (List.length !adone);*)
   let bl =
@@ -1801,9 +1844,9 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
                  let (age, e) = get_orig v po in
                  (* no need to prove totality of let _ = t; u *)
                  if is_let_underscore e then raise Not_found;
-                 let b = BTot(age, u,e) in
+                 let b = BTot(priority age u, u,e) in
                  if List.exists (eq_blocked b) acc
-                    || List.exists (eq_blocked b) old then acc
+                    || is_old b u then acc
                  else
                    begin
                      log_aut "blocked arg %a" Print.ex e;
@@ -1813,14 +1856,14 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
              end
           | TN_Case(v,b) ->
              let cases = List.map fst (A.bindings b) in
-             let cases = match get_cases v po with
-               | Some l -> List.filter (fun x -> List.mem x l) cases
-               | None   -> cases
+             let (cases, enum) = match get_cases v po with
+               | Some(l,b) -> (List.filter (fun x -> List.mem x l) cases, b)
+               | None      -> (cases, false)
              in
              let (age, e) = get_orig (Ptr.V_ptr v) po in
-             let b = BCas (age, u, e, cases) in
+             let b = BCas (priority age u, u, e, cases, enum) in
              if List.exists (eq_blocked b) acc
-                || List.exists (eq_blocked b) old then acc
+                || is_old b u then acc
              else
                begin
                  log_aut "blocked case %a %t" Print.ex e
@@ -1860,7 +1903,18 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
   in
   bl
 
- let prove : pool -> blocked list -> rel -> unit = fun pool old rel ->
+(** the evaluations blocked in the pool, first those useful for the goal *)
+let blocked_for : pool -> blocked list -> rel -> blocked list =
+  fun pool old rel ->
+    let goals = match rel with
+      | Equiv(t,_,u) -> [fst (add_term true true pool t);
+                         fst (add_term true true pool u)]
+      | NoBox _      -> []
+    in
+    get_blocked pool goals old
+
+(** if [old] is [None], the blocked evaluations are not searched *)
+let prove : pool -> blocked list option -> rel -> unit = fun pool old rel ->
   log_edp1 "proving  %a" Print.rel rel;
   try
     let st = save_time pool in
@@ -1872,7 +1926,7 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
          if b then raise Contradiction;
          pool
     in
-    let bls = get_blocked pool old in
+    let bls = match old with None -> [] | Some old -> blocked_for pool old rel in
     UTimed.Time.rollback st;
     log_edp1 "failed to prove %a" Print.rel rel;
     equiv_error rel bls

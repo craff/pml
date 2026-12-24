@@ -44,7 +44,7 @@ val head_less : ∀a,∀o∈order⟨a⟩, a ⇒ list⟨a⟩ ⇒ bool =
     fun o x l { case l { [] → true | y::_ → o.cmp x y }}
 
 val lem : ∀a,∀o∈order⟨a⟩, ∀x∈a, ∀l∈(slist⟨∞,a,o⟩|head_less o x l), sorted o (x::l) =
-    fun o x l { set auto 1 0; qed }
+    fun o x l { set auto 1 1; qed }
 
 val rec rev_append : ∀s,∀a,∀o∈order⟨a⟩, ∀l1∈slist⟨s,a,orev o⟩,
                        ∀l2∈slist⟨∞,a,o⟩|before o l1 l2, slist⟨∞,a,o⟩ =
@@ -58,7 +58,7 @@ val rec insert : ∀s,∀a:ο, ∀o∈order⟨a⟩, a ⇒ slist⟨s,a,o⟩ ⇒ s
   fun o x l {
     // show that some lemma may be integrated in the function
     let cmp = fun x y {let _ = o.tot x y; o.cmp x y};
-    set auto 7 7 1;
+    set auto 4 1;
     case l {
       []     → x::[]
       hd::tl → if cmp x hd { x::l } else { hd :: insert o x tl }

@@ -32,9 +32,8 @@ type 'a hint_elt =
 and 'a hint = 'a hint_elt loc
 
 and set_param =
-  | Alvl of { t : int (** max level for totalitty *)
-            ; c : int (** max level for case analysis *)
-            ; d : int (** max level for using auto when typing totality/case *)
+  | Alvl of { t : int (** max depth of totalities between two cases *)
+            ; c : int (** max number of nested case analysis *)
             }
   | Logs of string
   | Keep of bool

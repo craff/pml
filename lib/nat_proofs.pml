@@ -288,7 +288,7 @@ val rec leq_trans : ∀a b c∈nat, a ≤ b ⇒ b ≤ c ⇒ a ≤ c =
 
 val rec lt_trans : ∀a b c∈nat, a < b ⇒ b < c ⇒ a < c =
   take a b c; suppose a < b, b < c;
-  set auto 1 0;
+  set auto 2 0;
   case a {
     0     → qed
     S[a1] →

@@ -160,6 +160,7 @@ type pool =
   ; os       : (Ptr.t * t ex loc) list
   ; next     : int    (** counter to generate new nodes *)
   ; time     : Timed.Time.t (** Current time for references *)
+  ; id       : int (** Identifies the pool in the terms, see [get_usr] *)
   ; ineq     : (ptr * ptr) list
   ; eq_map   : (ptr * ptr) list (* just for printing and debugging *)
   ; values   : (value * v_ptr) list
@@ -216,12 +217,14 @@ let find_valu : VPtr.t -> pool -> VPtr.t = fun p po ->
   | Ptr.T_ptr _ -> assert false
 
 (** Initial, empty pool. *)
-let empty_pool : unit -> pool = fun () ->
+let empty_pool : unit -> pool =
+  let count = ref 0 in fun () -> incr count;
   { vs     = []
   ; ts     = []
   ; os     = []
   ; next   = 0
   ; time   = Timed.Time.save ()
+  ; id     = !count
   ; ineq   = []
   ; eq_map = []
   ; values = []
@@ -229,6 +232,17 @@ let empty_pool : unit -> pool = fun () ->
   ; e_defs = []
   ; in_uni = []
   }
+
+(** The pointer of a term is kept in the term, for one pool at a time. *)
+type Pos.user += In_pool of int * Pos.user
+
+let get_usr : Pos.user Timed.tref -> pool -> Pos.user = fun r po ->
+  match Timed.get po.time r with
+  | In_pool(id,u) when id = po.id -> u
+  | _                             -> Pos.Nothing
+
+let set_usr : Pos.user Timed.tref -> Pos.user -> pool -> Timed.Time.t =
+  fun r u po -> Timed.set po.time r (In_pool(po.id,u))
 
 (** Node search. *)
 let find_v_node : VPtr.t -> pool -> v_node = fun p po ->

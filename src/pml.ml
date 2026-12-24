@@ -59,8 +59,7 @@ let files =
       , Typing. (
         Arg.Tuple [Arg.Int (fun n -> default_auto_lvl.c <- n)
                   ;Arg.Int (fun n -> default_auto_lvl.t <- n)
-                  ;Arg.Int (fun n -> default_auto_lvl.d <- n)
-      ])
+       ])
       , " Set the default level for automatic theorem proving. Two naturals: \
           maximum number of nested case analysis and number of let statement \
           for totality.")

@@ -596,6 +596,55 @@ let allocating : c_fun list -> string -> bool = fun funs ->
   in
   fix (); Hashtbl.mem tbl
 
+(** Is a variable used by the code ? *)
+let uses : string -> code -> bool = fun x c ->
+  let op o = o = Loc x in
+  let call c = List.exists op c.args in
+  let rec code c = match c with
+    | Ret o | Yield o -> op o
+    | Tail c          -> call c
+    | Seq(i,c)        -> instr i || code c
+    | Join(_,c,d)     -> code c || code d
+    | Switch(_,l)     -> List.exists (fun (_,c) -> code c) l
+    | Test(o,c)       -> op o || code c
+    | Abort _         -> false
+    | Throw(k,o)      -> k = x || op o
+  and instr i = match i with
+    | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) -> op o
+    | Alloc(_,_,_,fs,_)       -> List.exists (fun (_,o) -> op o) fs
+    | Store(y,_,o) | Lazy(y,o) -> y = x || op o
+    | Call(_,c)               -> call c
+    | Print _                 -> false
+    | Start y | Spawn y       -> y = x
+  in
+  code c
+
+(** Fields are only read in the branches that use them. A read never moves after an
+    allocation or a call, because it would keep the block alive. *)
+let rec sink : code -> code = fun c -> match c with
+  | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_)) as i, c) ->
+     let c = sink c in
+     if not (uses x c) then c else
+     let rec push c = match c with
+       | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o)) as j, c)
+            when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
+       | Test(o,c) when o <> Loc x -> Option.map (fun c -> Test(o,c)) (push c)
+       | Join(y,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,c,d)) (push c)
+       | Switch(e,l) when List.exists (fun (_,c) -> not (uses x c)) l ->
+          let fn (s,c) =
+            if not (uses x c) then (s, c) else
+              (s, match push c with Some c -> c | None -> Seq(i,c))
+          in
+          Some (Switch(e, List.map fn l))
+       | _ -> None
+     in
+     (match push c with Some c -> c | None -> Seq(i,c))
+  | Seq(i,c)    -> Seq(i, sink c)
+  | Join(x,c,d) -> Join(x, sink c, sink d)
+  | Switch(e,l) -> Switch(e, List.map (fun (s,c) -> (s, sink c)) l)
+  | Test(o,c)   -> Test(o, sink c)
+  | Ret _ | Tail _ | Yield _ | Abort _ | Throw _ -> c
+
 (** Print the code of a function. The result of [emit] is the set of the variables
     used by the code, and a function to print it. *)
 let print_code : (string -> bool) -> (string -> bool) -> bool -> Buffer.t -> code -> unit =
@@ -1097,7 +1146,7 @@ let to_c : info -> out_channel -> unit = fun info ch ->
     let list l = if l = [] then "void" else String.concat ", " l in
     pr protos "static val %s(%s);\n" f.name (list types);
     pr codes "/* %s */\nstatic val %s(%s) {\n" f.where f.name (list args);
-    print_code allocates has_top top codes f.code;
+    print_code allocates has_top top codes (sink f.code);
     pr codes "}\n\n";
     (* constant closure *)
     match f.closed with

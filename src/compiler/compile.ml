@@ -1047,9 +1047,34 @@ let llvm_const c = match c with
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
   | CGlob _    -> assert false
 
+(** Option of the compilers. *)
+let level = ref "-O2"
+
+(** Number of recursive calls which are not tail calls, and number of instructions. *)
+let rec recursive_calls : string -> code -> int * int = fun f c ->
+  let sum l = List.fold_left (fun (a,b) (c,d) -> (a + c, b + d)) (0, 1) l in
+  match c with
+  | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> sum [(1, 0); recursive_calls f c]
+  | Seq(_,c)                                     -> sum [recursive_calls f c]
+  | Join(_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
+  | c -> sum (List.map (recursive_calls f) (branches c))
+
+(** LLVM never inlines a function in itself. So we give it copies: the function calls
+    the first one, which calls the second one, etc., and the last one calls the
+    function. *)
+let copies : c_fun -> int = fun f ->
+  if !level = "-O0" || !level = "-O1" then 0 else
+  match recursive_calls f.name f.code with
+  | (1, n) when n <= 100 -> 3
+  | (2, n) when n <= 100 -> 1
+  | _                    -> 0
+
+(** Print a function, or a copy of it, called [name]. The recursive calls which are not tail
+    calls use the function [next]. *)
 let print_llvm :
-      (string -> bool) -> (string -> bool) -> (string -> string) -> Buffer.t -> c_fun -> unit =
-  fun allocates has_hp str b f ->
+      (string -> bool) -> (string -> bool) -> (string -> string) -> Buffer.t -> c_fun ->
+      string -> string -> unit =
+  fun allocates has_hp str b f name next ->
   let pr fmt = Printf.bprintf b fmt in
   let fresh x = Printf.sprintf "%s.%d" x (new_id ()) in
   let label () = fresh "L" in
@@ -1116,7 +1141,7 @@ let print_llvm :
          (set "call i32 @pml_take_task(ptr %s) #1" (raw (value env o)))
   in
   (* The function and its arguments, and whether it takes the allocation pointer. *)
-  let call env hp c =
+  let call self env hp c =
     (* the closure given to [save] or [delim] contains the address of its code *)
     let args = match (c.fn, c.args) with
       | (Runtime _, Cst (CCode _)::l) -> l
@@ -1124,7 +1149,7 @@ let print_llvm :
     in
     let args = pass_args b (List.map (value env) args) in
     let (fn, takes) = match c.fn with
-      | Direct f  -> ("@" ^ f, has_hp f)
+      | Direct g  -> ("@" ^ (if g = f.name then self else g), has_hp g)
       | Runtime f -> ("@pml_" ^ f, true)
       | Closure o -> (set "load ptr, %s %s" gc (value env o), true)
     in
@@ -1134,7 +1159,7 @@ let print_llvm :
        (match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0), takes)
   in
   let result env hp c =
-    let (c, takes) = call env hp c in
+    let (c, takes) = call next env hp c in
     let r = set "call %s" c in
     if takes then
       let hp' = set "extractvalue { ptr, ptr addrspace(1) } %s, 0" r in
@@ -1152,7 +1177,7 @@ let print_llvm :
     | Tail c             ->
        let takes = match c.fn with Direct f -> has_hp f | _ -> true in
        if takes = own then
-         let (c, _) = call env hp c in
+         let (c, _) = call f.name env hp c in
          let r = set "musttail call %s" c in
          pr "  ret %s %s\n" (if own then "{ ptr, ptr addrspace(1) }" else gc) r
        else
@@ -1253,9 +1278,9 @@ let print_llvm :
   let ps = f.params @ (if f.env then ["env"] else []) in
   let (args, start) = get_args b ps in
   let args = if own then "ptr %hp" :: args else args in
-  pr "; %s\ndefine internal %s @%s(%s) #%d gc \"statepoint-example\" {\nentry:\n"
-    f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) f.name (String.concat ", " args)
-    (if allocates f.name then 0 else 1);
+  pr "; %s\ndefine internal %s @%s(%s) %s#%d gc \"statepoint-example\" {\nentry:\n"
+    f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) name (String.concat ", " args)
+    (if name = f.name then "" else "alwaysinline ") (if allocates f.name then 0 else 1);
   start ();
   let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty ps in
   emit env (if own then "%hp" else "null") false None (sink allocates f.code);
@@ -1276,7 +1301,9 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
     name
   in
   let print f =
-    print_llvm allocates has_hp str b f;
+    let n = copies f in
+    let name i = if i = 0 || i > n then f.name else Printf.sprintf "%s.copy%d" f.name i in
+    for i = 0 to n do print_llvm allocates has_hp str b f (name i) (name (i + 1)) done;
     if is_used f then
       let code =
         if f.env then f.name else
@@ -1735,7 +1762,6 @@ let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
 (** {5 Main function} *)
 
 let cc = ref "cc -fno-strict-aliasing -pthread"
-let level = ref "-O2"
 let use_llvm = ref false
 let clang = ref "clang"
 

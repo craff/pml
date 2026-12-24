@@ -33,7 +33,7 @@ typedef uintptr_t word;
 
 /* The word before a block: odd, or the new address of the block. */
 #define MARK 2                /* visited by the minor GC, in the active heap */
-#define MAJOR_MARK 4          /* visited by the major GC */
+#define COLOR 4               /* see [major.color] */
 #define KIND(w) ((w) & 56)
 #define VALUES 0              /* all the fields are values */
 #define SKIP 8                /* the first field is not a value */
@@ -110,6 +110,7 @@ typedef struct {
   struct { size_t size; double rate; } sizes[3]; /* the last collections */
   long minors;
   size_t promoted, allocated, seen, max_minor;
+  size_t counted;             /* part of [promoted] added to [major.used] */
   double minor_time, max_pause;
 } thread;
 
@@ -122,8 +123,10 @@ static struct {
   int dynamic, stress;
   double threshold;           /* no growth below this rate */
   stack statics;              /* arrays of values: address, size */
-  long majors, stops;
-  double major_time, max_pause;
+  int sync;                   /* no thread for the major GC */
+  int snapshot;               /* the collection finds the roots of the major GC */
+  long stops;
+  double max_pause, wait_time;
 } gc;
 
 #define TASKS 1024            /* a power of 2 */
@@ -137,7 +140,7 @@ static struct {
   int active;                 /* number of threads that run */
   int idle;                   /* number of threads without any task */
   int stopped;                /* number of threads that wait */
-  int stopping;               /* a major GC is running, or waits for the threads */
+  int stopping;               /* a thread collects all the heaps, or waits for it */
   int hungry;                 /* a new task can be started now */
   int copying;                /* number of threads that copy blocks (atomic) */
   long started;               /* number of tasks started by the workers */
@@ -254,36 +257,45 @@ static void hold(int i) {
 /* {5 Major heap} */
 
 #define PAGE (1 << 16)
-typedef struct page { struct page *next; word nb_free; word cells[]; } page;
+typedef struct page { struct page *next; word pad; word cells[]; } page;
 typedef struct big { struct big *next; size_t size; word cells[]; } big;
+enum { IDLE, MARKING, SWEEPING };
 static struct {
-  word *free[CLASSES];        /* pages with free blocks, by their first one */
+  int phase;                  /* of the major GC (atomic) */
+  word color;                 /* color of the living blocks, it changes at each cycle:
+                                 only changed when the threads are stopped */
+  size_t used, last;          /* in words, now (atomic) and after the last cycle */
+  stack todo;                 /* blocks to visit */
+  long cycles;
+  double time;
+  /* protected by [mutex] */
+  word *free[CLASSES];        /* lists of free blocks, by their first one */
   page *pages[CLASSES];
   big *bigs;
-  size_t used, last;          /* in words, now and after the last major GC */
-  stack todo;
+  stack shaded;               /* values that have been removed from a block */
+  int started;                /* the thread exists */
   pthread_mutex_t mutex;
-} major = { .mutex = PTHREAD_MUTEX_INITIALIZER };
+  pthread_cond_t wake;
+} major = { .mutex = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
-/* The free blocks of a page. The first word of the first one is the next page. */
+/* A list of free blocks of the same page. The first word of a free block is even, and
+   the one of the first block is the next list. */
 static word *major_page(size_t n) {
   word *c = major.free[n];
   if (c) {
     major.free[n] = (word *)c[0];
-    major.used += ((page *)((word)c & ~(word)(PAGE - 1)))->nb_free * n;
     return c;
   }
   page *p = aligned_alloc(PAGE, PAGE);
   if (!p) pml_abort("out of memory");
-  p->next = major.pages[n];
-  major.pages[n] = p;
   for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
     word *d = p->cells + i * n;
     d[0] = 0;
     d[1] = (word)c;
     c = d;
-    major.used += n;
   }
+  p->next = major.pages[n];
+  major.pages[n] = p;
   return c;
 }
 
@@ -293,9 +305,9 @@ static val major_alloc(size_t size) {
   if (n < CLASSES) {
     c = self.free[n];
     if (!c) {
-      if (world.nb > 1) pthread_mutex_lock(&major.mutex);
+      pthread_mutex_lock(&major.mutex);
       c = major_page(n);
-      if (world.nb > 1) pthread_mutex_unlock(&major.mutex);
+      pthread_mutex_unlock(&major.mutex);
     }
     self.free[n] = (word *)c[1];
   } else {
@@ -303,11 +315,11 @@ static val major_alloc(size_t size) {
     if (!b) pml_abort("out of memory");
     b->size = n;
     c = b->cells;
-    if (world.nb > 1) pthread_mutex_lock(&major.mutex);
+    c[0] = 0;
+    pthread_mutex_lock(&major.mutex);
     b->next = major.bigs;
     major.bigs = b;
-    major.used += n;
-    if (world.nb > 1) pthread_mutex_unlock(&major.mutex);
+    pthread_mutex_unlock(&major.mutex);
   }
   return c + 1;
 }
@@ -379,16 +391,51 @@ static void transfer(val v, val c) {
   }
 }
 
+/* {5 Colors of the major heap} */
+
+/* Is it a block of the major heap which is not visited yet in this cycle? */
+static inline int is_white(val v) {
+  if (IS_ATOMIC(v) || !v || in_minor(v)) return 0;
+  word w = LOAD(&W(v));
+  return (w & COLOR) != major.color && KIND(w) != STATIC;
+}
+
+/* Only the thread of the major GC, or the one that stopped the others, gives a color
+   to a block. A lazy block can be changed by [forget] at the same time. */
+static void mark(val v) {
+  if (!is_white(v)) return;
+  word w = LOAD(&W(v));
+  if (KIND(w) == LAZY) while (!CAS(&W(v), &w, w ^ COLOR));
+  else W(v) = w ^ COLOR;
+  push(&major.todo, (word)v);
+}
+
+/* What was reachable at the beginning of the cycle must be visited: this is called
+   before the program removes [v] from a block of the major heap. */
+static void shade(val v) {
+  if (LOAD(&major.phase) != MARKING || !is_white(v)) return;
+  pthread_mutex_lock(&major.mutex);
+  push(&major.shaded, (word)v);
+  pthread_mutex_unlock(&major.mutex);
+}
+
 /* {5 Visit of the blocks} */
 
 /* New address of [v], in a collection of the heaps of [t]. The blocks of the active
    heap do not move, except those that a block of the major heap contains: [deep].
    Only the result of a lazy value of the major heap may be in a minor heap. */
 static val visit(thread *t, val v, int deep) {
-  if (IS_ATOMIC(v) || !v || !in_minor(v)) return v;
+  if (IS_ATOMIC(v) || !v) return v;
+  if (!in_minor(v)) {
+    if (gc.snapshot) mark(v);
+    return v;
+  }
   word w = LOAD(&W(v));
   for (;;) {
-    if (!(w & 1)) return (val)w;
+    if (!(w & 1)) {
+      if (gc.snapshot) mark((val)w);
+      return (val)w;
+    }
     if (!deep && gc.nb == 2 && heap_of(v) == t->active) {
       if (w & MARK) return v;
       if (world.nb == 1) W(v) = w | MARK;
@@ -398,7 +445,7 @@ static val visit(thread *t, val v, int deep) {
     }
     size_t n = WSIZE(w);
     val c = major_alloc(n);
-    W(c) = w & ~(word)(MARK | MAJOR_MARK);
+    W(c) = (w & ~(word)MARK) | major.color;
     if (KIND(w) == LAZY) {
       val s = STATE(v);       /* read before the result */
       memcpy(c, v, n * sizeof(val));
@@ -419,12 +466,13 @@ static val visit(thread *t, val v, int deep) {
    collections that have visited it. A value is in the major heap after [gc.nb] ones,
    and the frames below are at least as old: they do not have to be visited. This is
    also true for a continuation, because the stack below it is visited too.
+   The roots of the major GC are in all the frames.
    All the frames of the copy of a continuation are visited: another thread may have
    been changing them during the copy. */
 static void visit_frames(thread *t, val *bottom, val *top, int copy) {
-  while (top > bottom && (copy || AGE(top[-1]) < gc.nb)) {
+  while (top > bottom && (copy || gc.snapshot || AGE(top[-1]) < gc.nb)) {
     word n = FRAME_SIZE(top[-1]);
-    if (!copy) top[-1] = (val)((word)top[-1] + 1);
+    if (!copy && AGE(top[-1]) < gc.nb) top[-1] = (val)((word)top[-1] + 1);
     top -= n + 1;
     for (word i = 0; i < n; i++) top[i] = visit(t, top[i], copy);
   }
@@ -455,102 +503,155 @@ static void visit_blocks(thread *t, int deep) {
   }
 }
 
-static void major_visit(val *p) {
-  val v = *p;
-  if (IS_ATOMIC(v) || !v) return;
-  word w = W(v);
-  if (!(w & 1)) {             /* promoted by the last collections */
-    *p = v = (val)w;
-    w = W(v);
-  }
-  if ((w & MAJOR_MARK) || KIND(w) == STATIC) return;
-  W(v) = w | MAJOR_MARK;
-  push(&major.todo, (word)v);
-}
+/* {5 Major GC} */
 
-static void major_frames(val *bottom, val *top) {
+static void mark_frames(val *bottom, val *top) {
   while (top > bottom) {
     word n = FRAME_SIZE(top[-1]);
     top -= n + 1;
-    for (word i = 0; i < n; i++) major_visit(top + i);
+    for (word i = 0; i < n; i++) mark(top[i]);
   }
 }
 
+/* Visit all that can be reached from [major.todo] and [major.shaded]. A block of a
+   minor heap has been visited by the first collection, or is more recent. */
+static void mark_all(void) {
+  stack shaded = {0};
+  for (;;) {
+    while (major.todo.nb) {
+      val v = (val)major.todo.data[--major.todo.nb];
+      word w = LOAD(&W(v));
+      if (KIND(w) == CONT) {
+        cont *k = v;
+        mark_frames(cont_shadow(k), cont_shadow(k) + k->shadow_size);
+      } else
+        for (size_t i = KIND(w) != VALUES; i < WSIZE(w); i++) mark(LOAD(F(v) + i));
+    }
+    pthread_mutex_lock(&major.mutex);
+    stack s = major.shaded;
+    major.shaded = shaded;
+    shaded = s;
+    if (!s.nb) SET(&major.phase, SWEEPING);
+    pthread_mutex_unlock(&major.mutex);
+    if (!s.nb) break;
+    for (size_t i = 0; i < s.nb; i++) mark((val)s.data[i]);
+    shaded.nb = 0;
+  }
+  free(shaded.data);
+}
+
+/* Is it a dead block? The free blocks are already in a list. */
+static inline int is_dead(word w) { return (w & 1) && (w & COLOR) != major.color; }
+
+/* Give the free blocks of some pages. */
+static void give(size_t n, word *first, word *last) {
+  if (!first) return;
+  pthread_mutex_lock(&major.mutex);
+  last[0] = (word)major.free[n];
+  major.free[n] = first;
+  pthread_mutex_unlock(&major.mutex);
+}
+
+/* The program can allocate in the pages at the same time. */
 static void sweep(void) {
-  major.used = 0;
-  THREADS(t) memset(t->free, 0, sizeof(t->free));
-  for (int n = 2; n < CLASSES; n++) {
-    major.free[n] = 0;
-    for (page *p = major.pages[n]; p; p = p->next) {
+  size_t freed = 0;
+  for (size_t n = 2; n < CLASSES; n++) {
+    pthread_mutex_lock(&major.mutex);
+    page *p = major.pages[n];
+    pthread_mutex_unlock(&major.mutex);
+    word *first = 0, *last = 0;
+    for (int k = 0; p; p = p->next) {
       word *list = 0;
-      p->nb_free = 0;
       for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
         word *c = p->cells + i * n;
-        if (c[0] & MAJOR_MARK) {
-          c[0] &= ~(word)MAJOR_MARK;
-          major.used += n;
-        } else {
-          c[0] = 0;
-          c[1] = (word)list;
-          list = c;
-          p->nb_free++;
-        }
+        if (!is_dead(LOAD(c))) continue;
+        if (gc.stress) memset(c + 1, 0xaa, (n - 1) * sizeof(word));
+        c[1] = (word)list;
+        SET(c, 0);
+        list = c;
+        freed += n;
       }
-      if (list) {
-        list[0] = (word)major.free[n];
-        major.free[n] = list;
-      }
+      if (!list) continue;
+      if (last) last[0] = (word)list; else first = list;
+      last = list;
+      if (++k % 64 == 0) { give(n, first, last); first = last = 0; }
     }
+    give(n, first, last);
   }
-  for (big **p = &major.bigs; *p;) {
-    big *b = *p;
-    if (b->cells[0] & MAJOR_MARK) {
-      b->cells[0] &= ~(word)MAJOR_MARK;
-      major.used += b->size;
-      p = &b->next;
-    } else {
-      *p = b->next;
+  pthread_mutex_lock(&major.mutex);
+  big *bigs = major.bigs, **end = &bigs;
+  major.bigs = 0;
+  pthread_mutex_unlock(&major.mutex);
+  while (*end) {
+    big *b = *end;
+    if (is_dead(LOAD(b->cells))) {
+      freed += b->size;
+      *end = b->next;
       free(b);
-    }
+    } else end = &b->next;
   }
+  pthread_mutex_lock(&major.mutex);
+  *end = major.bigs;
+  major.bigs = bigs;
+  pthread_mutex_unlock(&major.mutex);
+  major.last = __atomic_sub_fetch(&major.used, freed, __ATOMIC_SEQ_CST);
 }
 
-/* Forget the dead blocks of a list. */
-static void filter(stack *s) {
-  size_t n = 0;
-  for (size_t i = 0; i < s->nb; i++) {
-    word w = W(s->data[i]);
-    if ((w & MAJOR_MARK) || KIND(w) == STATIC) s->data[n++] = s->data[i];
-  }
-  s->nb = n;
-}
-
-/* The minor heaps of all the threads have just been collected. */
-static void major_gc(void) {
+static void major_cycle(void) {
   double start = now();
-  gc.majors++;
+  mark_all();
+  sweep();
+  major.cycles++;
+  major.time += now() - start;
+}
+
+/* The thread of the major GC. It must not use [self]. */
+static void *major_thread(void *arg) {
+  for (;;) {
+    pthread_mutex_lock(&major.mutex);
+    while (LOAD(&major.phase) != MARKING) pthread_cond_wait(&major.wake, &major.mutex);
+    pthread_mutex_unlock(&major.mutex);
+    major_cycle();
+    pthread_mutex_lock(&world.mutex);
+    SET(&major.phase, IDLE);
+    pthread_cond_broadcast(&world.resume);
+    pthread_mutex_unlock(&world.mutex);
+  }
+  return arg;
+}
+
+/* A cycle starts with a collection of the minor heaps of all the threads, which are
+   stopped: it marks all the blocks of the major heap that it finds. */
+static void start_snapshot(void) {
+  major.color ^= COLOR;
+  gc.snapshot = 1;
+}
+
+static void end_snapshot(void) {
   THREADS(t) {
-    major_frames(t->stack, t->top);
-    major_visit(&t->restored);
-    for (long i = t->first; i < t->last; i++) major_visit(t->tasks + i);
-    for (size_t i = 0; i < t->lazys.nb; i++) major_visit(F(t->lazys.data[i]) + 2);
+    for (size_t i = 0; i < t->grey.nb; i++) mark((val)t->grey.data[i]);
+    for (size_t i = 0; i < t->lazys.nb; i++) mark(F(t->lazys.data[i])[2]);
   }
   for (size_t i = 0; i < gc.statics.nb; i += 2)
     for (size_t j = 0; j < gc.statics.data[i + 1]; j++)
-      major_visit(F(gc.statics.data[i]) + j);
-  while (major.todo.nb) {
-    val v = (val)major.todo.data[--major.todo.nb];
-    word w = W(v);
-    if (KIND(w) == CONT) {
-      cont *k = v;
-      major_frames(cont_shadow(k), cont_shadow(k) + k->shadow_size);
-    } else
-      for (size_t i = KIND(w) != VALUES; i < WSIZE(w); i++) major_visit(F(v) + i);
+      mark(F(gc.statics.data[i])[j]);
+  gc.snapshot = 0;
+  if (!gc.sync && !major.started) {
+    pthread_t id;
+    pthread_attr_t attr;      /* the default size of its stack may be huge */
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 1 << 20);
+    if (pthread_create(&id, &attr, major_thread, 0)) gc.sync = 1;
+    else major.started = 1;
   }
-  THREADS(t) filter(&t->grey);
-  sweep();
-  major.last = major.used;
-  gc.major_time += now() - start;
+  pthread_mutex_lock(&major.mutex);
+  SET(&major.phase, MARKING);
+  pthread_cond_signal(&major.wake);
+  pthread_mutex_unlock(&major.mutex);
+  if (gc.sync) {
+    major_cycle();
+    SET(&major.phase, IDLE);
+  }
 }
 
 /* Keep only the tasks which are not started. */
@@ -675,6 +776,8 @@ static void collect(thread *t, size_t need) {
   if (t->size > REGION) pml_abort("block too big");
   t->minors++;
   t->allocated += from / sizeof(val);
+  __atomic_add_fetch(&major.used, self.promoted - self.counted, __ATOMIC_RELAXED);
+  self.counted = self.promoted;
   lock();
   for (long i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
   int old = gc.nb == 2 ? t->static_ : t->active;
@@ -726,11 +829,12 @@ static void collect_all(size_t need, int is_major) {
     pthread_cond_wait(&world.all_stopped, &world.mutex);
   self.collecting = 1;
   gc.stops++;
+  if (is_major) start_snapshot();
   THREADS(t) collect(t, t == &self ? need : 0);
   THREADS(t) if (t->static_ >= 0) heaps.horizon[t->static_] = NEVER;
   release();
   THREADS(t) new_active(t);
-  if (is_major) major_gc();
+  if (is_major) end_snapshot();
   world.stopping = 0;
   self.collecting = 0;
   self.stopped = 0;
@@ -758,21 +862,36 @@ static void collect_others(void) {
 }
 
 static int need_major(void) {
+  if (LOAD(&major.phase) != IDLE) return 0;
   if (gc.stress) return self.minors % 8 == 0;
-  return major.used > major.last + major.last / 2 + (4 << 20);
+  return LOAD(&major.used) > major.last + major.last / 2 + (4 << 20);
+}
+
+/* The program allocates faster than the major GC: wait for the end of the cycle. */
+static void wait_major(val *top) {
+  if (LOAD(&major.phase) == IDLE
+      || LOAD(&major.used) < 2 * major.last + (16 << 20)) return;
+  double start = now();
+  pthread_mutex_lock(&world.mutex);
+  stop(top);
+  while (LOAD(&major.phase) != IDLE) pthread_cond_wait(&world.resume, &world.mutex);
+  restart();
+  gc.wait_time += now() - start;
+  pthread_mutex_unlock(&world.mutex);
 }
 
 /* The heap is full, or another thread asks for a GC by changing [limit]: free at
    least [need] bytes. */
 static NOINLINE void pml_gc(val *top, size_t need) {
   self.top = top;
+  wait_major(top);
   if (world.nb == 1) {
+    double start = now();
+    int is_major = need_major();
+    if (is_major) start_snapshot();
     collect(&self, need);
-    if (need_major()) {
-      double start = now();
-      major_gc();
-      if (now() - start > gc.max_pause) gc.max_pause = now() - start;
-    }
+    if (is_major) end_snapshot();
+    if (now() - start > gc.max_pause) gc.max_pause = now() - start;
     return;
   }
   lock();
@@ -811,9 +930,12 @@ static inline UNUSED val alloc(size_t size, int kind) {
    changes. */
 static inline void forget(val v) {
   word w = LOAD(&W(v));
-  while ((w & 1) && KIND(w) == LAZY && WSIZE(w) > 3) {
+  if (!(w & 1) || KIND(w) != LAZY || WSIZE(w) <= 3) return;
+  int minor = in_minor(v);
+  if (!minor) for (size_t i = 3; i < WSIZE(w); i++) shade(F(v)[i]);
+  while ((w & 1) && WSIZE(w) > 3) {
     word new = (w & 63) | 3 << 6;
-    if (world.nb == 1) { W(v) = new; return; }
+    if (world.nb == 1 && minor) { W(v) = new; return; }
     if (CAS(&W(v), &w, new)) return;
   }
 }
@@ -879,6 +1001,7 @@ static UNUSED void set_lazy(val v, val r) {
         young = 0;
       } else if (!young && self.horizon != NEVER) wait_copies();
     }
+    if (!minor) shade(LOAD(F(u) + 2));
     SET(F(u) + 2, x);
     if (!minor && KIND(W(u)) == STATIC) push(&self.lazys, (word)u);
     if (!minor && young) push(&self.grey, (word)u);
@@ -1149,8 +1272,10 @@ static void stats(void) {
           "minor GC: %ld, %.3fs; major GC: %ld, %.3fs; longest pause: %.2fms\n"
           "allocated: %.1fM words, visited: %.2f%%, promoted: %.2f%%; "
           "greatest minor heap: %zuK\n",
-          minors, time, gc.majors, gc.major_time, pause * 1e3, allocated * 1e-6,
+          minors, time, major.cycles, major.time, pause * 1e3, allocated * 1e-6,
           100. * seen / allocated, 100. * promoted / allocated, max_minor >> 10);
+  if (gc.wait_time)
+    fprintf(stderr, "waiting for the major GC: %.3fs\n", gc.wait_time);
   if (world.nb > 1)
     fprintf(stderr, "processors: %d, tasks started by workers: %ld, "
             "GC of all the threads: %ld\n",
@@ -1186,6 +1311,7 @@ static UNUSED val *pml_init(char **argv) {
   gc.nb = option("heaps", 2);
   gc.first_size = option("size", 256) << 10;
   gc.stress = option("stress", 0);
+  gc.sync = option("sync", 0);
   gc.dynamic = option("dynamic", 1);
   gc.threshold = option("threshold", 30) * 1e-3;
   gc.min = option("min", 256) << 10;

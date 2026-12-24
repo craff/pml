@@ -235,57 +235,54 @@ There is nothing to do either for a pointer from the static heap to the active h
 of the same thread: if the block is alive, it is promoted by the next collection,
 which then finds the pointer.
 
-While the major GC is marking, the barrier has something more to do (see below).
+While the major GC is marking, the old value is given to it (see below).
 
 
 Major heap
 ----------
 
-A mark and sweep collector, as in OCaml, which does not move blocks:
+A mark and sweep collector, which does not move blocks. The blocks are in pages, and a
+page contains blocks of a single size. Big blocks are allocated alone. This heap is not
+compacted.
 
-- The blocks are in pages, and a page contains blocks of a single size. The size
-  of a block is known from its page, so the sweep does not need `W`.
-- The marks are in a table at the beginning of the page. No bit is needed in the
-  blocks.
-- Big blocks are allocated alone.
+**The major GC runs in its own thread**, at the same time as the program. A cycle has
+three phases:
 
-This heap is not compacted.
+1. *Snapshot.* All the threads are stopped, and their minor heaps are collected. This
+   finds all the pointers from the stacks and the minor heaps to the major heap: these
+   blocks are marked. The frames of the shadow stacks are all visited, even the old
+   ones. This is the only pause, a little longer than a minor collection.
+2. *Mark.* The GC visits everything that can be reached from the marked blocks. The
+   program runs.
+3. *Sweep.* The dead blocks of each page are added to the lists of free blocks. The
+   program runs, and can allocate in these pages.
 
-**The major GC runs in its own thread**, at the same time as the program. This is
-simple for immutable blocks, because they do not change while they are visited. A
-cycle has three phases:
+**Everything that can be reached at the time of the snapshot is kept.** The program can
+only use these blocks, or blocks promoted later. The blocks are immutable, except the
+lazy values, so there is little to do for this to be true:
 
-1. *Roots.* Each thread gives its roots at its next minor collection: all the
-   pointers to the major heap found in its shadow stack (old frames too), in the living
-   blocks of its minor heaps and in the blocks of other threads that it uses. The GC
-   already marks what it has received.
-2. *Mark.* The GC visits everything that can be reached. The blocks promoted during
-   the first two phases are marked. This phase ends when there is nothing left to
-   visit, and when each thread has done a minor collection since then without giving
-   anything new.
-3. *Sweep.* The pages are swept one by one, and given back to the threads. A thread
-   owns the pages where it promotes blocks, so it does not need any lock.
+- a block promoted during a cycle is already marked. What it contains could be reached
+  at the time of the snapshot, or has been promoted later;
+- when a lazy value of the major heap forgets the values used by its computation, or if
+  its result is replaced by another one, the *old* values are given to the GC first.
 
-If a thread sleeps, its shadow stack does not change and the thread of the GC visits them.
+Nothing is needed when a value is read or when a result is written for the first time.
+The phase ends when there is nothing left to visit, and no value given by the program.
 
-**Mutable blocks** may change while the GC visits them. The write barrier marks:
+**Colors.** The mark is one bit of `W`. Its meaning changes at each cycle, so that the
+marks do not have to be cleared: when a cycle starts, all the blocks become unmarked.
+Only the thread of the GC gives a mark to an existing block. The first word of a free
+block is even, so the sweep recognises the blocks which are already in a list, even if
+a thread is allocating them.
 
-- the *old value* of the field, during the first two phases. Otherwise a value could
-  be moved from a field that is not visited yet to a field that has already been
-  visited, and be lost;
-- also the *new value*, during the phase of the roots, because some threads have given
-  their roots and others have not.
+**Allocation.** Each thread has its own list of free blocks for each size. It takes the
+lock of the major heap only to get another list or another page.
 
-A write never waits, even if the GC is visiting the block, and a big array can be
-visited in several parts. (To lock the block during the visit would not be enough: a
-value can also be moved between two different blocks.) The old value is read and
-replaced by a single atomic exchange if the block is shared.
+**Speed.** A cycle starts when the heap has grown by half. If the program allocates
+faster than the GC, the heap grows. Above a second limit, a thread that starts a minor
+collection waits for the end of the cycle.
 
-**Speed.** Each minor collection adds the size of what it promoted to a counter,
-which wakes the GC up. The GC tries to finish its cycle before the heap grows by a
-given ratio. If it is late, the heap grows. Above a second limit, a thread that has
-finished a minor collection waits until the GC has made some progress. It has
-already given its roots, so the GC never waits for it.
+With `PML_GC=sync`, the whole cycle is done during the pause, to compare.
 
 
 Several threads

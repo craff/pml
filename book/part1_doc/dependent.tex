@@ -120,7 +120,7 @@ with the intended type.
 \begin{pmlcode}
 val rec lem : ∀a, ∀c∈(a ⇒ a ⇒ cmp), ∀f∈(a ⇒ bool),∀t∈bt⟨a⟩,∀e∈a,
           for_all f t ⇒ f e ⇒ for_all f (insert c e t) =
-  fun c f t e ht he { set auto 1 1;
+  fun c f t e ht he {
     case t {
       | []                  → {}
       | Node[ l, e=e', r] →

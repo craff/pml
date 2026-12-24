@@ -25,7 +25,7 @@ val rec sorted : ∀a:ο, ∀o∈order⟨a⟩, ∀l∈list⟨a⟩, bool =
 
 val rec tail_sorted : ∀a:ο, ∀o∈order⟨a⟩, ∀x∈a, ∀l∈list⟨a⟩,
           sorted o (x::l) ⇒ sorted o l =
-  fun o x l _ { set auto 2 1; qed }
+  fun o x l _ { set auto 1 1; qed }
 
 type slist⟨s,a:ο,ord:τ⟩ = ∃l:ι, l∈(list^s⟨a⟩ | sorted ord l)
 
@@ -33,7 +33,7 @@ val head : ∀a, list⟨a⟩ ⇒ a ⇒ a =
   fun l default { case l { [] → default | x::_ → x }}
 
 val tail : ∀a,∀o∈order⟨a⟩, slist⟨∞,a,o⟩ ⇒ slist⟨∞,a,o⟩ =
-    fun o l { set auto 2 1; case l { [] → [] | _::l → l}}
+    fun o l { set auto 1 1; case l { [] → [] | _::l → l}}
 
 val before : ∀a,∀o∈order⟨a⟩, list⟨a⟩ ⇒ list⟨a⟩ ⇒ bool = fun o l1 l2 {
   case l1 {
@@ -67,7 +67,7 @@ val rec insert : ∀s,∀a:ο, ∀o∈order⟨a⟩, a ⇒ slist⟨s,a,o⟩ ⇒ s
 
 val rec isort : ∀s,∀a:ο, ∀o∈order⟨a⟩, slist⟨s,a,o⟩ ⇒ slist⟨s,a,o⟩ =
   fun o l {
-    set auto 2 1;
+    set auto 1 1;
     case l {
       []     → []
       hd::tl → insert o hd (isort o tl)

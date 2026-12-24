@@ -314,14 +314,14 @@ val rec gt_trans : ∀a b c∈nat, a > b ⇒ b > c ⇒ a > c =
   lt_gt b a; lt_gt c b; lt_gt c a; lt_trans c b a {} {}
 
 val leq_total : ∀a b∈nat, a ≤ b || b ≤ a =
-  take a b; set auto 1 1; compare_sym a b
+  take a b; compare_sym a b
 val geq_total : ∀a b∈nat, a ≥ b || b ≥ a =
-  take a b; set auto 1 1; compare_sym a b
+  take a b; compare_sym a b
 
 val leq_anti : ∀a b∈nat, a ≤ b ⇒ b ≤ a ⇒ a ≡ b =
-  take a b; suppose a ≤ b, b ≤ a; set auto 1 1; compare_sym a b
+  take a b; suppose a ≤ b, b ≤ a; compare_sym a b
 val geq_anti : ∀a b∈nat, a ≥ b ⇒ b ≥ a ⇒ a ≡ b =
-  take a b; suppose a ≥ b, b ≥ a; set auto 1 1; compare_sym a b
+  take a b; suppose a ≥ b, b ≥ a; compare_sym a b
 
 // addition is increasing
 val rec leq_add : ∀a1 b1 a2 b2∈nat, a1 ≤ a2 ⇒ b1 ≤ b2 ⇒ a1 + b1 ≤ a2 + b2 =

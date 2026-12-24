@@ -233,7 +233,15 @@ let empty_pool : unit -> pool =
   ; in_uni = []
   }
 
-(** The pointer of a term is kept in the term, for one pool at a time. *)
+(** The field [usr] of a term contains the pointer of this term in the pool, to
+    avoid searching it again. This pointer has no meaning in another pool: when
+    auto builds a new pool, it would find there the pointers of the old one, as
+    if the terms were already inserted. Hence the pointer is stored with the
+    identifier of its pool.
+
+    [get_usr r po] returns [Nothing] if the term was not inserted in [po] or if
+    it was inserted in another pool since. In the last case, the term is just
+    inserted again and the same node is found. *)
 type Pos.user += In_pool of int * Pos.user
 
 let get_usr : Pos.user Timed.tref -> pool -> Pos.user = fun r po ->

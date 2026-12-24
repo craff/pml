@@ -1817,14 +1817,10 @@ let demanded : pool -> Ptr.t list -> (int, int) Hashtbl.t = fun po ps ->
 
 (** get all terms blocking evaluation in the pool. The [goals] are the terms
     whose evaluation is useful. *)
-let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
-  fun po goals old ->
+let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
   let needed = demanded po goals in
-  let rank u = Hashtbl.find_opt needed (ptr_adr (find u po)) in
-  let is_old b u = rank u = None && List.exists (eq_blocked b) old in
-  let priority age u = match rank u with
-    | None   -> age
-    | Some n -> max_int - n
+  let priority age u =
+    try max_int - Hashtbl.find needed (ptr_adr (find u po)) with Not_found -> age
   in
   log_aut "get blocked context:\n%a\n\n" (print_pool "        ") po;
   (*Format.eprintf "coucou 0 %d\n%!" (List.length !adone);*)
@@ -1845,8 +1841,7 @@ let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
                  (* no need to prove totality of let _ = t; u *)
                  if is_let_underscore e then raise Not_found;
                  let b = BTot(priority age u, u,e) in
-                 if List.exists (eq_blocked b) acc
-                    || is_old b u then acc
+                 if List.exists (eq_blocked b) acc then acc
                  else
                    begin
                      log_aut "blocked arg %a" Print.ex e;
@@ -1862,8 +1857,7 @@ let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
              in
              let (age, e) = get_orig (Ptr.V_ptr v) po in
              let b = BCas (priority age u, u, e, cases, enum) in
-             if List.exists (eq_blocked b) acc
-                || is_old b u then acc
+             if List.exists (eq_blocked b) acc then acc
              else
                begin
                  log_aut "blocked case %a %t" Print.ex e
@@ -1887,8 +1881,7 @@ let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
                | Memb(t,a) ->
                   let b = BTot(0, u,t) in (* TODO*)
                   let acc =
-                    if List.exists (eq_blocked b) acc
-                       || List.exists (eq_blocked b) old then acc else
+                    if List.exists (eq_blocked b) acc then acc else
                       begin
                         log_aut "blocked arg vwit %a" Print.ex t;
                         b :: acc
@@ -1904,17 +1897,16 @@ let get_blocked : pool -> Ptr.t list -> blocked list -> blocked list =
   bl
 
 (** the evaluations blocked in the pool, first those useful for the goal *)
-let blocked_for : pool -> blocked list -> rel -> blocked list =
-  fun pool old rel ->
-    let goals = match rel with
-      | Equiv(t,_,u) -> [fst (add_term true true pool t);
-                         fst (add_term true true pool u)]
-      | NoBox _      -> []
-    in
-    get_blocked pool goals old
+let blocked_for : pool -> rel -> blocked list = fun pool rel ->
+  let goals = match rel with
+    | Equiv(t,_,u) -> [fst (add_term true true pool t);
+                       fst (add_term true true pool u)]
+    | NoBox _      -> []
+  in
+  get_blocked pool goals
 
-(** if [old] is [None], the blocked evaluations are not searched *)
-let prove : pool -> blocked list option -> rel -> unit = fun pool old rel ->
+(** the blocked evaluations are given by the exception if [blocked] is true *)
+let prove : pool -> bool -> rel -> unit = fun pool blocked rel ->
   log_edp1 "proving  %a" Print.rel rel;
   try
     let st = save_time pool in
@@ -1926,7 +1918,7 @@ let prove : pool -> blocked list option -> rel -> unit = fun pool old rel ->
          if b then raise Contradiction;
          pool
     in
-    let bls = match old with None -> [] | Some old -> blocked_for pool old rel in
+    let bls = if blocked then blocked_for pool rel else [] in
     UTimed.Time.rollback st;
     log_edp1 "failed to prove %a" Print.rel rel;
     equiv_error rel bls

@@ -102,31 +102,25 @@ let log_sub = Log.(log_sub.p)
 let log_typ = Log.register 't' (Some "typ") "typing informations"
 let log_typ = Log.(log_typ.p)
 
-(* A case or a totality done by [auto], with all what was learned from it. *)
+(* A branch of a case or the unique one of a totality, done by [auto]. *)
 type decision =
   { id    : int
-  ; what  : term
-  ; goal  : bool          (* blocks the evaluation of the goal *)
-  ; cons  : string option (* None for a totality *)
-  ; facts : Print.pretty list }
+  ; name  : string            (* constructor, empty for a totality *)
+  ; goal  : bool              (* blocks the evaluation of the goal *)
+  ; facts : Print.pretty list (* what is learned *) }
 
 (* The proof found by [auto]. *)
 type script =
   | S_Done of int * int (* number of cases and totalities left *)
-  | S_Tot of decision * script
-  | S_Cas of term * (decision * script) list
-
-(* If all decisions hold, the goal is proved by the script *)
-type clause = decision list * script
+  | S_Step of blocked * (decision * script) list
 
 type auto_ctxt =
   { tlvl  : int
   ; clvl  : int
   ; doing : bool
-  ; closed : (string * Print.pretty list) list ref
-                                       (* contradictory branches *)
   ; auto  : bool
   ; blocked : bool (* search the blocked evaluations when [auto] is false *)
+  ; closed : (string * Print.pretty list) list ref (* contradictory branches *)
   ; tworst : int ref
   ; cworst : int ref
   }
@@ -296,7 +290,9 @@ let defines : Print.pretty list -> term -> bool = fun facts e ->
       end
     | _      -> default e
   in
-  let iterator = { iterator; doclosed = true; dofixpnt = true; doepsiln = false } in
+  let iterator =
+    { iterator; doclosed = true; dofixpnt = true; doepsiln = false }
+  in
   try iter iterator e; false with Exit -> true
 
 (* Pair the witnesses introduced by the same case or totality typed twice. *)
@@ -329,28 +325,6 @@ let rename : (valu * valu) list -> term -> term = fun ws t ->
     | _                -> default e
   in
   if ws = [] then t else unbox (map ~mapper:{mapper} t)
-
-let eq_fact p1 p2 = match (p1,p2) with
-  | Print.Rela(Equiv(t1,b1,u1)), Print.Rela(Equiv(t2,b2,u2)) ->
-     b1 = b2 && eq_expr t1 t2 && eq_expr u1 u2
-  | Print.Rela(NoBox v1), Print.Rela(NoBox v2)       -> eq_expr v1 v2
-  | Print.CPrj(v1,l1,_) , Print.CPrj(v2,l2,_)        -> l1 = l2 && eq_expr v1 v2
-  | _                                                -> false
-
-(* Search a clause whose decisions were all taken in the given path. *)
-let find_clause : clause list -> decision list -> clause option =
-  fun cls path ->
-  let same d d' = d.cons = d'.cons && eq_expr d.what d'.what
-    && List.for_all (fun f -> List.exists (eq_fact f) d'.facts)
-         (List.filter (replayable []) d.facts)
-  in
-  let rec fn = function
-    | []             -> None
-    | (ds,s) :: cls  ->
-       try Some(List.map (fun d -> List.find (same d) path) ds, s)
-       with Not_found -> fn cls
-  in
-  fn cls
 
 (* Kind of subtyping induction hypotheses. For those being proved, we keep the
    sizes used in this proof. *)
@@ -409,8 +383,7 @@ let empty_ctxt ?(memo=empty_memo_tbl ()) () =
   ; totality  = Effect.(known[]) }
 
 let add_pretty ctx known p =
-  if known && not ctx.auto.doing then ctx
-  else { ctx with pretty = p :: ctx.pretty }
+  if known then ctx else { ctx with pretty = p :: ctx.pretty }
 
 let add_path x ctx =
   let (tbl, ps) = ctx.memo in
@@ -532,18 +505,17 @@ let print_goal ctx str pos c =
       Format.printf "|- %a\n%!" Print.ex c;
     end
 
-(* All what is known when the last relation was learned, for [auto] to analyse
-   the contradictions *)
-let last_learn : Print.pretty list ref = ref []
+(* All what was known when the last relation was learned or not proved *)
+let last_known : Print.pretty list ref = ref []
 
 let learn_nobox : ctxt -> valu -> ctxt = fun ctx v ->
-  last_learn := Print.Rela (NoBox v) :: ctx.pretty;
+  last_known := Print.Rela (NoBox v) :: ctx.pretty;
   let (known, equations) = add_nobox v ctx.equations in
   let ctx = add_pretty ctx known (Print.Rela (NoBox v)) in
   { ctx with equations }
 
 let learn : ctxt -> rel -> ctxt = fun ctx c ->
-  last_learn := Print.Rela c :: ctx.pretty;
+  last_known := Print.Rela c :: ctx.pretty;
   let (known, equations) = learn ctx.equations c in
   let ctx = add_pretty ctx known (Print.Rela c) in
   { ctx with equations }
@@ -552,18 +524,12 @@ let learn : ctxt -> rel -> ctxt = fun ctx c ->
 let auto_closed ctx name t =
   match t.elt with
   | Goal(_,_,Auto _) ->
-     ctx.auto.closed := (name, !last_learn) :: !(ctx.auto.closed)
+     ctx.auto.closed := (name, !last_known) :: !(ctx.auto.closed)
   | _                -> ()
 
-(* Evaluations to ignore when searching the blocked ones, if useful. *)
-let auto_old ctx = if ctx.auto.auto || ctx.auto.blocked then Some [] else None
-
-(* All what was known when the last relation could not be proved *)
-let last_failed : Print.pretty list ref = ref []
-
 let prove_rel ctx e =
-  try prove ctx.equations (auto_old ctx) e
-  with Failed_to_prove _ as ex -> last_failed := ctx.pretty; raise ex
+  try prove ctx.equations (ctx.auto.auto || ctx.auto.blocked) e
+  with Failed_to_prove _ as ex -> last_known := ctx.pretty; raise ex
 
 let set_subject : ctxt -> term -> ctxt = fun ctx t ->
   if is_in t (fst ctx.subject) then ctx
@@ -1341,7 +1307,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let (rel, bls0) = match exn with Failed_to_prove(rel,bls) -> (rel, bls)
                                    | _ -> assert false
     in
-    let failed_facts = !last_failed in
+    let failed_facts = !last_known in
     log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
       auto.doing auto.clvl auto.tlvl Print.ex t Print.ex ty;
     let ctx = { ctx with auto = { auto with doing = true } } in
@@ -1401,7 +1367,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     (* What blocks the goal, or [None] if it is proved. When denied, a simple
        goal gives a contradiction by itself. *)
     let goal_state blocked po =
-      if simple then Some (if blocked then blocked_for po [] rel else []) else
+      if simple then Some (if blocked then blocked_for po rel else []) else
         let auto = { ctx.auto with auto = false; blocked } in
         match type_term { ctx with equations = po; auto } t ty with
         | _                                              -> None
@@ -1419,9 +1385,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
         res := (name, ctx, Timed.Time.save_futur time0, ptr, ty) :: !res
       in
       let goal name = box (none (Goal(T,"auto",Auto (get_goal name)))) in
-      let auto = { ctx.auto with auto = false } in
-      (* the memo is only valid for one term *)
-      let ctx = { ctx with auto; memo = (empty_memo_tbl (), []) } in
+      let ctx = { ctx with auto = { ctx.auto with auto = false } } in
       ctx.auto.closed := [];
       let r = type_term ctx (unbox (mk goal)) ty in
       (r, List.rev !res)
@@ -1442,9 +1406,10 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       let f = labs no_pos NoLz None (none "$t") (fun _ -> goal "") in
       appl no_pos NoLz (valu no_pos f) (box e)
     in
-    let make = function
-      | BTot(_,_,e)      -> (e, total e)
-      | BCas(_,_,e,cs,_) -> (e, split cs e)
+    let term = function BTot(_,_,e) | BCas(_,_,e,_,_) -> e in
+    let make ws b = match b with
+      | BTot(_,_,e)      -> total (rename ws e)
+      | BCas(_,_,e,cs,_) -> split cs (rename ws e)
     in
     (* Undo the unifications done by [f] *)
     let attempt po f =
@@ -1453,11 +1418,6 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       match f () with
       | r           -> UTimed.Time.rollback st; r
       | exception e -> UTimed.Time.rollback st; raise e
-    in
-    let contradictory facts po = attempt po (fun () ->
-      match replay po facts with
-      | exception Contradiction -> true
-      | _                       -> false)
     in
     let proved ds po = attempt po (fun () ->
       match List.fold_left replay po ds with
@@ -1469,28 +1429,23 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        known (the last one is contradictory otherwise). They are kept for the
        paths that extend the one used to type them. *)
     let adone = ref [] in
-    let names = ref ctx.ctx_names in
     let branches po path b =
       let rec extends p path =
         p == path || match path with [] -> false | _ :: path -> extends p path in
       let same (b',p,_) = eq_blocked b b' && extends p path in
-      let usable (_,facts,complete) = complete || contradictory facts po in
+      let usable (_,facts,complete) = complete || proved [facts] po in
       match List.find same !adone with
       | (_, _, Some bs) when List.for_all usable bs -> Some bs
       | _ | exception Not_found                     ->
-         let known = List.concat (List.map (fun d -> List.rev d.facts) path) in
-         let pretty = known @ ctx.pretty in
-         let ctx = { ctx with equations = po; pretty; ctx_names = !names } in
-         let facts = new_facts pretty in
+         let facts = new_facts ctx.pretty in
          let type_in po =
            Timed.Time.rollback po.time;
            let st = UTimed.Time.save () in
-           match start { ctx with equations = po } (snd (make b)) with
+           match start { ctx with equations = po } (make [] b) with
            | exception (Failed_to_prove _ | Type_error _) ->
               UTimed.Time.rollback st; None
            | (_, gs) ->
               let open_ = List.map (fun (n,(ctx:ctxt),_,_,_) ->
-                              names := ctx.ctx_names;
                               (n, facts ctx.pretty, true)) gs in
               let closed = List.map (fun (n,ps) -> (n, facts ps, false))
                              !(ctx.auto.closed) in
@@ -1501,12 +1456,11 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
          let res = match b with
            | BTot _ when simple ->
               let facts = List.map (fun d -> d.facts) (List.rev path) in
-              let res =
+              begin
                 match List.fold_left replay (empty_pool ()) (root::facts) with
                 | exception Contradiction -> None
                 | po                      -> type_in po
-              in
-              if res = None then type_in po else res
+              end
            | _                  -> type_in po
          in
          if res <> None then adone := (b, path, res) :: !adone;
@@ -1516,41 +1470,23 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let is_goal b = age b > max_int / 2 in
     let is_enum = function BCas(_,_,_,_,b) -> b | _ -> false in
     let decide path b name facts =
-      let (e,_) = make b in
-      { id = List.length path; what = e; goal = is_goal b
-      ; cons = if name = "" then None else Some name
-      ; facts }
-    in
+      { id = List.length path; name; goal = is_goal b; facts } in
     let by_id = List.sort (fun d1 d2 -> compare d1.id d2.id) in
-    (* A minimal subset of [path] that is enough to prove the goal. The goal is
+    (* Remove from [path] what is not needed to prove the goal. The goal is
        proved again in a new pool. *)
     let reason po path =
-      let path = by_id path in
       (* nothing to gain without a case that may be useless *)
-      if List.for_all (fun d -> d.goal || d.cons = None) path then path else
+      if List.for_all (fun d -> d.goal || d.name = "") path then path else
       attempt po (fun () ->
         match deny (replay (empty_pool ()) root) with
         | exception Contradiction -> []
         | po ->
         let test ds = proved (List.map (fun d -> d.facts) (by_id ds)) po in
-        let rec minimal base check ds =
-          if check && test base then [] else
-            match ds with
-            | [] | [_] -> ds
-            | _        ->
-               let n = List.length ds / 2 in
-               let l1 = List.filteri (fun i _ -> i < n) ds in
-               let l2 = List.filteri (fun i _ -> i >= n) ds in
-               let r2 = minimal (l1 @ base) true l2 in
-               let r1 = minimal (r2 @ base) (r2 <> []) l1 in
-               r1 @ r2
+        let rec minimal kept = function
+          | []      -> kept
+          | d :: ds -> minimal (if test (kept @ ds) then kept else d::kept) ds
         in
-        if test path then minimal [] true path
-        else (log_aut "can not replay"; path))
-    in
-    let learnt = ref [] in
-    let add_clause (ds,_ as cl) path =
-      if List.length ds < List.length path then learnt := cl :: !learnt
+        minimal [] path)
     in
     let without d = List.filter (fun d' -> d'.id <> d.id) in
     let mem d = List.exists (fun d' -> d'.id = d.id) in
@@ -1558,36 +1494,26 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let cmp (l1,b1) (l2,b2) =
       match b1, b2 with
       | BTot _, BTot _ when l1 <> l2 -> compare l2 l1
-      | _ ->
-      match is_goal b1, is_goal b2 with
-      | true , false -> -1
-      | false, true  -> 1
-      | _            -> compare (age b2) (age b1)
+      | _                            -> compare (age b2) (age b1)
     in
-    (* Without fuel, only the contradictions are useful: they are cheaper *)
-    let nb_open po path c b =
-      let closed = if c > 0 then (fun facts -> proved [facts])
-                   else contradictory in
+    let nb_open po path b =
       match branches po path b with
       | None    -> max_int
       | Some bs ->
-         let is_open (_,facts,_) = not (closed facts po) in
+         let is_open (_,facts,_) = not (proved [facts] po) in
          let n = List.length (List.filter is_open bs) in
-         log_aut "%d open branches: %a" n Print.ex (fst (make b)); n
+         log_aut "%d open branches: %a" n Print.ex (term b); n
     in
-    (* [c]: number of cases allowed, [l]: level of the new totalities *)
+    (* [c]: number of cases allowed, [l]: level of the new totalities. Return the
+       proof and the decisions in [path] that are used. *)
     let rec solve po path todo old c l =
-      match find_clause !learnt path with
-      | Some cl -> log_aut "known"; cl
-      | None    ->
       match attempt po (fun () -> goal_state true po) with
       | None     -> leaf po path c l
       | Some bls -> search po path todo old c l bls
     and leaf po path c l =
       let ds = reason po path in
       log_aut "used %d/%d" (List.length ds) (List.length path);
-      let cl = (ds, S_Done(c,l)) in
-      add_clause cl path; cl
+      (ds, S_Done(c,l))
     and search po path todo old c l bls =
       let refresh (l,b) =
         (l, try List.find (eq_blocked b) bls with Not_found -> b) in
@@ -1605,7 +1531,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       let rec best acc = function
         | []      -> acc
         | b :: bs ->
-           match nb_open po path c b, acc with
+           match nb_open po path b, acc with
            | n, _ when n <= 1               -> Some (n,b)
            | n, Some (m,_) when m <= n      -> best acc bs
            | n, _          when n = max_int -> best acc bs
@@ -1647,7 +1573,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       auto.cworst := min c !(auto.cworst);
       auto.tworst := min l !(auto.tworst);
       let todo = List.filter (fun (_,b') -> not (b' == b)) todo in
-      let (e,_) = make b in
+      let e = term b in
       let bs = match branches po path b with Some bs -> bs
                                            | None    -> assert false in
       (* add what is needed to type [b] *)
@@ -1658,62 +1584,50 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
           match List.fold_left replay (replay (empty_pool ()) root) facts with
           | exception Contradiction -> true
           | equations               ->
-             match start { ctx with equations } (snd (make b)) with
+             match start { ctx with equations } (make [] b) with
              | _                                            -> true
              | exception (Failed_to_prove _ | Type_error _) -> false
         in
         if List.length ds = List.length path || attempt po typed then ds
         else path
       in
-      let finish cl = add_clause cl path; cl in
       let rec fn ds acc = function
         | [] ->
-           let s = match b, acc with
-             | BTot _, [d,s] -> S_Tot(d,s)
-             | _             -> S_Cas(e, List.rev acc)
-           in
-           finish (deps ds, s)
+           (deps ds, S_Step(b,acc))
         | (name,facts,_) :: bs ->
            log_aut "(%d,%d) %a %s" c l Print.ex e name;
            let d = decide path b name facts in
            let path = d :: path in
-           let (ds',s as cl) =
+           let (ds',s as res) =
              match replay po facts with
              | exception Contradiction -> (reason po path, S_Done(c,l))
              | po -> solve po path todo old c l
            in
            if mem d ds' then fn (union (without d ds') ds) ((d,s)::acc) bs
-           else (log_aut "useless: %a" Print.ex e; finish cl)
+           else (log_aut "useless: %a" Print.ex e; res)
       in
       fn [] [] bs
     in
     (* Type the proof that was found. The witnesses may change because their type
        is inferred again: [ws] associates the new ones to those of the proof. *)
     let rec check ws ctx ty s =
-      let next mk find =
-        let (r, gs) = start ctx mk in
-        let known = ctx.pretty in
-        let fn (name,ctx,bup,ptr,ty) =
-          let time = Timed.Time.return_futur bup in
-          let equations = { ctx.equations with time } in
-          let auto = { ctx.auto with auto = true } in
-          let (facts, s) = find name in
-          let ws = pair_witnesses facts (new_facts known ctx.pretty) @ ws in
-          let (_,_,r) = check ws { ctx with equations; auto } ty s in
-          ptr := r
-        in
-        List.iter fn gs; r
-      in
       match s with
       | S_Done(c,l) ->
          let auto = { ctx.auto with clvl = c; tlvl = l } in
          type_term { ctx with auto } t ty
-      | S_Tot(d,s)  -> next (total (rename ws d.what)) (fun _ -> (d.facts, s))
-      | S_Cas(e,l)  ->
-         let name d = match d.cons with Some c -> c | None -> assert false in
-         let l = List.map (fun (d,s) -> (name d, (d.facts, s))) l in
-         let find c = try List.assoc c l with Not_found -> ([], S_Done(0,0)) in
-         next (split (List.map fst l) (rename ws e)) find
+      | S_Step(b,l) ->
+         let (r, gs) = start ctx (make ws b) in
+         let known = ctx.pretty in
+         let fn (name,ctx,bup,ptr,ty) =
+           let time = Timed.Time.return_futur bup in
+           let equations = { ctx.equations with time } in
+           let auto = { ctx.auto with auto = true } in
+           let (d, s) = List.find (fun (d,_) -> d.name = name) l in
+           let ws = pair_witnesses d.facts (new_facts known ctx.pretty) @ ws in
+           let (_,_,r) = check ws { ctx with equations; auto } ty s in
+           ptr := r
+         in
+         List.iter fn gs; r
     in
     match match deny ctx.equations with
           | po -> search po [] [] [] auto.clvl auto.tlvl bls0

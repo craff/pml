@@ -1188,15 +1188,15 @@ static UNUSED inline int take_task(val v) {
   return 1;
 }
 
-/* The oldest task of a thread. Called with the mutex. */
+/* The oldest task of a thread. Called with the mutex. During a private collection, only
+   the tasks of the major heap can be taken. */
 static val steal(void) {
   THREADS(t)
-    while (!t->private && t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
+    while (t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
       val v = t->tasks[t->first & (TASKS - 1)];
+      if (v && foreign(v) && !hold(heap_of(v))) break;
       SET(&t->first, t->first + 1);
-      if (!v || STATE(resolve(v)) != UNIT) continue;
-      if (foreign(v)) hold(heap_of(v));
-      return v;
+      if (v && STATE(resolve(v)) == UNIT) return v;
     }
   return UNIT;
 }

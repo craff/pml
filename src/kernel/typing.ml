@@ -83,6 +83,18 @@ let rec is_break = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> is_break e
   | _ -> false
 
+(* Is the origin of the error a [qed] for a relation that does not depend upon
+   unification variables? *)
+let rec qed_failed = function
+  | Type_error(E(T,t),_,Failed_to_prove(Equiv(u,_,v),_)) ->
+     begin
+       match (Norm.whnf t).elt with
+       | Valu {elt = Reco m} -> A.is_empty m && uvars u = [] && uvars v = []
+       | _                   -> false
+     end
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
+  | _ -> false
+
 (* Log functions registration. *)
 let log_sub = Log.register 's' (Some "sub") "subtyping informations"
 let log_sub = Log.(log_sub.p)
@@ -2159,7 +2171,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                with Contradiction       -> warn_unreachable ctx f;
                                            (t,c,Typ_Scis)
                   | e when strong && (*is_typed VoT_T f &&*) not (chk_exc e) &&
-                             not (is_break e) ->
+                             not (is_break e || qed_failed e) ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;

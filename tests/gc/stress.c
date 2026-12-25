@@ -103,6 +103,7 @@ static val leaf(val *top) {
 /* Code of the lazy value of a box: a node with the child [env[3]]. */
 static val lazy_code(val x, val env, val *top) {
   if (is_done(env)) return result(env);
+  if (!take_task(env)) return wait_task(env, top);
   val child = F(env)[3];
   start_lazy(env);
   top[0] = env;

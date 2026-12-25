@@ -418,7 +418,7 @@ static inline val *cont_shadow(cont *k) { return (val *)(k->data + k->size); }
 
 /* {5 Lazy values} */
 
-/* State of a lazy block. A task is running in the thread [id], and another thread may
+/* State of a lazy block. It is computed by the thread [id], and another thread may
    wait for the result. */
 #define DONE ATOM(1)
 #define RUNNING(id) ATOM(2 + 2 * (id))
@@ -499,8 +499,9 @@ static val visit(thread *t, val v, int deep) {
     if (gc.snapshot) mark(v);
     return v;
   }
-  /* Another thread has changed the result of a lazy value of the major heap. This
-     result is in its own list [grey], and its heap may be freed at any time. */
+  /* Another thread has written the result of a lazy value that has just been copied in
+     the major heap. It is in its own list [grey], and its heap may be freed at any
+     time. */
   if (t->horizon == NEVER && heap_of(v) / SLOTS != t->id) return v;
   word w = LOAD(&W(v));
   for (;;) {
@@ -1227,12 +1228,8 @@ static inline void forget(val v) {
   }
 }
 
-/* The values used by the block have been read. If it is not a task, another thread may
-   also compute it, and needs them until the state is DONE. */
-static UNUSED inline void start_lazy(val v) {
-  if (world.nb == 1) forget(v);
-  else if (STATE(v) != UNIT) forget(resolve(v));
-}
+/* The values used by the block have been read. */
+static UNUSED inline void start_lazy(val v) { forget(resolve(v)); }
 
 static UNUSED inline int is_done(val v) {
 #ifdef PARALLEL
@@ -1297,7 +1294,7 @@ static UNUSED void set_lazy(val v, val r) {
     PAUSE();
     val s = __atomic_exchange_n(F(u) + 1, DONE, __ATOMIC_SEQ_CST);
     if (IS_WAITED(s)) notify();
-    forget(u);                /* not before: another thread may read them */
+    forget(u);                /* again: it may have been copied during [start_lazy] */
     FENCE();
     if (resolve(v) == u) return;
   }
@@ -1492,6 +1489,7 @@ static UNUSED inline void spawn(val v) {
   }
 }
 
+/* Only one thread computes a lazy value. */
 static UNUSED inline int take_task(val v) {
   if (world.nb == 1) return 1;
   val u;
@@ -1552,6 +1550,8 @@ static NOINLINE UNUSED val wait_task(val v, val *top) {
       lock();
       continue;
     }
+    if (WAITED(s) == WAITED(RUNNING(self.id)))
+      pml_abort("a lazy value needs its own result");
     if (!IS_WAITED(s) && !CAS(F(u) + 1, &s, WAITED(s))) continue;
     FENCE();
     if (resolve(LOAD(root)) == u) pthread_cond_wait(&world.done, &world.mutex);

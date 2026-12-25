@@ -275,8 +275,7 @@ Mutable data
 
 **Lazy values** are written once, when they are computed. Reading a lazy value
 that is already computed costs nothing more. The values used by the computation are
-forgotten when it starts, or when it is finished if several threads may compute it:
-the size in `W` is changed to keep only the result.
+forgotten when it starts: the size in `W` is changed to keep only the result.
 
 **Arrays** are the only other mutable data.
 
@@ -414,7 +413,10 @@ A result may stay in a minor heap if it belongs to the thread that writes it, an
 lazy value is in its own heap or in the major heap (it is then a grey value). Otherwise,
 the result is promoted first.
 
-Two threads can compute the same lazy value: the results are equivalent. The values of
+Only one thread computes a lazy value: it changes the state with an atomic operation,
+and the other ones wait for the result, as for the tasks. There is no deadlock: a value
+does not depend on its own result, and the computation cannot be abandoned, because
+`lazy t` must not have the effect `CallCC`. The values of
 the files are promoted when they are defined, so they can be read without any test.
 
 Parallel lazy values

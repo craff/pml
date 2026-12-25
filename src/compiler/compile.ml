@@ -563,7 +563,7 @@ type test =
   | Block   of op
   | Has_tag of tag * op * int * int          (** which one of two indices ? *)
   | Done    of op                              (** lazy value already computed *)
-  | Taken   of op                              (** task taken by another thread *)
+  | Taken   of op                              (** another thread computes it *)
 
 type code =
   | Ret    of op
@@ -1522,13 +1522,10 @@ let print : bool -> info -> out_channel -> unit = fun llvm info ch ->
         let code =
           let get = let x = temp () in Seq(Value(x, Loc "env"), Ret (Loc x)) in
           let done_ = (Done (Loc "env"), "", get) in
-          match l.laz with
-          | NoLz     -> code
-          | Lazy     -> If([done_], "", code)
-          | Parallel ->
-             let wait =
-               { fn = Runtime "wait_task"; args = [Loc "env"]; alloc = `Yes; pos = "" } in
-             If([done_; (Taken (Loc "env"), "", Tail wait)], "", code)
+          if l.laz = NoLz then code else
+            let wait =
+              { fn = Runtime "wait_task"; args = [Loc "env"]; alloc = `Yes; pos = "" } in
+            If([done_; (Taken (Loc "env"), "", Tail wait)], "", code)
         in
         file := save;
         let closed = if closed l then Some (clos_expr l) else None in

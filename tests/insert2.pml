@@ -25,7 +25,7 @@ val rec sorted : ∀a:ο, ∀o∈order⟨a⟩, ∀l∈list⟨a⟩, bool =
 
 val rec tail_sorted : ∀a:ο, ∀o∈order⟨a⟩, ∀x∈a, ∀l∈list⟨a⟩,
           sorted o (x::l) ⇒ sorted o l =
-  fun o x l _ { set auto 2 1; qed }
+  fun o x l _ { set auto 1 1; qed }
 
 type slist⟨s,a:ο,ord:τ⟩ = ∃l:ι, l∈(list^s⟨a⟩ | sorted ord l)
 
@@ -33,7 +33,7 @@ val head : ∀a, list⟨a⟩ ⇒ a ⇒ a =
   fun l default { case l { [] → default | x::_ → x }}
 
 val tail : ∀a,∀o∈order⟨a⟩, slist⟨∞,a,o⟩ ⇒ slist⟨∞,a,o⟩ =
-    fun o l { set auto 2 1; case l { [] → [] | _::l → l}}
+    fun o l { set auto 1 1; case l { [] → [] | _::l → l}}
 
 val before : ∀a,∀o∈order⟨a⟩, list⟨a⟩ ⇒ list⟨a⟩ ⇒ bool = fun o l1 l2 {
   case l1 {
@@ -44,7 +44,7 @@ val head_less : ∀a,∀o∈order⟨a⟩, a ⇒ list⟨a⟩ ⇒ bool =
     fun o x l { case l { [] → true | y::_ → o.cmp x y }}
 
 val lem : ∀a,∀o∈order⟨a⟩, ∀x∈a, ∀l∈(slist⟨∞,a,o⟩|head_less o x l), sorted o (x::l) =
-    fun o x l { set auto 1 0; qed }
+    fun o x l { set auto 1 1; qed }
 
 val rec rev_append : ∀s,∀a,∀o∈order⟨a⟩, ∀l1∈slist⟨s,a,orev o⟩,
                        ∀l2∈slist⟨∞,a,o⟩|before o l1 l2, slist⟨∞,a,o⟩ =
@@ -58,7 +58,7 @@ val rec insert : ∀s,∀a:ο, ∀o∈order⟨a⟩, a ⇒ slist⟨s,a,o⟩ ⇒ s
   fun o x l {
     // show that some lemma may be integrated in the function
     let cmp = fun x y {let _ = o.tot x y; o.cmp x y};
-    set auto 7 7 1;
+    set auto 4 1;
     case l {
       []     → x::[]
       hd::tl → if cmp x hd { x::l } else { hd :: insert o x tl }
@@ -67,7 +67,7 @@ val rec insert : ∀s,∀a:ο, ∀o∈order⟨a⟩, a ⇒ slist⟨s,a,o⟩ ⇒ s
 
 val rec isort : ∀s,∀a:ο, ∀o∈order⟨a⟩, slist⟨s,a,o⟩ ⇒ slist⟨s,a,o⟩ =
   fun o l {
-    set auto 2 1;
+    set auto 1 1;
     case l {
       []     → []
       hd::tl → insert o hd (isort o tl)

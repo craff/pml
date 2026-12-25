@@ -24,6 +24,7 @@ val exp : nat ⇒ nat ⇒ nat = exp_ring semi_nat
 
 val test_binome2 : ∀x y∈nat, (x + y) ** 2 ≡ x ** 2 + 2 * x * y + y ** 2 =
   fun a b {
+    set auto 0 0;
     let x = Var[0];
     let y = Var[1];
     let env : nat ⇒ nat = fun v { case v { Zero → a | S[p] → b } };
@@ -35,6 +36,7 @@ val test_binome2 : ∀x y∈nat, (x + y) ** 2 ≡ x ** 2 + 2 * x * y + y ** 2 =
 val test_binome3 : ∀x y∈nat, (x + y) ** 3 ≡ x ** 3 + 3 * x ** 2 * y
                      + 3 * x * y ** 2 + y ** 3 =
   fun a b {
+    set auto 0 0;
     let x = Var[0];
     let y = Var[1];
     let env : nat ⇒ nat = fun v { case v { Zero → a | S[p] → b } };
@@ -48,6 +50,7 @@ val test_binome3 : ∀x y∈nat, (x + y) ** 3 ≡ x ** 3 + 3 * x ** 2 * y
 val test_binome4 : ∀x y∈nat, (x + y) ** 4 ≡ x ** 4 + 4 * x ** 3 * y
                      + 6 * x ** 2 * y ** 2 + 4 * x * y ** 3 + y ** 4 =
   fun a b {
+    set auto 0 0;
     let x = Var[0];
     let y = Var[1];
     let env : nat ⇒ nat = fun v { case v { Zero → a | S[p] → b } };
@@ -62,6 +65,7 @@ val test_binome5 : ∀x y∈nat, (x + y) ** 5 ≡ x ** 5 + 5 * x ** 4 * y
                      + 10 * x ** 3 * y ** 2 + 10 * x ** 2 * y ** 3
                      + 5 * x * y ** 4 + y ** 5 =
   fun a b {
+    set auto 0 0;
     let x = Var[0];
     let y = Var[1];
     let env : nat ⇒ nat = fun v { case v { Zero → a | S[p] → b } };

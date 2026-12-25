@@ -1092,8 +1092,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
              let fn x = try find_value x.elt with Not_found ->
                           unbound_var x
              in
-             Close(b,List.map fn lids)
-          | Auto _        -> assert false)
+             Close(b,List.map fn lids))
         in
         Box(T, hint e.pos h u)
     (* Type annotations. *)

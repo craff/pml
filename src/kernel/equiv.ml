@@ -26,8 +26,6 @@ let log_edp1 = Log.register 'e' (Some "equ") "equivalence decision procedure"
 let log_edp2 = Log.register 'f' (Some "equ") "details of equivalence decision"
 let log_edp1  = Log.(log_edp1.p)
 let log_edp2 = Log.(log_edp2.p)
-let log_aut = Log.register 'a' (Some "aut") "automatic proving informations"
-let log_aut = Log.(log_aut.p)
 
 (** Exception raised when the pool contains a contradiction. *)
 exception Contradiction
@@ -339,7 +337,7 @@ let rec add_term :  bool -> bool -> pool -> term
                     -> Ptr.t * pool = fun o free po t0 ->
   let t = Norm.whnf t0 in
   log_edp2 "add_term %b %a" o Print.ex t;
-  match Timed.get po.time t0.usr with
+  match get_usr t0.usr po with
   | NPtr p | BPtr(_,p) when free      -> (find p po, po)
   | UPtr p | BPtr(p,_) when not free  -> (find p po, po)
   | UPtr p             when free      -> normalise p po
@@ -405,7 +403,6 @@ let rec add_term :  bool -> bool -> pool -> term
                      insert (TN_Delm(pt)) po
     | Hint(h,t)   -> (match h.elt with
                       | Close _
-                      | Auto  _
                       | LSet  _
                       | Sugar   -> add_term po t
                       | Eval    ->
@@ -448,11 +445,11 @@ let rec add_term :  bool -> bool -> pool -> term
   let po = if o then add_orig po p t0 else po in
   let po =
     let time =
-      match (free, Timed.get po.time t0.usr) with
-      | (true , Nothing) -> Timed.set po.time t0.usr (NPtr p)
-      | (false, Nothing) -> Timed.set po.time t0.usr (UPtr p)
-      | (true , UPtr q ) -> Timed.set po.time t0.usr (BPtr(q,p))
-      | (false, NPtr q ) -> Timed.set po.time t0.usr (BPtr(p,q))
+      match (free, get_usr t0.usr po) with
+      | (true , Nothing) -> set_usr t0.usr (NPtr p) po
+      | (false, Nothing) -> set_usr t0.usr (UPtr p) po
+      | (true , UPtr q ) -> set_usr t0.usr (BPtr(q,p)) po
+      | (false, NPtr q ) -> set_usr t0.usr (BPtr(p,q)) po
       | (_    , EPtr _ ) -> assert false
       | (_    , _      ) -> po.time (* node was recursively added ?*)
 
@@ -465,7 +462,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
   (*log_edp2 "add_valu %a" Print.ex v;*)
   let v = Norm.whnf v0 in
   log_edp2 "add_valu %b %a" o Print.ex v;
-  match Timed.get po.time v0.usr with
+  match get_usr v0.usr po with
   | EPtr p -> (p, po)
   | BPtr _ | NPtr _ | UPtr _  -> assert false
   | _      ->
@@ -521,7 +518,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
     | FixN(_)     -> invalid_arg "nu in values forbidden"
   in
   let po = if o then add_value_orig po p v0 else po in
-  let po = {po with time = Timed.set po.time v0.usr (EPtr p)} in
+  let po = {po with time = set_usr v0.usr (EPtr p) po} in
   (p, po)
 
 (** case of closure for binder *)
@@ -1591,279 +1588,11 @@ let learn : pool -> rel -> bool * pool = fun pool rel ->
     log_edp1 "contradiction in the context";
     raise Contradiction
 
-(** type of blocked evaluations sent back to typing for automatic
-    case analysis and totality in auto_prove *)
-type blocked =
-  | BTot of int * Ptr.t * term
-  | BCas of int * Ptr.t * term * A.key list
-
-let incrt p = incr p; true
-
-let eq_blocked : blocked -> blocked -> bool =
-  fun b1 b2 ->
-    match (b1, b2) with
-    | (BTot(_,pt,e)  , BTot(c,pu,f)  ) -> eq_expr e f
-    | (BCas(_,pt,e,_), BCas(c,pu,f,_)) -> eq_expr e f
-    | (_             , _             ) -> false
-
-(** the exception when failing to prove carry the blocked evaluations *)
-exception Failed_to_prove of rel * blocked list
-let equiv_error : rel -> blocked list -> 'a =
-  fun rel bls -> raise (Failed_to_prove(rel, bls))
-
-(* Search a vwit or a projection equal to a given term in the pool. The best
-   candidates come first. *)
-let term_vwit : term -> pool -> Ptr.t * (Ptr.t * term) list = fun t po ->
-  log_gph "term_vwit: %a" Print.ex t;
-  let (pt, po) = add_term true true po t in
-  let fn (p,t) = eq_ptr po p pt in
-  let l = List.find_all fn po.os in
-  if l <> [] then (pt, List.sort cmp_orig l) else
-  try
-      let is_appl = function TN_Appl _ | TN_Proj _ -> true | _ -> false in
-      let ls = List.find_all (fun (v',nn) ->
-                   eq_ptr po (Ptr.T_ptr v') pt && is_appl nn) po.ts
-      in
-      let rec gn l =
-        match l with
-        | [] -> raise Not_found
-        | (v',nn)::ls ->
-           try
-             log_gph "get_orig fn found node %a %a" TPtr.print v' print_t_node nn;
-             match nn with
-             | TN_Appl(u1,u2,l) ->
-                let u1 = none (TPtr u1) in
-                let u2 = none (TPtr u2) in
-                (pt, [Ptr.T_ptr v', none (Appl(u1, u2,l))])
-             | TN_Proj(u1,l) ->
-                (* Need to build projection of a term, not a valu to
-                   be able to find an original term *)
-                (pt, [Ptr.T_ptr v', unbox (t_proj no_pos
-                                             (box (none (Valu (none (VPtr u1)))))
-                                             [no_pos, l])])
-             | _ -> assert false
-           with
-             Not_found -> gn ls
-      in
-      gn ls
-    with Not_found -> (* try to find a parent record for projection *)
-      let par = parents pt po in
-      let is_reco k v acc =
-        match k with KV_Reco l -> (v, l) :: acc | _ -> acc
-      in
-      let ls = MapKey.fold is_reco par [] in
-      let rec gn = function
-        | [] -> raise Not_found
-        | (us,l)::ls ->
-           try
-             let good x acc =
-               match (x,acc) with (_          , Some _) -> acc
-                                | (Ptr.V_ptr x, None  ) -> Some x
-                                | _                     -> None
-             in
-             let u = match PtrSet.fold good us None with
-                 None -> raise Not_found
-               | Some u -> u
-             in
-             (pt, [Ptr.V_ptr u, none (Proj (none (VPtr u), none l))])
-           with Not_found -> gn ls
-      in gn ls
-
-(* Search a vwit or a projection equal to a given valu in the pool *)
-let valu_vwit : valu -> pool -> Ptr.t * (Ptr.t * valu) list = fun t po ->
-  log_gph "valu_vwit: %a" Print.ex t;
-  let (pt, po) = add_valu true po t in
-  let fn (p,t) =
-    eq_ptr po p (Ptr.V_ptr pt) &&
-      (match (Norm.repr t).elt with Valu _ -> true
-                                  | _      -> false)
-  in
-  let l = List.find_all fn po.os in
-  let fn (p,t) = match (Norm.repr t).elt with
-    | Valu v -> (p,v)
-    | _      -> assert false
-  in
-  (Ptr.V_ptr pt, List.map fn (List.sort cmp_orig l))
-
-
-(** test is a node is a nobox value *)
-let test_value : Ptr.t -> pool -> bool = fun p po ->
-  let p = find p po in
-  match p with
-    | Ptr.V_ptr(v) -> is_nobox p po
-    | Ptr.T_ptr(_) -> false
-
-(** Try to get the list of cases from the type in a VWit to limit
-    the cases in auto *)
-let get_cases : Ptr.v_ptr -> pool -> A.key list option = fun pv po ->
-  let is_vwit = function VN_VWit _ -> true | _ -> false in
-  let l = List.find_all (fun (v',nn) ->
-              eq_ptr po (Ptr.V_ptr v') (Ptr.V_ptr pv)
-              && is_vwit nn) po.vs in
-  let rec gn = function
-    | []                   -> None
-    | (_, VN_VWit(e)) :: l ->
-       let (_,a,_) = !(e.valu) in
-       let rec fn a =
-         match (Norm.whnf a).elt with
-         | HDef(_,d) -> fn d.expr_def
-         | DSum(s)   -> Some(A.keys s)
-         | FixM(s,_,b,l) -> fn (apply_args (bndr_term b) l)
-         | FixN(s,_,b,l) -> fn (apply_args (bndr_term b) l)
-         | Memb(_,a) -> fn a
-         | Rest(a,_) -> fn a
-         | Impl(_,a) -> fn a
-         | Univ(s,b) -> fn (bndr_term b)
-         | Exis(s,b) -> fn (bndr_term b)
-         | _         -> gn l
-       in
-       fn a
-    | _ -> assert false
-  in gn l
-
-(** get one original term from the pool or their applications/projections. *)
-let get_orig : Ptr.t -> pool -> int * term =
-  fun p po ->
-    let age = ref (-1) in
-    let busy = ref [] in
-    (* use the first candidate whose pointers all have an original term *)
-    let read : type a b. (a -> b) -> Ptr.t * (Ptr.t * a) list -> b =
-      fun f (p0, l) ->
-        if List.exists (eq_ptr po p0) !busy then raise Not_found;
-        let save_age = !age and save_busy = !busy in
-        busy := p0 :: save_busy;
-        let rec fn = function
-          | []         -> busy := save_busy; raise Not_found
-          | (p,v) :: l ->
-             age := max save_age (ptr_adr p);
-             try let r = f v in busy := save_busy; r
-             with Not_found -> fn l
-        in
-        fn l
-    in
-    let open Mapper in
-    let mapper : type a. recall -> a ex loc -> a ebox = fun r t ->
-      match t.elt with
-      | UWit _ | EWit _ ->
-         begin
-           match sort t with
-           | (T, t) -> read r.recall (term_vwit t po)
-           | (V, t) -> read r.recall (valu_vwit t po)
-           | _      -> r.default t
-         end
-      | VPtr _ ->
-         begin
-           match sort t with
-           | (V, t) -> read r.recall (valu_vwit t po)
-           | _      -> .
-         end
-      | TPtr _ ->
-         begin
-           match sort t with
-           | (T, t) -> read r.recall (term_vwit t po)
-           | _      -> .
-         end
-      | Valu(v) ->
-         begin
-           match (Norm.whnf v).elt with
-           | UWit _ | EWit _ | VPtr _ -> read r.recall (term_vwit t po)
-           | _ -> r.default t
-         end
-      | _      -> r.default t
-    in
-    log_gph "get_orig search %a" Ptr.print p;
-    let t0 = unbox (map ~mapper:{mapper} (none (TPtr p))) in
-    log_gph "get_orig %a ==> %a" Ptr.print p Print.ex t0;
-    (!age, t0)
-
-let is_let_underscore e = match e.elt with
-  | Appl({elt = Valu({elt = LAbs(_,b,NoLz)})},_,NoLz)
-        -> binder_constant (snd b)
-  | _   -> false
-
-(** get all terms blocking evaluation in the pool *)
-let get_blocked : pool -> blocked list -> blocked list = fun po old ->
-  log_aut "get blocked context:\n%a\n\n" (print_pool "        ") po;
-  (*Format.eprintf "coucou 0 %d\n%!" (List.length !adone);*)
-  let bl =
-    List.fold_left (fun (acc:blocked list) (tp,tn) ->
-      let u = Ptr.T_ptr tp in
-      (*log_aut "testing %a %a %b %b\n%!" TPtr.print tp print_t_node tn
-                     (get_ns tp po) (get_fs tp po);*)
-      if not (get_ns tp po) && is_free u po then
-      begin
-        try
-          match tn with
-          | TN_Appl(_,v,l) when not (test_value v po) ->
-             begin
-               try
-                 (*log_aut "testing Appl no value";*)
-                 let (age, e) = get_orig v po in
-                 (* no need to prove totality of let _ = t; u *)
-                 if is_let_underscore e then raise Not_found;
-                 let b = BTot(age, u,e) in
-                 if List.exists (eq_blocked b) acc
-                    || List.exists (eq_blocked b) old then acc
-                 else
-                   begin
-                     log_aut "blocked arg %a" Print.ex e;
-                     b :: acc
-                   end
-               with Not_found -> acc
-             end
-          | TN_Case(v,b) ->
-             let cases = List.map fst (A.bindings b) in
-             let cases = match get_cases v po with
-               | Some l -> List.filter (fun x -> List.mem x l) cases
-               | None   -> cases
-             in
-             let (age, e) = get_orig (Ptr.V_ptr v) po in
-             let b = BCas (age, u, e, cases) in
-             if List.exists (eq_blocked b) acc
-                || List.exists (eq_blocked b) old then acc
-             else
-               begin
-                 log_aut "blocked case %a %t" Print.ex e
-                     (fun ch -> List.iter (Format.fprintf ch "%s ") cases);
-                 b :: acc
-               end
-          | _ -> acc
-        with Not_found -> acc
-      end else acc
-    ) [] po.ts
-  in
-  let bl =
-    List.fold_left (fun acc (vp, vn) ->
-        let u = Ptr.V_ptr vp in
-        if is_nobox u po then acc else
-          match vn with
-          | VN_VWit(e) ->
-             let (_,a,_) = !(e.valu) in
-             let rec fn acc a =
-               match  a.elt with
-               | Memb(t,a) ->
-                  let b = BTot(0, u,t) in (* TODO*)
-                  let acc =
-                    if List.exists (eq_blocked b) acc
-                       || List.exists (eq_blocked b) old then acc else
-                      begin
-                        log_aut "blocked arg vwit %a" Print.ex t;
-                        b :: acc
-                      end
-                  in
-                  fn acc a
-               | _ -> acc
-             in
-             fn acc a
-          | _ -> acc
-      ) bl po.vs
-  in
-  bl
-
- let prove : pool -> blocked list -> rel -> unit = fun pool old rel ->
+(** Assume the negation of a relation. Return [None] if this is a contradiction,
+    hence the relation is proved. *)
+let deny : pool -> rel -> pool option = fun pool rel ->
   log_edp1 "proving  %a" Print.rel rel;
   try
-    let st = save_time pool in
     let pool = match rel with
       | Equiv(t,b,u) ->
          snd ((if b then add_inequiv else add_equiv) (t,u) pool)
@@ -1872,12 +1601,10 @@ let get_blocked : pool -> blocked list -> blocked list = fun po old ->
          if b then raise Contradiction;
          pool
     in
-    let bls = get_blocked pool old in
-    UTimed.Time.rollback st;
     log_edp1 "failed to prove %a" Print.rel rel;
-    equiv_error rel bls
+    Some pool
   with Contradiction ->
-    log_edp1 "proved   %a" Print.rel rel
+    log_edp1 "proved   %a" Print.rel rel; None
 
 let unif_expr_test : type a. pool -> a ex loc -> a ex loc -> bool * pool =
   fun po a b ->
@@ -1906,7 +1633,7 @@ let leq_expr : pool -> (ordi * ordi) list -> p ex loc -> p ex loc -> (bool * poo
 
 
 let learn pool rel    = Chrono.add_time equiv_chrono (learn pool) rel
-let prove pool rel    = Chrono.add_time equiv_chrono (prove pool) rel
+let deny pool rel     = Chrono.add_time equiv_chrono (deny pool) rel
 let to_value t eqs    = Chrono.add_time equiv_chrono (to_value t) eqs
 let is_value t eqs    = Chrono.add_time equiv_chrono (is_value t) eqs
 let check_nobox v eqs = Chrono.add_time equiv_chrono (check_nobox v) eqs

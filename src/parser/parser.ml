@@ -683,9 +683,7 @@ and any     = expr Any
 
 (* Set general parameters *)
 and set_param =
-    "auto" (c::int) (t::int) (d::~?int)
-                             => (let d = match d with None -> 0 | Some n -> n in
-                                Ast.Alvl{t;c;d})
+    "auto" (c::int) (t::int) => Ast.Alvl{t;c}
   ; "log"  (s::str_lit)      => Ast.Logs(s)
   ; "keep_intermediate"
            (b::bool)         => Ast.Keep(b)
@@ -821,9 +819,8 @@ and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
       begin
         let open Ast in
         match l with
-        | Alvl{t;c;d} -> Typing.default_auto_lvl.t <- t;
-                         Typing.default_auto_lvl.c <- c;
-                         Typing.default_auto_lvl.d <- d
+        | Alvl{t;c}   -> Typing.default_auto_lvl.t <- t;
+                         Typing.default_auto_lvl.c <- c
         | Logs s      -> Log.set_enabled s
         | Keep s      -> Equiv.keep_intermediate := s
       end;
@@ -875,7 +872,6 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Log.set_enabled save_log;
   Typing.default_auto_lvl.t <- save_auto.t;
   Typing.default_auto_lvl.c <- save_auto.c;
-  Typing.default_auto_lvl.d <- save_auto.d;
   Equiv.keep_intermediate := save_keep
 
 (* Handling the files. *)

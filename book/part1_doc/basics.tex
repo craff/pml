@@ -104,17 +104,18 @@ and \dupml{next_day Sunday ≡ Monday ≡ d}. The same happens for all seven cas
 \begin{pmlcode}
   val previous_next_day : ∀d∈day, previous_day (next_day d) ≡ d =
     take d;
-    set auto 1 0;
     qed
 \end{pmlcode}
 
 For the converse property, we give a shorter proof using the hability of PML
 to perform some automatic theorem proving. In fact, it is very limited!
-The directive \dupml{set auto 1 0} tells PML to perform at most one case
-analysis (the 1) and no totality proof (the 0, we will see later what this
-means). In fact, there is no magic: PML sees that the computation of
+In fact, there is no magic: PML sees that the computation of
 \dupml{next_day d} is blocked on a case analysis and try to proceed in the
-proof using the same case analysis as the one in the program.
+proof using the same case analysis as the one in the program. Here, all cases
+are proved immediately. When more than one case is left, PML must be allowed to
+continue with a directive like \dupml{set auto 1 0}: at most one such case
+analysis (the 1) and no totality proof (the 0, we will see later what this
+means).
 
 \begin{exercise}\label{exo-day-1}
   Prove that applying seven times the function \dupml{next_day} returns the initial
@@ -244,12 +245,10 @@ We can prove a few properties:
 
   val demorgan_and : ∀b1 b2∈bool, not (b1 && b2) ≡ not b1 || not b2 =
     take b1 b2;
-    set auto 1 0;
     qed
 
   val demorgan_or : ∀b1 b2∈bool, not (b1 || b2) ≡ not b1 && not b2 =
     take b1 b2;
-    set auto 1 0;
     qed
 \end{pmlcode}
 

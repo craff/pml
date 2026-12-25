@@ -25,16 +25,12 @@ type 'a hint_elt =
                       where the term can be replaced by unit *)
           | Close of bool * 'a list (** close or open a definition locally *)
           | LSet of set_param (** local setting of a parameter *)
-          | Auto of bool (** hint to turn on/off the use of auto.  used by
-                            auto_prove only to have the recursive call
-                            whre we want, see Typing.auto_prove code *)
 
 and 'a hint = 'a hint_elt loc
 
 and set_param =
-  | Alvl of { t : int (** max level for totalitty *)
-            ; c : int (** max level for case analysis *)
-            ; d : int (** max level for using auto when typing totality/case *)
+  | Alvl of { t : int (** max depth of totalities between two cases *)
+            ; c : int (** max number of nested case analysis *)
             }
   | Logs of string
   | Keep of bool

@@ -42,7 +42,7 @@ let arrow ch t =
   | _        -> fprintf ch "?>"
 
 let print_set_param ch = function
-  | Alvl{t;c;d} -> fprintf ch "auto %d %d %d" t c d
+  | Alvl{t;c}   -> fprintf ch "auto %d %d" c t
   | Logs(s)     -> fprintf ch "log %s" s
   | Keep(b)     -> fprintf ch "keep_intermediate %b" b
 
@@ -53,7 +53,6 @@ let hint fn ch = function
                          (fun ch -> List.iter fn ls)
   | Close(false,ls) -> fprintf ch "open %t;"
                          (fun ch -> List.iter fn ls)
-  | Auto b          -> fprintf ch "auto %b" b
   | LSet l          -> fprintf ch "%a" print_set_param l
 
 let vhint ch = hint (fun v -> fprintf ch "%s " v.value_name.elt) ch

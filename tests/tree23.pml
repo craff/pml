@@ -273,35 +273,33 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                   ∀t∈(tree23⟨a⟩ | exist p t ≡ true),
                   exist_aux p (add_aux f x t) ≡ true =
   fun f p x t {
-    set auto 1 1;
     case t {
-      E → qed
+      E → ✂
       N2[c] →
         case f x c.x {
           Ls → if exist p c.l {
                  let _ = exist_ok f p x c.l;
                  case add_aux f x c.l {
                    N1[u] → qed
-                   N2[n] → set auto 2 2; qed
+                   N2[n] → qed
                  }
                } else {
                  case add_aux f x c.l {
-                   N1[u] → if exist p u { qed } else { qed }
-                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
-                           if exist p n.r { qed } else { qed }}}
+                   N1[u] → let _ = exist p u; qed
+                   N2[n] → let _ = exist p N2[n]; qed
                  }
                }
           Eq → qed
           Gr → if exist p c.r {
                  let _ = exist_ok f p x c.r;
                  case add_aux f x c.r {
-                   N1[u] → set auto 2 2; qed
-                   N2[n] → if exist p c.l { qed } else { set auto 2 2; qed }
+                   N1[u] → qed
+                   N2[n] → qed
                  }
                } else {
                  case add_aux f x c.r {
-                   N1[u] → set auto 2 2; qed
-                   N2[n] → set auto 2 2; qed
+                   N1[u] → qed
+                   N2[n] → qed
                  }
                }
         }
@@ -315,11 +313,8 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                  }
                } else {
                  case add_aux f x c.l {
-                   N1[u] → if exist p u { qed } else { if p c.x { qed } else {
-                           if exist p c.m { qed } else { qed }}}
-                   N2[n] → if exist p n.l { qed } else { if p n.x { qed } else {
-                           if exist p n.r { qed } else { if p c.x { qed } else {
-                           if exist p c.m { qed } else { qed }}}}}
+                   N1[u] → let _ = exist p u; qed
+                   N2[n] → let _ = exist p N2[n]; qed
                  }
                }
           Eq → qed
@@ -328,33 +323,26 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
               Ls → if exist p c.m {
                      let _ = exist_ok f p x c.m;
                      case add_aux f x c.m {
-                       N1[u] → set auto 2 2; qed
-                       N2[n] → if exist p c.l { qed } else { set auto 2 2; qed }
+                       N1[u] → qed
+                       N2[n] → qed
                      }
                    } else {
                      case add_aux f x c.m {
-                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p u { qed } else { qed }}}
-                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p n.l { qed } else { if p n.x { qed } else {
-                               if exist p n.r { qed } else { qed }}}}}
+                       N1[u] → let _ = exist p u; qed
+                       N2[n] → let _ = exist p N2[n]; qed
                      }
                    }
               Eq → qed
               Gr → if exist p c.r {
                      let _ = exist_ok f p x c.r;
                      case add_aux f x c.r {
-                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p c.m { qed } else { qed }}}
-                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p c.m { qed } else { qed }}}
+                       N1[u] → qed
+                       N2[n] → qed
                      }
                    } else {
                      case add_aux f x c.r {
-                       N1[u] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p c.m { qed } else { qed }}}
-                       N2[n] → if exist p c.l { qed } else { if p c.x { qed } else {
-                               if exist p c.m { qed } else { qed }}}
+                       N1[u] → qed
+                       N2[n] → qed
                      }
                    }
             }

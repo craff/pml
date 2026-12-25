@@ -2133,10 +2133,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                end
            in
            let (p1,p2,strong) =
-             (* when u is not typed and f is, typecheck f first. The terms of
-                auto need the type of u to prove f. *)
-             if not ctx.auto.doing && is_typed VoT_T f && not (is_typed VoT_T u)
-             then
+             (* when u is not typed and f is, typecheck f first *)
+             if is_typed VoT_T f && not (is_typed VoT_T u) then
                (* f will be of type ae => c, with ae = u∈a if we know the
                function will be total (otherwise it is illegal) *)
                let strong = Effect.(know_sub tot []) in

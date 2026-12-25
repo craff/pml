@@ -1787,6 +1787,25 @@ let is_let_underscore e = match e.elt with
         -> binder_constant (snd b)
   | _   -> false
 
+(** Test for "C[u]", i.e. "(fun x { C[x] }) u", or a record when [u] is not a
+    value: it reduces to a value as soon as [u] is a value. *)
+let is_blocked_cons : pool -> Ptr.t -> bool = fun po p ->
+  let rec is_cons t = match t.elt with
+    | Valu {elt = Cons _ | Reco _}               -> true
+    | Appl({elt = Valu {elt = LAbs(_,b,_)}},_,_) -> is_cons (bndr_term b)
+    | _                                          -> false
+  in
+  let is_cons_fun t = match find t po with
+    | Ptr.V_ptr f -> (match find_v_node f po with
+                      | VN_LAbs(b,_) -> is_cons (bndr_term (subst_closure b))
+                      | _            -> false)
+    | Ptr.T_ptr _ -> false
+  in
+  List.exists (function
+      | (tp, TN_Appl(t,u,_)) -> eq_ptr po (Ptr.T_ptr tp) p && is_cons_fun t
+                                && not (test_value u po)
+      | _                    -> false) po.ts
+
 (** Classes needed to evaluate the given pointers, with their rank: the nearest
     first. *)
 let demanded : pool -> Ptr.t list -> (int, int) Hashtbl.t = fun po ps ->
@@ -1832,7 +1851,8 @@ let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
       begin
         try
           match tn with
-          | TN_Appl(_,v,l) when not (test_value v po) ->
+          (* for "C[u]", the totality of [u] is enough *)
+          | TN_Appl(_,v,l) when not (test_value v po || is_blocked_cons po v) ->
              begin
                try
                  (*log_aut "testing Appl no value";*)

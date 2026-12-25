@@ -479,6 +479,9 @@ static val visit(thread *t, val v, int deep) {
     if (gc.snapshot) mark(v);
     return v;
   }
+  /* Another thread has changed the result of a lazy value of the major heap. This
+     result is in its own list [grey], and its heap may be freed at any time. */
+  if (t->horizon == NEVER && heap_of(v) / SLOTS != t->id) return v;
   word w = LOAD(&W(v));
   for (;;) {
     if (!(w & 1)) {

@@ -2033,22 +2033,24 @@ and check_best_auto_lvl ctxt hint =
          wrn_msg "not best auto %d %d sufficient" c' t'
   | _ -> ()
 
-and is_typed : type a. a v_or_t -> a ex loc -> bool = fun t e ->
+(* Heuristic: test if the type of [e] can probably be inferred without its
+   context. The type of the argument of a function may still be unknown. *)
+and can_infer : type a. a v_or_t -> a ex loc -> bool = fun t e ->
   let e = Norm.whnf e in
   match (t,e.elt) with
   | _, Coer(_,_,a)     -> true
   | _, VWit(w)         -> true
-  | _, Appl(t,_,_)     -> is_typed VoT_T t
-  | _, Valu(v)         -> is_typed VoT_V v
-  | _, Proj(v,_)       -> is_typed VoT_V v
-  | _, Cons(_,v)       -> is_typed VoT_V v
-  | _, LAbs(_,b,_)     -> is_typed VoT_T (bndr_term b)
-  | _, Reco(m)         -> A.for_all (fun _ v -> is_typed VoT_V (snd v)) m
+  | _, Appl(t,_,_)     -> can_infer VoT_T t
+  | _, Valu(v)         -> can_infer VoT_V v
+  | _, Proj(v,_)       -> can_infer VoT_V v
+  | _, Cons(_,v)       -> can_infer VoT_V v
+  | _, LAbs(_,b,_)     -> can_infer VoT_T (bndr_term b)
+  | _, Reco(m)         -> A.for_all (fun _ v -> can_infer VoT_V (snd v)) m
   | _, VDef _          -> true
   | _, FixY _          -> true
   | _, Such(_,_,r)     -> let (a,u) = instantiate (empty_ctxt ()) r.binder in
-                          is_typed t u
-  | _, Hint(_,t)       -> is_typed VoT_T t
+                          can_infer t u
+  | _, Hint(_,t)       -> can_infer VoT_T t
   | _                  -> false
 
 (* same as [auto_closed] when nothing in the body of [f] was reached *)
@@ -2115,7 +2117,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                with Contradiction       -> close_body ctx f;
                                            warn_unreachable ctx f;
                                            (t,c,Typ_Scis)
-                  | e when strong && (*is_typed VoT_T f &&*) not (chk_exc e) &&
+                  | e when strong && (*can_infer VoT_T f &&*) not (chk_exc e) &&
                              not (is_break e || qed_failed e) ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
@@ -2136,7 +2138,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
            in
            let (p1,p2,strong) =
              (* when u is not typed and f is, typecheck f first *)
-             if is_typed VoT_T f && not (is_typed VoT_T u) then
+             if can_infer VoT_T f && not (can_infer VoT_T u) then
                (* f will be of type ae => c, with ae = u∈a if we know the
                function will be total (otherwise it is illegal) *)
                let strong = Effect.(know_sub tot []) in

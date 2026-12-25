@@ -462,8 +462,11 @@ Tests
 - The programs of `tests/compute` must give the same results as the interpreter in
   this mode.
 - `PML_FLAGS=--llvm tests/compile.sh FILES`: the same tests with LLVM.
-- `tests/gc/llvm.sh SECONDS`: programs compiled by LLVM, with random pauses before the
-  atomic accesses, and different sizes of heaps and numbers of threads.
+- `tests/gc/llvm.sh SECONDS THREADS SEED`: random test of programs compiled by LLVM, with
+  random pauses before the atomic accesses, and different sizes of heaps and numbers of
+  threads. `tests/gc/stress.pml` creates values that contain a hash, lazy ones that are
+  shared by several threads, tasks and continuations. It is compiled again with each seed,
+  and must give the same result as with one thread.
 - `PML_GC=stats`: number of collections, size of what is promoted, longest pause.
 - `tests/gc/stress.sh SECONDS THREADS`: random test of the runtime alone, with several
   threads and random pauses before the atomic accesses. When a run fails, the command

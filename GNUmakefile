@@ -42,7 +42,7 @@ book_tests: lib $(TEXPML)
 
 # Test target.
 .PHONY: tests
-TEST_FILES = $(shell find examples tests -name "*.pml")
+TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*")
 tests: lib $(TEST_FILES)
 	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
 

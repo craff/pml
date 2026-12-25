@@ -10,6 +10,7 @@ open Equiv
 open Output
 open Uvars
 open Compare
+open Memo
 
 exception Failed_to_prove = Auto.Failed_to_prove
 
@@ -39,7 +40,6 @@ exception Unexpected_error of string
 let unexpected : string -> 'a =
   fun msg -> raise (Unexpected_error(msg))
 
-exception Bad_memo
 
 (* exception you do not want to catch in the subtype and type_check function. *)
 let chk_exc = function
@@ -143,112 +143,6 @@ let auto_empty () =
 type sub_adone =
   SA : 'a sort * ('a, 'a) bndr * 'b sort * ('b,'b) bndr -> sub_adone
 
-let log_memo = Log.register 'm' (Some "mem") "memo informations"
-let log_memo = Log.(log_memo.p)
-
-type lr = L | R
-type path = Rc of string | Ap of lr | Ca of string | Cm | Df
-type memo_info =
-  | NoInfo
-  | Weak   (* weak application: the strong one failed *)
-  | OpDf   (* open a definition: its type is not enough *)
-type memo_tbl = { info  : memo_info ref
-                ; below : memo_node ref }
-and memo_node = MNil
-              | MApp of memo_tbl * memo_tbl
-              | MCas of memo_tbl * (string * memo_tbl) list
-              | MRec of (string * memo_tbl) list
-              | MDf  of memo_tbl
-
-type memo_tmp = (memo_tbl * path list)
-
-let empty_memo_tbl () = { info  = ref NoInfo
-                        ; below = ref MNil }
-
-let print_path ch = function
-  | Rc l -> Format.fprintf ch "Rc(%s)" l
-  | Ca l -> Format.fprintf ch "Ca(%s)" l
-  | Cm   -> Format.fprintf ch "Cm"
-  | Ap L -> Format.fprintf ch "ApL"
-  | Ap R -> Format.fprintf ch "ApR"
-  | Df   -> Format.fprintf ch "Df"
-
-let print_paths ch ls =
-  List.iter (print_path ch) ls
-
-let print_info ch = function
-  | Weak   -> Format.fprintf ch "Weak"
-  | OpDf   -> Format.fprintf ch "OPDf"
-  | NoInfo -> Format.fprintf ch "?"
-
-let print_memo ch tbl =
-  let rec fn ps tbl =
-    if !(tbl.info) <> NoInfo then
-      Format.fprintf ch "%a => %a\n"
-        print_paths (List.rev ps) print_info !(tbl.info);
-    match !(tbl.below) with
-    | MNil        -> ()
-    | MApp(t1,t2) -> fn ((Ap L)::ps) t1; fn ((Ap R)::ps) t2
-    | MCas(m,ms)  -> fn (Cm::ps) m; List.iter (fun (l,m) -> fn (Ca l::ps) m) ms
-    | MRec(ms)    -> List.iter (fun (l,m) -> fn (Rc l::ps) m) ms
-    | MDf(m)      -> fn (Df::ps) m
-  in
-  fn [] tbl
-
-(** move one level down into the memo, if possible *)
-let memo_move : memo_tbl -> path -> memo_tbl = fun tbl p ->
-  match !(tbl.below), p with
-  | MNil       , _    -> raise Not_found
-  | MApp(t1,t2), Ap L -> t1
-  | MApp(t1,t2), Ap R -> t2
-  | MCas(m,ms) , Cm   -> m
-  | MCas(m,ms) , Ca n -> List.assoc n ms
-  | MRec(ms)   , Rc n -> List.assoc n ms
-  | MDf(m)     , Df   -> m
-  | _          , _    -> raise Bad_memo
-
-let memo_create : memo_tbl -> path -> memo_tbl = fun tbl p ->
-  try memo_move tbl p
-  with Not_found ->
-    let nm = empty_memo_tbl in
-    let open UTimed in
-    begin
-      match !(tbl.below), p with
-      | MNil      , Ap _ -> tbl.below := MApp(nm (), nm ())
-      | MNil      , Cm   -> tbl.below := MCas(nm (), [])
-      | MNil      , Ca n -> tbl.below := MCas(nm (), [n, nm ()])
-      | MCas(m,ms), Ca n -> tbl.below := MCas(m, (n, nm ())::ms)
-      | MNil      , Rc n -> tbl.below := MRec([n, nm ()])
-      | MRec(ms)  , Rc n -> tbl.below := MRec((n, nm ())::ms)
-      | MNil      , Df   -> tbl.below := MDf(nm ())
-      | _         , _    -> assert false
-    end;
-    try memo_move tbl p with Not_found -> assert false
-
-let memo_find   : memo_tmp -> memo_info = fun (tbl, ps) ->
-  try
-    log_memo "memo is\n%a" print_memo tbl;
-    log_memo "search memo for %a" print_paths (List.rev ps);
-    let tbl = List.fold_left memo_move tbl (List.rev ps) in
-    let r = !(tbl.info) in
-    if r <> NoInfo then
-      begin
-        log_memo "memo is\n%a" print_memo tbl;
-        log_memo "found memo %a at %a" print_info r print_paths (List.rev ps);
-      end;
-    r
-  with Not_found -> NoInfo
-
-let memo_insert : memo_tmp -> memo_info -> unit = fun (tbl, ps) info ->
-  log_memo "memo is\n%a" print_memo tbl;
-  log_memo "insert memo %a at %a" print_info info print_paths (List.rev ps);
-  let tbl = List.fold_left memo_create tbl (List.rev ps) in
-  let open UTimed in
-  tbl.info := info
-
-type memo     = (string * memo_tbl) list
-type memo2    = memo option * memo (*old memo/new memo*)
-
 (* Kind of subtyping induction hypotheses. For those being proved, we keep the
    sizes used in this proof. *)
 type sub_ih =
@@ -281,11 +175,12 @@ type ctxt  =
   ; add_calls : (unit -> unit) list ref
   ; auto      : auto_ctxt
   ; memo      : memo_tmp
+  ; proofs    : proofs
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
   ; totality  : Effect.t }
 
-let empty_ctxt ?(memo=empty_memo_tbl ()) () =
+let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   { uvarcount = ref 0
   ; equations = empty_pool ()
   ; ctx_names = Bindlib.empty_ctxt
@@ -301,7 +196,8 @@ let empty_ctxt ?(memo=empty_memo_tbl ()) () =
   ; auto      = auto_empty ()
   ; callgraph = Scp.create ()
   ; pretty    = []
-  ; memo      = (memo, [])
+  ; memo      = (fst memo, [])
+  ; proofs    = make_proofs (snd memo)
   (* Loop and CallCC not allowed at toplevel *)
   ; totality  = Effect.(known[]) }
 
@@ -1297,29 +1193,65 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       if Auto.is_hopeless ctx.equations rel bls then raise Auto.No_proof;
       Auto.search pb ctx.equations bls
     in
-    match search () with
-    | exception Auto.No_proof ->
-       UTimed.Time.rollback st;
-       type_error ~auto:doing (E(T,t)) ty exn
-    | p ->
-       UTimed.Time.rollback st;
-       let auto = { ctx.auto with auto = false } in
-       let t' = Auto.to_term t p in
-       Auto.log_aut "checking the proof %a" Print.ex t';
-       let memo = (empty_memo_tbl (), []) in
-       let r =
-         try type_term { ctx with auto; memo } t' ty
-         with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
-       in
-       if auto.verbose && !verbose > Silent then
-         begin
-           Format.printf "@[<v>proof found by auto";
-           if has_pos t.pos then
-             Format.printf " at %a" Pos.print_short_pos t.pos;
-           let text = Pos.source_text t.pos in
-           Format.printf "@,%a@]@." (Auto.print_proof names t text) p
-         end;
-       r
+    (* type a proof, given as a function of the term at the end of the branches *)
+    let check p =
+      UTimed.Time.rollback st;
+      let auto = { ctx.auto with auto = false } in
+      let t' = p t in
+      Auto.log_aut "checking the proof %a" Print.ex t';
+      let memo = (empty_memo_tbl (), []) in
+      let r =
+        try type_term { ctx with auto; memo } t' ty
+        with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
+      in
+      if auto.verbose && !verbose > Silent then
+        begin
+          Format.printf "@[<v>proof found by auto";
+          if has_pos t.pos then
+            Format.printf " at %a" Pos.print_short_pos t.pos;
+          let text = Pos.source_text t.pos in
+          Format.printf "@,%a@]@." (Auto.print_proof names t text) p
+        end;
+      r
+    in
+    let used (c,t) =
+      let {cworst; tworst; _} = ctx.auto in
+      cworst := min !cworst (clvl - c); tworst := min !tworst (tlvl - t)
+    in
+    let failed () =
+      UTimed.Time.rollback st;
+      type_error ~auto:doing (E(T,t)) ty exn
+    in
+    (* before the search, that may instantiate unification variables *)
+    let goal = memo_goal (Auto.since [] ctx.pretty) t ty in
+    let new_proof () =
+      let {cworst; tworst; _} = ctx.auto in
+      let (c0,t0) = (!cworst, !tworst) in
+      cworst := clvl; tworst := tlvl;
+      let levels () =
+        let l = (clvl - !cworst, tlvl - !tworst) in
+        cworst := min c0 !cworst; tworst := min t0 !tworst; l
+      in
+      match search () with
+      | exception Auto.No_proof ->
+         ignore (levels ()); add_proof ctx.proofs goal (Failed(clvl,tlvl));
+         failed ()
+      | p ->
+         let l = levels () in
+         let p t = Auto.to_term t p in
+         let r = check p in
+         add_proof ctx.proofs goal (Proof(l,p)); r
+    in
+    match find_proof ctx.proofs goal with
+    | Some (Failed(c,t) as r) when c >= clvl && t >= tlvl ->
+       used (clvl,tlvl); add_proof ctx.proofs goal r; failed ()
+    | Some (Proof((c,t as l),p) as r) when c <= clvl && t <= tlvl ->
+       begin
+         match check p with
+         | res -> used l; add_proof ctx.proofs goal r; res
+         | exception e when not (is_break e) -> new_proof ()
+       end
+    | _ -> new_proof ()
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
@@ -2439,8 +2371,8 @@ let get_memo name memo =
   | None -> (None, None)
   | Some memo -> fn [] memo
 
-let type_check : memo_tbl option -> term -> prop
-                 -> prop * typ_proof * memo_tbl =
+let type_check : val_memo option -> term -> prop
+                 -> prop * typ_proof * val_memo =
   fun memo t a ->
   let st = Timed.Time.save () in
   try
@@ -2453,7 +2385,7 @@ let type_check : memo_tbl option -> term -> prop
     assert (uvars a = []);
     reset_tbls ();
     Timed.Time.rollback st;
-    (Norm.whnf a, prf, fst ctx.memo)
+    (Norm.whnf a, prf, (fst ctx.memo, new_proofs ctx.proofs))
   with e -> reset_tbls (); Timed.Time.rollback st; raise e
 
 let use_memo = ref true

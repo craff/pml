@@ -28,8 +28,8 @@ val mccarthy91_easy : nat ⇒ nat =
 
 val hard_lemma : ∀n∈nat, n ≤ 100 ⇒ mccarthy91 n ≡ 91 =
   fun n hyp {
-    //set auto 102 1;
-    {-qed-} // takes 2mn
+    set auto 102 1;
+    qed // takes 2mn, much less with the proof saved in mccarthy91.mem
   }
 
 // The same with a smaller bound.

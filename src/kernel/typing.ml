@@ -2144,7 +2144,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
            in
            (* the strong and weak applications are both tried without auto first,
               except for a let: its body may be a long proof. *)
-           let check_f ctx strong a0 =
+           let check_f_no_auto_first ctx strong a0 =
              if not (strong && ctx.auto.auto) || is_let f then
                check_f ctx strong a0
              else
@@ -2164,7 +2164,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                function will be total (otherwise it is illegal) *)
                let strong = Effect.(know_sub tot []) in
                (* type check f *)
-               let p1 = check_f ctx strong a in
+               let p1 = check_f_no_auto_first ctx strong a in
                (* check u *)
                let ctx = add_path (Ap R) ctx in
                let p2 = type_term ctx u a in
@@ -2184,7 +2184,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                if not Effect.(sub ctx_u.totality tot) then
                  subtype_msg f.pos "Arrow clash";
                (* type check f *)
-               let p1 = check_f ctx strong a in
+               let p1 = check_f_no_auto_first ctx strong a in
                (p1,p2,strong)
            in
            if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2)

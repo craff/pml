@@ -11,6 +11,8 @@ open Output
 open Uvars
 open Compare
 
+exception Failed_to_prove = Auto.Failed_to_prove
+
 type sorted = E : 'a sort * 'a ex loc -> sorted
 
 exception Cannot_unify of prop * prop
@@ -443,7 +445,7 @@ let auto_closed ctx name t =
   | _                -> ()
 
 let prove_rel ctx e =
-  try prove ctx.equations (ctx.auto.auto || ctx.auto.blocked) e
+  try Auto.prove ctx.equations (ctx.auto.auto || ctx.auto.blocked) e
   with Failed_to_prove _ as ex -> ctx.auto.last := ctx.pretty; raise ex
 
 let set_subject : ctxt -> term -> ctxt = fun ctx t ->
@@ -1217,7 +1219,7 @@ let rec subtype =
   fun ctx t a b -> Chrono.add_time sub_chrono (subtype ctx t a) b
 
 (* What is learned in each branch of a case or a totality. *)
-and auto_branches : ctxt -> prop -> pool -> blocked -> Auto.branch list option =
+and auto_branches : ctxt -> prop -> pool -> Auto.blocked -> Auto.branch list option =
   fun ctx ty po b ->
     Timed.Time.rollback po.time;
     let st = UTimed.Time.save () in
@@ -1246,7 +1248,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let (rel, bls) = match exn with Failed_to_prove(rel,bls) -> (rel, bls)
                                   | _ -> assert false
     in
-    log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
+    Auto.log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
       doing clvl tlvl Print.ex t Print.ex ty;
     let ctx = { ctx with auto = { ctx.auto with doing = true } } in
     let names = ctx.ctx_names in
@@ -1281,7 +1283,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     (* when denied, the goal gives a contradiction by itself *)
     let (state, proved) =
       if deny = None then (retype true, fun po -> retype false po = None)
-      else ((fun po -> Some (blocked_for po rel)), fun _ -> false)
+      else ((fun po -> Some (Auto.blocked_for po rel)), fun _ -> false)
     in
     let pb = Auto.{ names; root = since [] ctx.pretty; deny; state; proved
                   ; typed = auto_branches ctx ty; c_max = clvl; t_max = tlvl
@@ -1296,7 +1298,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        UTimed.Time.rollback st;
        let auto = { ctx.auto with auto = false } in
        let t' = Auto.to_term t p in
-       log_aut "checking the proof %a" Print.ex t';
+       Auto.log_aut "checking the proof %a" Print.ex t';
        let memo = (empty_memo_tbl (), []) in
        try type_term { ctx with auto; memo } t' ty
        with Failed_to_prove _ as e -> type_error (E(T,t)) ty e

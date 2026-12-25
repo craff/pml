@@ -5,11 +5,356 @@
 
 open Extra
 open Bindlib
+open Ptr
 open Sorts
 open Pos
 open Ast
+open Output
 open Compare
+open Pool_print
 open Equiv
+
+let log_aut = Log.register 'a' (Some "aut") "automatic proving informations"
+let log_aut = Log.(log_aut.p)
+
+(** {6 Blocked evaluations} *)
+
+(** Blocked evaluations: a totality or a case analysis is needed. *)
+type blocked =
+  | BTot of int * Ptr.t * term
+  | BCas of int * Ptr.t * term * A.key list * bool
+  (** the boolean is true when no constructor has an argument *)
+
+let eq_blocked : blocked -> blocked -> bool =
+  fun b1 b2 ->
+    match (b1, b2) with
+    | (BTot(_,pt,e)  , BTot(c,pu,f)  ) -> eq_expr e f
+    | (BCas(_,pt,e,_,_), BCas(c,pu,f,_,_)) -> eq_expr e f
+    | (_             , _             ) -> false
+
+(* Search a vwit or a projection equal to a given term in the pool. The best
+   candidates come first. *)
+let term_vwit : term -> pool -> Ptr.t * (Ptr.t * term) list = fun t po ->
+  log_gph "term_vwit: %a" Print.ex t;
+  let (pt, po) = add_term true true po t in
+  let fn (p,t) = eq_ptr po p pt in
+  let l = List.find_all fn po.os in
+  if l <> [] then (pt, List.sort cmp_orig l) else
+  try
+      let is_appl = function TN_Appl _ | TN_Proj _ -> true | _ -> false in
+      let ls = List.find_all (fun (v',nn) ->
+                   eq_ptr po (Ptr.T_ptr v') pt && is_appl nn) po.ts
+      in
+      let rec gn l =
+        match l with
+        | [] -> raise Not_found
+        | (v',nn)::ls ->
+           try
+             log_gph "get_orig fn found node %a %a" TPtr.print v' print_t_node nn;
+             match nn with
+             | TN_Appl(u1,u2,l) ->
+                let u1 = none (TPtr u1) in
+                let u2 = none (TPtr u2) in
+                (pt, [Ptr.T_ptr v', none (Appl(u1, u2,l))])
+             | TN_Proj(u1,l) ->
+                (* Need to build projection of a term, not a valu to
+                   be able to find an original term *)
+                (pt, [Ptr.T_ptr v', unbox (t_proj no_pos
+                                             (box (none (Valu (none (VPtr u1)))))
+                                             [no_pos, l])])
+             | _ -> assert false
+           with
+             Not_found -> gn ls
+      in
+      gn ls
+    with Not_found -> (* try to find a parent record for projection *)
+      let par = parents pt po in
+      let is_reco k v acc =
+        match k with KV_Reco l -> (v, l) :: acc | _ -> acc
+      in
+      let ls = MapKey.fold is_reco par [] in
+      let rec gn = function
+        | [] -> raise Not_found
+        | (us,l)::ls ->
+           try
+             let good x acc =
+               match (x,acc) with (_          , Some _) -> acc
+                                | (Ptr.V_ptr x, None  ) -> Some x
+                                | _                     -> None
+             in
+             let u = match PtrSet.fold good us None with
+                 None -> raise Not_found
+               | Some u -> u
+             in
+             (pt, [Ptr.V_ptr u, none (Proj (none (VPtr u), none l))])
+           with Not_found -> gn ls
+      in gn ls
+
+(* Search a vwit or a projection equal to a given valu in the pool *)
+let valu_vwit : valu -> pool -> Ptr.t * (Ptr.t * valu) list = fun t po ->
+  log_gph "valu_vwit: %a" Print.ex t;
+  let (pt, po) = add_valu true po t in
+  let fn (p,t) =
+    eq_ptr po p (Ptr.V_ptr pt) &&
+      (match (Norm.repr t).elt with Valu _ -> true
+                                  | _      -> false)
+  in
+  let l = List.find_all fn po.os in
+  let fn (p,t) = match (Norm.repr t).elt with
+    | Valu v -> (p,v)
+    | _      -> assert false
+  in
+  (Ptr.V_ptr pt, List.map fn (List.sort cmp_orig l))
+
+
+(** test is a node is a nobox value *)
+let test_value : Ptr.t -> pool -> bool = fun p po ->
+  let p = find p po in
+  match p with
+    | Ptr.V_ptr(v) -> is_nobox p po
+    | Ptr.T_ptr(_) -> false
+
+(** Try to get the list of cases from the type in a VWit to limit
+    the cases in auto, and test if no constructor has an argument. *)
+let get_cases : Ptr.v_ptr -> pool -> (A.key list * bool) option = fun pv po ->
+  let is_vwit = function VN_VWit _ -> true | _ -> false in
+  let l = List.find_all (fun (v',nn) ->
+              eq_ptr po (Ptr.V_ptr v') (Ptr.V_ptr pv)
+              && is_vwit nn) po.vs in
+  let rec gn = function
+    | []                   -> None
+    | (_, VN_VWit(e)) :: l ->
+       let (_,a,_) = !(e.valu) in
+       let rec fn a =
+         match (Norm.whnf a).elt with
+         | HDef(_,d) -> fn d.expr_def
+         | DSum(s)   ->
+            let rec is_unit a = match (Norm.whnf a).elt with
+              | Prod(m)               -> A.is_empty m
+              | Memb(_,a) | Rest(a,_) -> is_unit a
+              | _                     -> false
+            in
+            Some(A.keys s, A.for_all (fun _ (_,a) -> is_unit a) s)
+         | FixM(s,_,b,l) -> fn (apply_args (bndr_term b) l)
+         | FixN(s,_,b,l) -> fn (apply_args (bndr_term b) l)
+         | Memb(_,a) -> fn a
+         | Rest(a,_) -> fn a
+         | Impl(_,a) -> fn a
+         | Univ(s,b) -> fn (bndr_term b)
+         | Exis(s,b) -> fn (bndr_term b)
+         | _         -> gn l
+       in
+       fn a
+    | _ -> assert false
+  in gn l
+
+(** get one original term from the pool or their applications/projections. *)
+let get_orig : Ptr.t -> pool -> int * term =
+  fun p po ->
+    let age = ref (-1) in
+    let busy = ref [] in
+    (* use the first candidate whose pointers all have an original term *)
+    let read : type a b. (a -> b) -> Ptr.t * (Ptr.t * a) list -> b =
+      fun f (p0, l) ->
+        if List.exists (eq_ptr po p0) !busy then raise Not_found;
+        let save_age = !age and save_busy = !busy in
+        busy := p0 :: save_busy;
+        let rec fn = function
+          | []         -> busy := save_busy; raise Not_found
+          | (p,v) :: l ->
+             age := max save_age (ptr_adr p);
+             try let r = f v in busy := save_busy; r
+             with Not_found -> fn l
+        in
+        fn l
+    in
+    let open Mapper in
+    let mapper : type a. recall -> a ex loc -> a ebox = fun r t ->
+      match t.elt with
+      | UWit _ | EWit _ ->
+         begin
+           match sort t with
+           | (T, t) -> read r.recall (term_vwit t po)
+           | (V, t) -> read r.recall (valu_vwit t po)
+           | _      -> r.default t
+         end
+      | VPtr _ ->
+         begin
+           match sort t with
+           | (V, t) -> read r.recall (valu_vwit t po)
+           | _      -> .
+         end
+      | TPtr _ ->
+         begin
+           match sort t with
+           | (T, t) -> read r.recall (term_vwit t po)
+           | _      -> .
+         end
+      | Valu(v) ->
+         begin
+           match (Norm.whnf v).elt with
+           | UWit _ | EWit _ | VPtr _ -> read r.recall (term_vwit t po)
+           | _ -> r.default t
+         end
+      | _      -> r.default t
+    in
+    log_gph "get_orig search %a" Ptr.print p;
+    let t0 = unbox (map ~mapper:{mapper} (none (TPtr p))) in
+    log_gph "get_orig %a ==> %a" Ptr.print p Print.ex t0;
+    (!age, t0)
+
+let is_let_underscore e = match e.elt with
+  | Appl({elt = Valu({elt = LAbs(_,b,NoLz)})},_,NoLz)
+        -> binder_constant (snd b)
+  | _   -> false
+
+(** What must be total for [t] to be total: for "C[u]", i.e. "(fun x { C[x] }) u",
+    this is only [u], same for records and several arguments. *)
+let rec total_args : term -> term list = fun t ->
+  let rec fn us t = match t.elt with
+    | Appl({elt = Valu {elt = LAbs(_,b,_)}},u,_) -> fn (u::us) (bndr_term b)
+    | Valu {elt = Cons _ | Reco _}               -> us
+    | _                                          -> []
+  in
+  let not_value u = match u.elt with Valu _ -> false | _ -> true in
+  match List.filter not_value (fn [] t) with
+  | [] -> [t]
+  | us -> List.concat_map total_args us
+
+(** Classes needed to evaluate the given pointers, with their rank: the nearest
+    first. *)
+let demanded : pool -> Ptr.t list -> (int, int) Hashtbl.t = fun po ps ->
+  let adr p = ptr_adr (find p po) in
+  let nodes = Hashtbl.create 67 in
+  let add (tp,tn) =
+    if not (get_ns tp po) then Hashtbl.add nodes (adr (Ptr.T_ptr tp)) tn in
+  List.iter add (List.rev po.ts);
+  let ranks = Hashtbl.create 67 in
+  let todo = Queue.create () in
+  List.iter (fun p -> Queue.add p todo) ps;
+  while not (Queue.is_empty todo) do
+    let a = adr (Queue.pop todo) in
+    if not (Hashtbl.mem ranks a) then
+      begin
+        Hashtbl.add ranks a (Hashtbl.length ranks);
+        let next = function
+          | TN_Appl(t,u,_) -> Queue.add u todo; Queue.add t todo
+          | TN_Case(v,_)   -> Queue.add (Ptr.V_ptr v) todo
+          | TN_Proj(v,_)   -> Queue.add (Ptr.V_ptr v) todo
+          | _              -> ()
+        in
+        List.iter next (Hashtbl.find_all nodes a)
+      end
+  done;
+  ranks
+
+(** get all terms blocking evaluation in the pool. The [goals] are the terms
+    whose evaluation is useful. *)
+let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
+  let needed = demanded po goals in
+  let priority age u =
+    try max_int - Hashtbl.find needed (ptr_adr (find u po)) with Not_found -> age
+  in
+  log_aut "get blocked context:\n%a\n\n" (print_pool "        ") po;
+  (*Format.eprintf "coucou 0 %d\n%!" (List.length !adone);*)
+  let bl =
+    List.fold_left (fun (acc:blocked list) (tp,tn) ->
+      let u = Ptr.T_ptr tp in
+      (*log_aut "testing %a %a %b %b\n%!" TPtr.print tp print_t_node tn
+                     (get_ns tp po) (get_fs tp po);*)
+      if not (get_ns tp po) && is_free u po then
+      begin
+        try
+          match tn with
+          | TN_Appl(_,v,l) when not (test_value v po) ->
+             begin
+               try
+                 (*log_aut "testing Appl no value";*)
+                 let (age, e) = get_orig v po in
+                 (* no need to prove totality of let _ = t; u *)
+                 if is_let_underscore e then raise Not_found;
+                 let add acc e =
+                   let b = BTot(priority age u, u,e) in
+                   if List.exists (eq_blocked b) acc then acc
+                   else
+                     begin
+                       log_aut "blocked arg %a" Print.ex e;
+                       b :: acc
+                     end
+                 in
+                 List.fold_left add acc (total_args e)
+               with Not_found -> acc
+             end
+          | TN_Case(v,b) ->
+             let cases = List.map fst (A.bindings b) in
+             let (cases, enum) = match get_cases v po with
+               | Some(l,b) -> (List.filter (fun x -> List.mem x l) cases, b)
+               | None      -> (cases, false)
+             in
+             let (age, e) = get_orig (Ptr.V_ptr v) po in
+             let b = BCas (priority age u, u, e, cases, enum) in
+             if List.exists (eq_blocked b) acc then acc
+             else
+               begin
+                 log_aut "blocked case %a %t" Print.ex e
+                     (fun ch -> List.iter (Format.fprintf ch "%s ") cases);
+                 b :: acc
+               end
+          | _ -> acc
+        with Not_found -> acc
+      end else acc
+    ) [] po.ts
+  in
+  let bl =
+    List.fold_left (fun acc (vp, vn) ->
+        let u = Ptr.V_ptr vp in
+        if is_nobox u po then acc else
+          match vn with
+          | VN_VWit(e) ->
+             let (_,a,_) = !(e.valu) in
+             let rec fn acc a =
+               match  a.elt with
+               | Memb(t,a) ->
+                  let b = BTot(0, u,t) in (* TODO*)
+                  let acc =
+                    if List.exists (eq_blocked b) acc then acc else
+                      begin
+                        log_aut "blocked arg vwit %a" Print.ex t;
+                        b :: acc
+                      end
+                  in
+                  fn acc a
+               | _ -> acc
+             in
+             fn acc a
+          | _ -> acc
+      ) bl po.vs
+  in
+  bl
+
+(** the evaluations blocked in the pool, first those useful for the goal *)
+let blocked_for : pool -> rel -> blocked list = fun pool rel ->
+  let goals = match rel with
+    | Equiv(t,_,u) -> [fst (add_term true true pool t);
+                       fst (add_term true true pool u)]
+    | NoBox _      -> []
+  in
+  get_blocked pool goals
+
+(** Raised when a relation is not proved, with the blocked evaluations. *)
+exception Failed_to_prove of rel * blocked list
+
+(** The blocked evaluations are searched only if [blocked] is true. *)
+let prove : pool -> bool -> rel -> unit = fun po blocked rel ->
+  let st = save_time po in
+  match deny po rel with
+  | None    -> ()
+  | Some po ->
+     let bls = if blocked then blocked_for po rel else [] in
+     UTimed.Time.rollback st;
+     raise (Failed_to_prove(rel, bls))
+
+(** {6 The search problem} *)
 
 (** What is learned when typing, the oldest first. *)
 type facts = Print.pretty list
@@ -213,7 +558,7 @@ let age  = function BTot(a,_,_) | BCas(a,_,_,_,_) -> a
 let is_case = function BCas _ -> true | BTot _ -> false
 let is_enum = function BCas(_,_,_,_,b) -> b | BTot _ -> false
 
-(** see [priority] in [Equiv.get_blocked]. *)
+(** see [priority] in [get_blocked]. *)
 let is_goal b = age b > max_int / 2
 
 (** {6 Search} *)

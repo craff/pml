@@ -89,11 +89,7 @@ let rec is_break = function
    unification variables? *)
 let rec qed_failed = function
   | Type_error(E(T,t),_,Failed_to_prove(Equiv(u,_,v),_)) ->
-     begin
-       match (Norm.whnf t).elt with
-       | Valu {elt = Reco m} -> A.is_empty m && uvars u = [] && uvars v = []
-       | _                   -> false
-     end
+     Auto.is_qed t && uvars u = [] && uvars v = []
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
   | _ -> false
 
@@ -105,8 +101,8 @@ let log_typ = Log.register 't' (Some "typ") "typing informations"
 let log_typ = Log.(log_typ.p)
 
 type auto_ctxt =
-  { tlvl  : int
-  ; clvl  : int
+  { tlvl  : int option (* unknown if not given *)
+  ; clvl  : int option
   ; doing : bool
   ; verbose : bool (* print the proofs *)
   ; auto  : bool
@@ -114,18 +110,18 @@ type auto_ctxt =
   ; last  : Print.pretty list ref (* all what was known when the last relation
                                      was learned or not proved *)
   ; closed : (string * Print.pretty list) list ref (* contradictory branches *)
-  ; tworst : int ref
-  ; cworst : int ref
+  ; tused : int ref (* levels that were really needed *)
+  ; cused : int ref
   }
 
 (* constant for loop detection in sub typing *)
 let sub_max = ref 10
 
-type auto_lvl = { mutable t : int
-                ; mutable c : int
+type auto_lvl = { mutable t : int option
+                ; mutable c : int option
                 ; mutable v : bool }
 
-let default_auto_lvl = { t = 1; c = 0; v = false }
+let default_auto_lvl = { t = Some 1; c = Some 0; v = false }
 
 let auto_empty () =
   { tlvl  = default_auto_lvl.t
@@ -136,8 +132,8 @@ let auto_empty () =
   ; blocked = false
   ; last  = ref []
   ; closed = ref []
-  ; tworst = ref default_auto_lvl.t
-  ; cworst = ref default_auto_lvl.c
+  ; tused = ref 0
+  ; cused = ref 0
   }
 
 type sub_adone =
@@ -1147,8 +1143,8 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let (rel, bls) = match exn with Failed_to_prove(rel,bls) -> (rel, bls)
                                   | _ -> assert false
     in
-    Auto.log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
-      doing clvl tlvl Print.ex t Print.ex ty;
+    Auto.log_aut "entering auto_prove (%b, %s, %s) (%a : %a)\n   "
+      doing (Print.level clvl) (Print.level tlvl) Print.ex t Print.ex ty;
     let ctx = { ctx with auto = { ctx.auto with doing = true } } in
     let names = ctx.ctx_names in
     let goal_facts = Auto.since ctx.pretty !last in
@@ -1171,9 +1167,9 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       | exception Contradiction -> true
       | po                      -> retype false po = None
     in
-    let deny = match (Norm.whnf t).elt, rel with
-      | Valu {elt = Reco m}, Equiv(e,b,u)
-           when A.is_empty m && uvars e = [] && uvars u = []
+    let deny = match rel with
+      | Equiv(e,b,u)
+           when Auto.is_qed t && uvars e = [] && uvars u = []
                 && Auto.attempt ctx.equations is_enough ->
          (* for [qed] with nothing else to prove, the pool is enough *)
          Some (learn_goal (Equiv(e,not b,u)))
@@ -1184,14 +1180,16 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       if deny = None then (retype true, fun po -> retype false po = None)
       else ((fun po -> Some (Auto.blocked_for po rel)), fun _ -> false)
     in
-    let pb = Auto.{ names; root = since [] ctx.pretty; deny; state; proved
-                  ; typed = auto_branches ctx ty; c_max = clvl; t_max = tlvl
-                  ; c_worst = ctx.auto.cworst; t_worst = ctx.auto.tworst }
+    let problem c t =
+      Auto.{ names; root = since [] ctx.pretty; deny; state; proved
+           ; typed = auto_branches ctx ty; c_max = c; t_max = t
+           ; c_worst = ref c; t_worst = ref t
+           ; c_short = ref false; t_short = ref false }
     in
     let st = save_time ctx.equations in
     let search () =
-      if Auto.is_hopeless ctx.equations rel bls then raise Auto.No_proof;
-      Auto.search pb ctx.equations bls
+      if Auto.is_hopeless ctx.equations rel bls then raise (Auto.No_level(false,(0,0)));
+      Auto.(search_levels problem ctx.equations bls (all_levels clvl tlvl))
     in
     (* type a proof, given as a function of the term at the end of the branches *)
     let check p =
@@ -1215,8 +1213,8 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       r
     in
     let used (c,t) =
-      let {cworst; tworst; _} = ctx.auto in
-      cworst := min !cworst (clvl - c); tworst := min !tworst (tlvl - t)
+      let {cused; tused; _} = ctx.auto in
+      cused := max !cused c; tused := max !tused t
     in
     let failed () =
       UTimed.Time.rollback st;
@@ -1225,27 +1223,31 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     (* before the search, that may instantiate unification variables *)
     let goal = memo_goal (Auto.since [] ctx.pretty) t ty in
     let new_proof () =
-      let {cworst; tworst; _} = ctx.auto in
-      let (c0,t0) = (!cworst, !tworst) in
-      cworst := clvl; tworst := tlvl;
-      let levels () =
-        let l = (clvl - !cworst, tlvl - !tworst) in
-        cworst := min c0 !cworst; tworst := min t0 !tworst; l
-      in
       match search () with
-      | exception Auto.No_proof ->
-         ignore (levels ()); add_proof ctx.proofs goal (Failed(clvl,tlvl));
+      | exception Auto.No_level(more,l) ->
+         used l;
+         begin
+           match clvl, tlvl with
+           | Some c, Some t ->
+              add_proof ctx.proofs goal (Failed(c,t))
+           | _              ->
+              if Auto.is_qed t then
+                wrn_msg "no proof found by auto, %s at\n%a"
+                  (if more then "with levels up to "
+                                ^ string_of_int Auto.max_levels
+                   else "other levels are useless")
+                  Pos.print_wrn_pos t.pos
+         end;
          failed ()
-      | p ->
-         let l = levels () in
+      | (l, p)                       ->
          let p t = Auto.to_term t p in
          let r = check p in
-         add_proof ctx.proofs goal (Proof(l,p)); r
+         used l; add_proof ctx.proofs goal (Proof(l,p)); r
     in
-    match find_proof ctx.proofs goal with
-    | Some (Failed(c,t) as r) when c >= clvl && t >= tlvl ->
-       used (clvl,tlvl); add_proof ctx.proofs goal r; failed ()
-    | Some (Proof((c,t as l),p) as r) when c <= clvl && t <= tlvl ->
+    match find_proof ctx.proofs goal, clvl, tlvl with
+    | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
+       used (c',t'); add_proof ctx.proofs goal r; failed ()
+    | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
        begin
          match check p with
          | res -> used l; add_proof ctx.proofs goal r; res
@@ -1958,8 +1960,8 @@ and do_set_param ctx = function
   | Alvl{t;c;verbose} ->
      let verbose = Option.default ctx.auto.verbose verbose in
      let ctx = { ctx with auto = { ctx.auto with clvl=c; tlvl=t; verbose
-                                 ; cworst = ref c
-                                 ; tworst = ref t
+                                 ; cused = ref 0
+                                 ; tused = ref 0
                } } in
      (ctx, fun () -> ())
   | Verbose_auto verbose ->
@@ -1976,14 +1978,19 @@ and do_set_param ctx = function
 and check_best_auto_lvl ctxt hint =
   match hint.elt with
   | LSet(Alvl{t;c;_}) ->
-     let t' = t - !(ctxt.auto.tworst) in
-     let c' = c - !(ctxt.auto.cworst) in
-     if (t' < t || c' < c) then
+     let t' = !(ctxt.auto.tused) and c' = !(ctxt.auto.cused) in
+     let msg str =
        if has_pos hint.pos then
-         wrn_msg "not best auto %d %d sufficient at\n%a"
+         wrn_msg "%s auto %d %d sufficient at\n%a" str
            c' t' Pos.print_wrn_pos hint.pos
        else
-         wrn_msg "not best auto %d %d sufficient" c' t'
+         wrn_msg "%s auto %d %d sufficient" str c' t'
+     in
+     begin
+       match c, t with
+       | Some c, Some t -> if t' < t || c' < c then msg "not best"
+       | _              -> msg "levels found:"
+     end
   | _ -> ()
 
 (* Heuristic: test if the type of [e] can probably be inferred without its

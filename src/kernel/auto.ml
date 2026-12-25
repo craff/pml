@@ -574,6 +574,27 @@ let attempt : pool -> (unit -> 'a) -> 'a = fun po f ->
   | r           -> UTimed.Time.rollback st; r
   | exception e -> UTimed.Time.rollback st; raise e
 
+(** Test if a witness is not used in the pool and equal to nothing else. *)
+let is_unknown : pool -> term -> bool = fun po t ->
+  let is_wit v = match (Norm.whnf v).elt with VWit _ -> true | _ -> false in
+  match (Norm.whnf t).elt with
+  | Valu v when is_wit v ->
+     attempt po (fun () ->
+         let (p, po) = add_term true true po t in
+         let same q = eq_ptr po q p in
+         let vs = List.filter (fun (q,_) -> same (Ptr.V_ptr q)) po.vs in
+         MapKey.is_empty (parents p po) && List.length vs = 1
+         && not (List.exists (fun (q,_) -> same (Ptr.T_ptr q)) po.ts))
+  | _                    -> false
+
+(** Test if there is no hope to prove a relation: nothing is known about one side
+    and no blocked evaluation is useful. *)
+let is_hopeless : pool -> rel -> blocked list -> bool = fun po rel bls ->
+  match rel with
+  | Equiv(t,_,u) -> not (List.exists is_goal bls)
+                    && (is_unknown po t || is_unknown po u)
+  | NoBox _      -> false
+
 (** Test if the goal is proved after learning some facts. *)
 let proved_with : problem -> pool -> facts -> bool = fun pb po facts ->
   attempt po (fun () ->

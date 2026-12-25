@@ -1290,7 +1290,11 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
                   ; c_worst = ctx.auto.cworst; t_worst = ctx.auto.tworst }
     in
     let st = save_time ctx.equations in
-    match Auto.search pb ctx.equations bls with
+    let search () =
+      if Auto.is_hopeless ctx.equations rel bls then raise Auto.No_proof;
+      Auto.search pb ctx.equations bls
+    in
+    match search () with
     | exception Auto.No_proof ->
        UTimed.Time.rollback st;
        type_error ~auto:doing (E(T,t)) ty exn

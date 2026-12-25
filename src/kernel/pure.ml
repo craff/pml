@@ -42,11 +42,11 @@ let pure : type a. a ex loc -> bool =
     | HFun(s,_,b) -> biter s b
     | HApp(_,a,b) -> iter a; iter b
     | HDef(_,d)   -> iter d.expr_def
-    | Func(t,a,b,_)
+    | Func(t,a,b,_,_)
                   -> if not Effect.(absent CallCC t) then raise Exit;
                      iter a; iter b
-    | Prod(m)     -> A.iter (fun _ (_,a) -> iter a) m
-    | DSum(m)     -> A.iter (fun _ (_,a) -> iter a) m
+    | Prod(m,_)   -> A.iter (fun _ (_,a) -> iter a) m
+    | DSum(m,_)   -> A.iter (fun _ (_,a) -> iter a) m
     | Univ(s,b)   -> biter s b
     | Exis(s,b)   -> biter s b
     | FixM(s,o,b,l)

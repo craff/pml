@@ -60,7 +60,7 @@ let rec is_prop : p ex loc -> bool = fun a ->
   match (Norm.whnf a).elt with
   | HDef(_,a)     -> is_prop a.expr_def
   | DSum _        -> false
-  | Prod(l)       -> l = A.empty
+  | Prod(l,_)     -> l = A.empty
   | Univ(_,b)     -> let (_,t) = bndr_open b in
                      is_prop t
   | Exis(_,b)     -> let (_,t) = bndr_open b in
@@ -72,7 +72,7 @@ let rec is_prop : p ex loc -> bool = fun a ->
   | Memb(_,t)     -> is_prop t
   | Rest(t,_)     -> is_prop t
   | Impl(_,t)     -> is_prop t
-  | Func(_,a,b,_) -> is_prop b
+  | Func(_,a,b,_,_) -> is_prop b
   | Vari(_)       -> false
   | HApp(_)       -> false
   | Goal(_)       -> false
@@ -84,10 +84,26 @@ let rec is_prop : p ex loc -> bool = fun a ->
   | _             -> .
 
 
-let add_value : strloc -> bool option -> term -> prop -> e_valu -> bool =
+(* A value is computed only if it is needed. It is copied in all the files that
+   use it: this table ensures that the copies are not computed again. *)
+let computed : (string * Flow.loc, e_valu * v ex loc * int) Hashtbl.t =
+  Hashtbl.create 101
+
+let compute : string * Flow.loc -> e_valu Lazy.t -> e_valu * v ex loc * int =
+  fun id v ->
+    try Hashtbl.find computed id with Not_found ->
+      let v = Lazy.force v in
+      let eras = Erase.to_valu v in
+      let r = (v, eras, Hash.hash_expr eras) in
+      Hashtbl.add computed id r; r
+
+let add_value : strloc -> bool option -> term -> prop -> e_valu Lazy.t -> bool =
   fun value_name closed value_orig value_type value_eval ->
-    let value_hash = Hash.hash_expr (Erase.to_valu value_eval) in
-    let value_eras = Erase.to_valu value_eval in
+    let id = (value_name.elt, Flow.loc value_name.pos) in
+    let all = lazy (compute id value_eval) in
+    let value_eval = lazy (let (v,_,_) = Lazy.force all in v) in
+    let value_eras = lazy (let (_,v,_) = Lazy.force all in v) in
+    let value_hash = lazy (let (_,_,h) = Lazy.force all in h) in
     let closed = match closed with
       | None   -> is_prop value_type
       | Some c -> c
@@ -131,7 +147,8 @@ let save_file : string -> unit = fun fn ->
   output_value ch (fun _ -> ());
   output_value ch (deps:string list);
   output_value ch !env.local_infix;
-  output_value ch (!env.local_sorts, !env.local_exprs, !env.local_values);
+  output_value ch ((!env.local_sorts, !env.local_exprs, !env.local_values)
+                  , Flow_abs.current ());
   close_out ch
 
 (* Obtain the modification time of a file as a float (neg_infinity is return
@@ -185,6 +202,19 @@ let load_infix : string -> unit = fun fn ->
     SMap.iter (Hashtbl.replace infix_tbl) infix;
     close_in ch
 
+(* The flow of a file is needed even if it is not directly included. *)
+let load_flow : string -> unit = fun fn ->
+  if not (Flow_abs.loaded fn) then
+    begin
+      let ch = open_in (Filename.chop_suffix fn ".pml" ^ ".pmi") in
+      let _ = input_value ch in
+      let (_:string list) = input_value ch in
+      let _infix = input_value ch in
+      let (_, flow) = input_value ch in
+      close_in ch;
+      Flow_abs.load fn flow
+    end
+
 let load_file : string -> unit = fun fn ->
   let cfn = Filename.chop_suffix fn ".pml" ^ ".pmi" in
   begin
@@ -205,10 +235,12 @@ let load_file : string -> unit = fun fn ->
       | [] -> ()
       | dep::_ -> dep := deps @ !dep
     end;
-    let (local_sorts, local_exprs, local_values) =
+    let ((local_sorts, local_exprs, local_values), flow) =
       input_value ch
     in
     close_in ch;
+    List.iter load_flow deps;
+    Flow_abs.load fn flow;
     let global_sorts  = SMap.fold SMap.add local_sorts !env.global_sorts  in
     let global_exprs  = SMap.fold SMap.add local_exprs !env.global_exprs  in
     let global_values = SMap.fold SMap.add local_values !env.global_values in

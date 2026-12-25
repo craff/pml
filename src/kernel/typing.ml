@@ -1313,11 +1313,11 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        in
        if auto.verbose && !verbose > Silent then
          begin
-           Format.printf "proof found by auto";
+           Format.printf "@[<v>proof found by auto";
            if has_pos t.pos then
              Format.printf " at %a" Pos.print_short_pos t.pos;
            let text = Pos.source_text t.pos in
-           Format.printf "\n%a\n%!" (Auto.print_proof names t text) t'
+           Format.printf "@,%a@]@." (Auto.print_proof names t text) p
          end;
        r
 

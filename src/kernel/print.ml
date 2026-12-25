@@ -288,6 +288,50 @@ let is_unit_ty : ctxt -> p ex loc -> bool = fun ctxt e ->
   | StrictReco(m,_) when m = A.empty -> true
   | _ -> false
 
+(** Numbers are given to the functions [zero], [succ] and [dble]. *)
+let rec is_number : t ex loc -> int option = fun e ->
+  match e.elt with
+  | Valu {elt = VDef {value_name = {elt = "zero"}}}                -> Some 0
+  | Appl({elt = Valu {elt = VDef {value_name = {elt = "dble"}}}},u,_) ->
+     begin
+       match is_number u with
+       | Some n when n > 0 -> Some (2*n)
+       | _                 -> None
+     end
+  | Appl({elt = Valu {elt = VDef {value_name = {elt = "succ"}}}},
+         {elt = Appl({elt = Valu {elt = VDef {value_name = {elt = "dble"}}}},u,_)},_)
+                                                                   ->
+     begin
+       match is_number u with
+       | Some n -> Some (2*n+1)
+       | None   -> None
+     end
+  | _                                                              -> None
+
+(** Infix symbols, "::" included. *)
+let is_infix : t ex loc -> (string * Env.infix * t ex loc * t ex loc) option =
+  fun e ->
+  match e.elt with
+  | Appl({elt = Appl({elt = Valu {elt = VDef d}},t,NoLz)},u,NoLz)  ->
+     let fn sym (i:Env.infix) acc =
+       if i.name = d.value_name.elt && not i.hiho then Some(sym,i,t,u) else acc
+     in
+     Hashtbl.fold fn Env.infix_tbl None
+  | Valu {elt = Cons({elt = "Cons"},{elt = Reco m})}
+       when A.length m = 2 && A.mem "hd" m && A.mem "tl" m         ->
+     let get l = Pos.none (Valu (snd (A.find l m))) in
+     let i = Env.{name = "::"; prio = 5.0; asso = RightAssoc; hiho = false} in
+     Some("::", i, get "hd", get "tl")
+  | _                                                              -> None
+
+(** Test for "(fun x { C[x] }) u", the translation of "C[u]", same for records and
+    several arguments. The function is given. *)
+let rec is_cons : t ex loc -> bool = fun e ->
+  match e.elt with
+  | Valu {elt = Cons _ | Reco _}                            -> true
+  | Appl({elt = Valu {elt = LAbs(None,b,NoLz)}},_,NoLz)     -> is_cons (bndr_term b)
+  | _                                                       -> false
+
 let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   let is_eq : p ex loc -> (t ex loc * string * t ex loc) option = fun e ->
     match (Norm.repr e).elt with
@@ -381,7 +425,7 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                    end
   | Rest(a,c)   -> begin
                      match is_eq e with
-                     | Some(e1,s,e2) -> fprintf ch "%a%s%a" exi e1 s exi e2
+                     | Some(e1,s,e2) -> fprintf ch "%a %s %a" exi e1 s exi e2
                      | None ->
                        let (l,r) = if Prp R <= pr then ("(",")") else ("","")
                        in fprintf ch "(%s%a%s | %a)"
@@ -420,14 +464,39 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
        | Lazy   -> let (x,t,ctxt) = bndr_open_in ctxt b in
                    fprintf ch "fun {%a}" (ex ctxt (Trm F)) t
      end
+  | Cons _ when is_infix (Pos.none (Valu e)) <> None ->
+     infix ctxt pr ch (Pos.none (Valu e))
+  | Cons({elt = "Nil"},v) when is_unit v -> output_string ch "[]"
   | Cons(c,v)   -> if is_unit v then fprintf ch "%s" c.elt
                    else fprintf ch "%s[%a]" c.elt ext v
   | Reco(m)     -> let pelt ch (l,(_,a)) =
                      fprintf ch "%s = %a" l ext a in
                    fprintf ch "{%a}" (print_map pelt ", ") m
   | Scis        -> output_string ch "✂"
+  | VDef({value_name = {elt = "zero"}}) -> output_string ch "0"
   | VDef(d)     -> output_string ch d.value_name.elt
   | Valu(v)     -> ex ctxt pr ch v
+  | Appl _ when is_number e <> None ->
+     begin
+       match is_number e with
+       | Some n -> fprintf ch "%d" n
+       | None   -> assert false
+     end
+  | Appl _ when is_infix e <> None -> let e : t ex loc = e in infix ctxt pr ch e
+  | Appl({elt = Valu {elt = LAbs(None,b,NoLz)}},u,NoLz) ->
+     begin
+       let body = bndr_term b in
+       match body.elt with
+       | Proj(_,l)              -> fprintf ch "%a.%s" (ex ctxt (Trm A)) u l.elt
+       | _ when is_cons body    ->
+          (* the text of [u] is the name of a variable *)
+          let x = new_var (mk_free V) (asprintf "%a" ext u) in
+          ex ctxt pr ch (bndr_subst b (Vari(V,x)))
+       | _                      ->
+          let (l,r) = if Trm S < pr then ("(",")") else ("","") in
+          let e : t ex loc = e in
+          fprintf ch "%s@[<hv>%a@]%s" l (lets ctxt) e r
+     end
   | Appl(t,u,lz)->
      begin
        let (l,r) = if Trm P < pr then ("(",")") else ("","") in
@@ -442,11 +511,13 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   | Proj(v,l)   -> fprintf ch "%a.%s" (ex ctxt (Trm A)) v l.elt
   | Case(v,m)   -> let pelt ch (c, (_, b)) =
                      let (x,t,ctxt) = bndr_open_in ctxt b in
-                     fprintf ch "%s[%s] → %a"
-                             c (name_of x) (ex ctxt (Trm F)) t
+                     let arg ch = if not (binder_constant (snd b)) then
+                                    fprintf ch "[%s]" (name_of x) in
+                     fprintf ch "@;<1 2>@[<hv 2>%s%t →@ %a@]"
+                             c arg (ex ctxt (Trm F)) t
                    in
-                   let pcase = print_map pelt " " in
-                   fprintf ch "case %a {%a}" ext v pcase m
+                   let pcase = print_map pelt "" in
+                   fprintf ch "@[<hv>case %a {%a@ }@]" ext v pcase m
   | FixY(b)     -> let (x,_,_) = bndr_open_in ctxt b in
                    fprintf ch "%s" (name_of x)
   | Prnt(s)     -> fprintf ch "print(%S)" s
@@ -500,10 +571,40 @@ and rel ctxt ch cnd =
                         (ex ctxt (Trm F)) u
     | NoBox(v)     -> fprintf ch "%a↓" (ex ctxt (Trm F)) v
 
+and infix : ctxt -> mode -> t ex loc printer = fun ctxt pr ch e ->
+  match is_infix e with
+  | None                           -> assert false
+  | Some(sym,Env.{prio;asso},t,u) ->
+     let operand side ch t =
+       let atomic = match is_infix t with
+         | Some(_,i,_,_) -> i.prio > prio || (i.prio = prio && asso <> side)
+         | None          -> false
+       in
+       ex ctxt (if atomic then Trm A else Trm I) ch t
+     in
+     let (l,r) = if Trm I < pr then ("(",")") else ("","") in
+     let sep = if sym = "::" then "" else " " in
+     fprintf ch "%s%a%s%s%s%a%s" l (operand Env.LeftAssoc) t sep sym sep
+       (operand Env.RightAssoc) u r
+
+(* definitions at the beginning of a term, in the same box *)
+and lets : ctxt -> t ex loc printer = fun ctxt ch e ->
+  match e.elt with
+  | Appl({elt = Valu {elt = LAbs(None,b,NoLz)}},u,NoLz)
+       when not (is_cons e) && (match (bndr_term b).elt with
+                                | Proj _ -> false | _ -> true) ->
+     let (x,t,ctxt') = bndr_open_in ctxt b in
+     let x = if binder_constant (snd b) then "_" else name_of x in
+     fprintf ch "let %s = %a;@ %a" x (ex ctxt (Trm F)) u (lets ctxt') t
+  | _                                                     ->
+     ex ctxt (Trm S) ch e
+
 let bndr ch b =
   let ctxt = empty_ctxt in
   let (x, t, ctxt) = bndr_open_in ctxt b in
   fprintf ch "%s.%a" (name_of x) (ex ctxt Any) t
+let ex_in ctxt ch t = ex ctxt Any ch t
+let atom ch t = ex empty_ctxt (Trm A) ch t
 let ex ch t = ex empty_ctxt Any ch t
 let _ = fprint.f <- ex
 let rel ch r = rel empty_ctxt ch r

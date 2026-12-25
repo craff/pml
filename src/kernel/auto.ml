@@ -508,18 +508,18 @@ let step_term : blocked -> tbox -> (string -> vbox option -> vbox option -> tbox
   let to_valu e = match e.elt with Valu v -> v | _ -> assert false in
   match b with
   | BTot _            ->
-     appl no_pos NoLz (lam "$t" (fun x -> goal "" (var x) None)) e
+     appl no_pos NoLz (lam "t" (fun x -> goal "" (var x) None)) e
   | BCas(_,_,e0,cs,_) ->
      let case v x =
        let add c =
-         let name = none ("$" ^ String.lowercase_ascii c) in
+         let name = none (String.lowercase_ascii c) in
          A.add c (no_pos, name, fun y -> goal c x (var y))
        in
        case no_pos v (List.fold_right add (List.sort compare cs) A.empty)
      in
      match e0.elt with
      | Valu _ -> case (box_apply to_valu e) None
-     | _      -> appl no_pos NoLz (lam "$x" (fun x -> case (vari no_pos x) (var x))) e
+     | _      -> appl no_pos NoLz (lam "x" (fun x -> case (vari no_pos x) (var x))) e
 
 (** The proof as a term, that ends with [t] in each branch. The witnesses used by
     the search are replaced by the variables that introduce them. *)
@@ -547,33 +547,29 @@ let to_term : term -> proof -> term = fun t p ->
   unbox (fn [] p)
 
 (** Remove from a term what the user can not write: the witnesses with a
-    generated name, when they are equal to a known term, and "(fun x { x.l }) v",
-    that is "v.l". *)
+    generated name, when they are equal to a known term. *)
 let readable : term -> term = fun t ->
   let open Mapper in
+  let def w = match !(w.valu) with
+    | (_, {elt = Memb(u,_)}, _) when w.name.[0] = '$' -> Some u
+    | _                                               -> None
+  in
   let mapper : type a. recall -> a ex loc -> a ebox = fun {default; recall} e ->
     match e.elt with
-    | Valu {elt = VWit w} when w.name.[0] = '$' ->
-       begin
-         match !(w.valu) with
-         | (_, {elt = Memb(u,_)}, _) -> recall u
-         | _                         -> default e
-       end
-    | Appl({elt = Valu {elt = LAbs(_,b,_)}}, {elt = Valu v}, _) ->
-       begin
-         match (bndr_term b).elt with
-         | Proj _ -> recall (bndr_subst b v.elt)
-         | _      -> default e
-       end
-    | _                                         -> default e
+    | Valu {elt = VWit w} when def w <> None -> recall (Stdlib.Option.get (def w))
+    (* the text is the name of a variable, as we need a value *)
+    | VWit w              when def w <> None ->
+       let u = unbox (recall (Stdlib.Option.get (def w))) in
+       vari no_pos (new_var (mk_free V) (Format.asprintf "%a" Print.atom u))
+    | _                                      -> default e
   in
   unbox (map ~mapper:{mapper} t)
 
-(** Print a proof given by [to_term] with the syntax of PML. It can replace the
-    text of the goal, that is given and ends the branches. If the goal is a step
-    of "show", without text for its proof, this is a justification. *)
+(** Print a proof of [goal]. It can replace the text of the goal, that is given
+    and ends the branches. If the goal is a step of "show", without text for its
+    proof, this is a justification. *)
 let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
-                  -> term -> unit = fun names goal text ch t ->
+                  -> proof -> unit = fun names goal text ch p ->
   let is_qed = match (Norm.whnf goal).elt with
     | Valu {elt = Reco m} -> A.is_empty m
     | _                   -> false
@@ -584,32 +580,10 @@ let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
     | Some s                                 -> ("(", s, ")")
     | None -> ("(", Format.asprintf "%a" Print.ex (readable goal), ")")
   in
-  let fresh ctxt b =
-    if binder_constant (snd b) then ("_", ctxt, bndr_term b) else
-    let name = String.split_on_char '$' (bndr_name b).elt in
-    let (x, ctxt) = new_var_in ctxt (mk_free V) (String.concat "" name) in
-    (name_of x, ctxt, bndr_subst b (Vari(V,x)))
-  in
-  let term ch t = Print.ex ch (readable t) in
-  (* [sep] is printed before [t], [tab] before what follows on a new line *)
-  let rec fn ctxt sep tab ch t = match t.elt with
-    | Appl({elt = Valu {elt = LAbs(_,b,NoLz)}},u,NoLz) when t != goal ->
-       let (x, ctxt, t) = fresh ctxt b in
-       Format.fprintf ch "%slet %s = %a;%a" sep x term u (fn ctxt tab tab) t
-    | Case(v,m) when t != goal                                        ->
-       let gn c (_,b) =
-         let (x, ctxt, t) = fresh ctxt b in
-         let arg = if x = "_" then "" else "[" ^ x ^ "]" in
-         let sep = if t == goal then " " else tab ^ "    " in
-         Format.fprintf ch "%s  %s%s →%a" tab c arg
-           (fn ctxt sep (tab ^ "    ")) t
-       in
-       Format.fprintf ch "%scase %a {" sep term (none (Valu v));
-       A.iter gn m;
-       Format.fprintf ch "%s}" tab
-    | _ -> Format.fprintf ch "%s%s" sep leaf
-  in
-  Format.fprintf ch "%s%a%s" before (fn names "" "\n") t after
+  (* the text is the name of a variable *)
+  let leaf = none (Valu(none (Vari(V, new_var (mk_free V) leaf)))) in
+  Format.fprintf ch "%s%a%s" before (Print.ex_in names)
+    (readable (to_term leaf p)) after
 
 (** {6 Decisions} *)
 

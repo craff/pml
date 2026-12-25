@@ -1385,7 +1385,9 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
         res := (name, ctx, Timed.Time.save_futur time0, ptr, ty) :: !res
       in
       let goal name = box (none (Goal(T,"auto",Auto (get_goal name)))) in
-      let ctx = { ctx with auto = { ctx.auto with auto = false } } in
+      let auto = { ctx.auto with auto = false } in
+      (* the memo is for the term of the user *)
+      let ctx = { ctx with auto; memo = (empty_memo_tbl (), []) } in
       ctx.auto.closed := [];
       let r = type_term ctx (unbox (mk goal)) ty in
       (r, List.rev !res)

@@ -410,7 +410,9 @@ type problem =
   ; c_max   : int                       (** maximum number of nested cases *)
   ; t_max   : int                       (** maximum depth of totalities *)
   ; c_worst : int ref
-  ; t_worst : int ref }
+  ; t_worst : int ref
+  ; c_short : bool ref                  (** set if more cases could be used *)
+  ; t_short : bool ref                  (** the same for totalities *) }
 
 (** {6 Facts} *)
 
@@ -584,18 +586,19 @@ let readable : term -> term = fun t ->
   in
   unbox (map ~mapper:{mapper} t)
 
+let is_qed : term -> bool = fun t ->
+  match (Norm.whnf t).elt with
+  | Valu {elt = Reco m} -> A.is_empty m
+  | _                   -> false
+
 (** Print a proof of [goal]. It can replace the text of the goal, that is given
     and ends the branches. If the goal is a step of "show", without text for its
     proof, this is a justification. *)
 let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
                   -> (term -> term) -> unit = fun names goal text ch p ->
-  let is_qed = match (Norm.whnf goal).elt with
-    | Valu {elt = Reco m} -> A.is_empty m
-    | _                   -> false
-  in
   let (before, leaf, after) = match text with
-    | Some ("qed" | "{}") | None when is_qed -> ("", "qed", "")
-    | Some _              when is_qed        -> ("by (", "qed", ")")
+    | Some ("qed" | "{}") | None when is_qed goal -> ("", "qed", "")
+    | Some _              when is_qed goal   -> ("by (", "qed", ")")
     | Some s                                 -> ("(", s, ")")
     | None -> ("(", Format.asprintf "%a" Print.ex (readable goal), ")")
   in
@@ -831,7 +834,10 @@ let search_with : bool ref option -> problem -> pool -> blocked list -> proof =
     let find bs = if st.c > 0 then oldest st bs else None in
     match (match find others with None -> find last | res -> res) with
     | Some(_,b) -> do_case 1 b
-    | None      -> log_aut "FAIL"; raise No_proof
+    | None      ->
+       if cases <> [] then pb.c_short := true;
+       if List.length cases < List.length st.todo then pb.t_short := true;
+       log_aut "FAIL"; raise No_proof
   and step st b =
     pb.c_worst := min st.c !(pb.c_worst);
     pb.t_worst := min st.t !(pb.t_worst);
@@ -868,3 +874,49 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
   with No_proof when !results ->
     pb.c_worst := c; pb.t_worst := t;
     search_with None pb po bls
+
+(** Limit for [c + t] when the levels are searched. *)
+let max_levels = 10
+
+(** Raised when there is no proof. The boolean tells if other levels could give one
+    and the levels are those that were used. *)
+exception No_level of bool * (int * int)
+
+(** Search with the levels in the given list. Return the levels that are needed
+    with the proof. *)
+let search_levels : (int -> int -> problem) -> pool -> blocked list
+                    -> (int * int) list -> (int * int) * proof =
+  fun problem po bls ls ->
+  (* increasing a level that was not too small gives the same search *)
+  let same (c,t) (c',t',c_short,t_short) =
+    (c = c' || c > c' && not c_short) && (t = t' || t > t' && not t_short) in
+  let rec fn used failed = function
+    | []                                       ->
+       let more = List.exists (fun (_,_,c,t) -> c || t) failed in
+       raise (No_level(more, used))
+    | l :: ls when List.exists (same l) failed -> fn used failed ls
+    | (c,t) :: ls                              ->
+       log_aut "levels %d %d" c t;
+       let pb = problem c t in
+       let used () = (c - !(pb.c_worst), t - !(pb.t_worst)) in
+       match attempt po (fun () -> search pb po bls) with
+       | p                  -> (used (), p)
+       | exception No_proof ->
+          fn (used ()) ((c, t, !(pb.c_short), !(pb.t_short)) :: failed) ls
+  in
+  fn (0,0) [] ls
+
+(** The levels to try, if one is unknown, by increasing sum. For the same sum, we
+    start with a depth of one for totalities. *)
+let all_levels : int option -> int option -> (int * int) list = fun c t ->
+  let range = function
+    | Some n -> [n]
+    | None   -> List.init (max_levels + 1) (fun n -> n)
+  in
+  let ls = List.concat_map (fun c -> List.map (fun t -> (c,t)) (range t)) (range c) in
+  let ls = match c, t with
+    | None, None -> List.filter (fun (c,t) -> c + t <= max_levels) ls
+    | _          -> ls
+  in
+  let key (c,t) = (c + t, abs (t - 1), t) in
+  List.sort (fun l1 l2 -> compare (key l1) (key l2)) ls

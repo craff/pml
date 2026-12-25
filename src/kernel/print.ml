@@ -43,9 +43,12 @@ let arrow ch t =
 
 let verbosity v = if v then "verbose" else "silent"
 
+let level = function None -> "?" | Some n -> string_of_int n
+
 let print_set_param ch = function
-  | Alvl{t;c;verbose=None}   -> fprintf ch "auto %d %d" c t
-  | Alvl{t;c;verbose=Some v} -> fprintf ch "auto %d %d %s" c t (verbosity v)
+  | Alvl{t;c;verbose=None}   -> fprintf ch "auto %s %s" (level c) (level t)
+  | Alvl{t;c;verbose=Some v} -> fprintf ch "auto %s %s %s" (level c) (level t)
+                                  (verbosity v)
   | Verbose_auto v           -> fprintf ch "auto %s" (verbosity v)
   | Logs(s)     -> fprintf ch "log %s" s
   | Keep(b)     -> fprintf ch "keep_intermediate %b" b

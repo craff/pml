@@ -683,11 +683,13 @@ and any     = expr Any
 
 and verbosity = "verbose" => true ; "silent" => false
 
+and level = (n::int) => Some n ; "?" => None
+
 (* Set general parameters *)
 and set_param =
-    "auto" (c::int) (t::int)                => Ast.Alvl{t;c;verbose=None}
-  ; "auto" (c::int) (t::int) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
-  ; "auto" (v::verbosity)                   => Ast.Verbose_auto v
+    "auto" (c::level) (t::level)                => Ast.Alvl{t;c;verbose=None}
+  ; "auto" (c::level) (t::level) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
+  ; "auto" (v::verbosity)                       => Ast.Verbose_auto v
   ; "log"  (s::str_lit)      => Ast.Logs(s)
   ; "keep_intermediate"
            (b::bool)         => Ast.Keep(b)

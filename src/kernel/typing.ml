@@ -108,6 +108,7 @@ type auto_ctxt =
   { tlvl  : int
   ; clvl  : int
   ; doing : bool
+  ; verbose : bool (* print the proofs *)
   ; auto  : bool
   ; blocked : bool (* search the blocked evaluations when [auto] is false *)
   ; last  : Print.pretty list ref (* all what was known when the last relation
@@ -121,14 +122,16 @@ type auto_ctxt =
 let sub_max = ref 10
 
 type auto_lvl = { mutable t : int
-                ; mutable c : int }
+                ; mutable c : int
+                ; mutable v : bool }
 
-let default_auto_lvl = { t = 1; c = 0 }
+let default_auto_lvl = { t = 1; c = 0; v = false }
 
 let auto_empty () =
   { tlvl  = default_auto_lvl.t
   ; clvl  = default_auto_lvl.c
   ; doing = false
+  ; verbose = default_auto_lvl.v
   ; auto  = true
   ; blocked = false
   ; last  = ref []
@@ -1304,8 +1307,19 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        let t' = Auto.to_term t p in
        Auto.log_aut "checking the proof %a" Print.ex t';
        let memo = (empty_memo_tbl (), []) in
-       try type_term { ctx with auto; memo } t' ty
-       with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
+       let r =
+         try type_term { ctx with auto; memo } t' ty
+         with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
+       in
+       if auto.verbose && !verbose > Silent then
+         begin
+           Format.printf "@[<v>proof found by auto";
+           if has_pos t.pos then
+             Format.printf " at %a" Pos.print_short_pos t.pos;
+           let text = Pos.source_text t.pos in
+           Format.printf "@,%a@]@." (Auto.print_proof names t text) p
+         end;
+       r
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
@@ -2009,12 +2023,15 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
   | e                      -> type_error (E(V,v)) c e
 
 and do_set_param ctx = function
-  | Alvl{t;c}       ->
-     let ctx = { ctx with auto = { ctx.auto with clvl=c; tlvl=t
+  | Alvl{t;c;verbose} ->
+     let verbose = Option.default ctx.auto.verbose verbose in
+     let ctx = { ctx with auto = { ctx.auto with clvl=c; tlvl=t; verbose
                                  ; cworst = ref c
                                  ; tworst = ref t
                } } in
      (ctx, fun () -> ())
+  | Verbose_auto verbose ->
+     ({ ctx with auto = { ctx.auto with verbose } }, fun () -> ())
   | Logs(s)         ->
      let save = Log.get_enabled () in
      Log.set_enabled s;
@@ -2026,7 +2043,7 @@ and do_set_param ctx = function
 
 and check_best_auto_lvl ctxt hint =
   match hint.elt with
-  | LSet(Alvl{t;c}) ->
+  | LSet(Alvl{t;c;_}) ->
      let t' = t - !(ctxt.auto.tworst) in
      let c' = c - !(ctxt.auto.cworst) in
      if (t' < t || c' < c) then

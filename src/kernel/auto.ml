@@ -508,18 +508,18 @@ let step_term : blocked -> tbox -> (string -> vbox option -> vbox option -> tbox
   let to_valu e = match e.elt with Valu v -> v | _ -> assert false in
   match b with
   | BTot _            ->
-     appl no_pos NoLz (lam "$t" (fun x -> goal "" (var x) None)) e
+     appl no_pos NoLz (lam "t" (fun x -> goal "" (var x) None)) e
   | BCas(_,_,e0,cs,_) ->
      let case v x =
        let add c =
-         let name = none ("$" ^ String.lowercase_ascii c) in
+         let name = none (String.lowercase_ascii c) in
          A.add c (no_pos, name, fun y -> goal c x (var y))
        in
        case no_pos v (List.fold_right add (List.sort compare cs) A.empty)
      in
      match e0.elt with
      | Valu _ -> case (box_apply to_valu e) None
-     | _      -> appl no_pos NoLz (lam "$x" (fun x -> case (vari no_pos x) (var x))) e
+     | _      -> appl no_pos NoLz (lam "x" (fun x -> case (vari no_pos x) (var x))) e
 
 (** The proof as a term, that ends with [t] in each branch. The witnesses used by
     the search are replaced by the variables that introduce them. *)
@@ -545,6 +545,45 @@ let to_term : term -> proof -> term = fun t p ->
            fn (bind br.facts x y @ ws) p)
   in
   unbox (fn [] p)
+
+(** Remove from a term what the user can not write: the witnesses with a
+    generated name, when they are equal to a known term. *)
+let readable : term -> term = fun t ->
+  let open Mapper in
+  let def w = match !(w.valu) with
+    | (_, {elt = Memb(u,_)}, _) when w.name.[0] = '$' -> Some u
+    | _                                               -> None
+  in
+  let mapper : type a. recall -> a ex loc -> a ebox = fun {default; recall} e ->
+    match e.elt with
+    | Valu {elt = VWit w} when def w <> None -> recall (Stdlib.Option.get (def w))
+    (* the text is the name of a variable, as we need a value *)
+    | VWit w              when def w <> None ->
+       let u = unbox (recall (Stdlib.Option.get (def w))) in
+       vari no_pos (new_var (mk_free V) (Format.asprintf "%a" Print.atom u))
+    | _                                      -> default e
+  in
+  unbox (map ~mapper:{mapper} t)
+
+(** Print a proof of [goal]. It can replace the text of the goal, that is given
+    and ends the branches. If the goal is a step of "show", without text for its
+    proof, this is a justification. *)
+let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
+                  -> proof -> unit = fun names goal text ch p ->
+  let is_qed = match (Norm.whnf goal).elt with
+    | Valu {elt = Reco m} -> A.is_empty m
+    | _                   -> false
+  in
+  let (before, leaf, after) = match text with
+    | Some ("qed" | "{}") | None when is_qed -> ("", "qed", "")
+    | Some _              when is_qed        -> ("by (", "qed", ")")
+    | Some s                                 -> ("(", s, ")")
+    | None -> ("(", Format.asprintf "%a" Print.ex (readable goal), ")")
+  in
+  (* the text is the name of a variable *)
+  let leaf = none (Valu(none (Vari(V, new_var (mk_free V) leaf)))) in
+  Format.fprintf ch "%s%a%s" before (Print.ex_in names)
+    (readable (to_term leaf p)) after
 
 (** {6 Decisions} *)
 

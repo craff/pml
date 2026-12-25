@@ -681,9 +681,13 @@ and stack   = expr Stk
 and ordinal = expr (Ord F)
 and any     = expr Any
 
+and verbosity = "verbose" => true ; "silent" => false
+
 (* Set general parameters *)
 and set_param =
-    "auto" (c::int) (t::int) => Ast.Alvl{t;c}
+    "auto" (c::int) (t::int)                => Ast.Alvl{t;c;verbose=None}
+  ; "auto" (c::int) (t::int) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
+  ; "auto" (v::verbosity)                   => Ast.Verbose_auto v
   ; "log"  (s::str_lit)      => Ast.Logs(s)
   ; "keep_intermediate"
            (b::bool)         => Ast.Keep(b)
@@ -819,8 +823,11 @@ and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
       begin
         let open Ast in
         match l with
-        | Alvl{t;c}   -> Typing.default_auto_lvl.t <- t;
-                         Typing.default_auto_lvl.c <- c
+        | Alvl{t;c;verbose} ->
+           Typing.default_auto_lvl.t <- t;
+           Typing.default_auto_lvl.c <- c;
+           Option.iter (fun v -> Typing.default_auto_lvl.v <- v) verbose
+        | Verbose_auto v -> Typing.default_auto_lvl.v <- v
         | Logs s      -> Log.set_enabled s
         | Keep s      -> Equiv.keep_intermediate := s
       end;
@@ -872,6 +879,7 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Log.set_enabled save_log;
   Typing.default_auto_lvl.t <- save_auto.t;
   Typing.default_auto_lvl.c <- save_auto.c;
+  Typing.default_auto_lvl.v <- save_auto.v;
   Equiv.keep_intermediate := save_keep
 
 (* Handling the files. *)

@@ -684,9 +684,12 @@ proved if \dupml{g y} does not evaluate to a value. If one know that \dupml{g
 problem.
 
 Moreover, PML will add such a let automatically when a computation is blocked
-by an application which is not know yet to be total. PML will do this at most
-3 times because the default level of automation is \dupml{set auto 0 3}. This
-means no case analysis added and at most three \dupml{let} definition.
+by an application which is not know yet to be total. The default level of
+automation is \dupml{set auto 0 1}. This means that no case analysis is added and
+that only the applications that block the computation at the beginning are proved
+total, not those that appear afterward. With \dupml{set auto verbose}, or
+\dupml{set auto 0 1 verbose}, PML prints the proofs that it finds, and they can be
+copied in the file. This is stopped by \dupml{set auto silent}.
 
 Here is an exemple that illustrates this. The following proof does not
 type-check.

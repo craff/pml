@@ -31,7 +31,9 @@ and 'a hint = 'a hint_elt loc
 and set_param =
   | Alvl of { t : int (** max depth of totalities between two cases *)
             ; c : int (** max number of nested case analysis *)
+            ; verbose : bool option (** see [Verbose_auto] *)
             }
+  | Verbose_auto of bool (** print the proofs found by auto? *)
   | Logs of string
   | Keep of bool
 

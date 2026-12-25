@@ -43,6 +43,21 @@ let print_pos : string -> Format.formatter -> pos -> unit = fun prefix ch p ->
       Format.fprintf ch "%a"
         (Pos.print_pos ~style:Short ~quote:{default_quote with prefix} ()) p
     end
+
+(** The text at the given position, if it can still be read. *)
+let source_text : pos -> string option = fun p ->
+  if not (has_pos p) then None else
+  match pos_info ~text:true p with
+  | exception (No_detailed_position | File_changed) -> None
+  | i ->
+     let start = i.start_byte - i.start_line_offset in
+     try Some (String.sub i.text start (i.end_byte - i.start_byte))
+     with Invalid_argument _ -> None
+
+(** Same as [print_pos] without the text. *)
+let print_short_pos : Format.formatter -> pos -> unit = fun ch p ->
+  if has_pos p then Pos.print_pos ~style:Short () ch p
+
 open Output
 
 let print_wrn_pos     = print_pos ("[" ^ yel "WRN" ^ "] ")

@@ -41,8 +41,12 @@ let arrow ch t =
               | true , true  -> fprintf ch "↛")
   | _        -> fprintf ch "?>"
 
+let verbosity v = if v then "verbose" else "silent"
+
 let print_set_param ch = function
-  | Alvl{t;c}   -> fprintf ch "auto %d %d" c t
+  | Alvl{t;c;verbose=None}   -> fprintf ch "auto %d %d" c t
+  | Alvl{t;c;verbose=Some v} -> fprintf ch "auto %d %d %s" c t (verbosity v)
+  | Verbose_auto v           -> fprintf ch "auto %s" (verbosity v)
   | Logs(s)     -> fprintf ch "log %s" s
   | Keep(b)     -> fprintf ch "keep_intermediate %b" b
 

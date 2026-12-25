@@ -1668,7 +1668,7 @@ let equations _loc _loc_a a eqns =
     | (_loc_y,y,prf)::l ->
        let a = none (ERest(None, EEquiv(a,true,y))) in
        let (s,prf) = match prf with
-         | None   -> (_sv, qed _loc)
+         | None   -> (_sv, qed _loc_y)
          | Some t -> (new_sort_uvar None, t)
        in
        let u = in_pos (merge _loc_a _loc_y) (ECoer(s, prf, a)) in

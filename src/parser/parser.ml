@@ -851,7 +851,9 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Env.start fn;
   let save = !Env.env in
   let (save_log, save_auto, save_keep) =
-    (Log.get_enabled (),Typing.default_auto_lvl,!Equiv.keep_intermediate)
+    (* a copy, as the fields are mutable *)
+    (Log.get_enabled (), Typing.{ default_auto_lvl with v = default_auto_lvl.v },
+     !Equiv.keep_intermediate)
   in
   Env.env := Env.empty;
   (* avoid timing of grammar compilation *)

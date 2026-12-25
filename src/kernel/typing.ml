@@ -461,7 +461,19 @@ let learn_subject : ctxt -> term -> term -> ctxt = fun ctx t u ->
   else if is_wit then learn { ctx with subject = (u :: ts, cs) } c
   else learn_fact ctx c
 
-let learn_value : ctxt -> term -> prop -> valu * ctxt = fun ctx t a ->
+(* Test for "(fun x { ... C[x] }) u", the translation of "C[u]", same for
+   records. *)
+let rec is_cons_redex : term -> bool = fun t ->
+  match t.elt with
+  | Appl({elt = Valu {elt = LAbs(_,b,NoLz)}},_,NoLz) ->
+     begin
+       match (bndr_term b).elt with
+       | Valu {elt = Cons _ | Reco _} -> true
+       | _                            -> is_cons_redex (bndr_term b)
+     end
+  | _                                                -> false
+
+let rec learn_value : ctxt -> term -> prop -> valu * ctxt = fun ctx t a ->
   let (v,ctx,nb) =
     match is_nobox_value t with
     | Some (v,nb) -> (v, ctx, nb)
@@ -477,11 +489,21 @@ let learn_value : ctxt -> term -> prop -> valu * ctxt = fun ctx t a ->
        let ctx = { ctx with ctx_names } in
        let twit = Pos.none (Valu vwit) in
        let ctx = learn ctx (Equiv(t,true,twit)) in
-       (vwit, ctx, false)
+       (vwit, learn_content ctx t, false)
   in
   if nb then (v,ctx) else
     let ctx = learn_nobox ctx v in
     (v, ctx)
+
+(* If "C[u]" is a value, then [u] is also a value. *)
+and learn_content : ctxt -> term -> ctxt = fun ctx t ->
+  match t.elt with
+  | Appl({elt = Valu {elt = LAbs(_,b,_)}},u,_) when is_cons_redex t ->
+     let (v,ctx) = learn_value ctx u top in
+     learn_content ctx (bndr_subst b v.elt)
+  | Coer(VoT_T,u,_) | Hint(_,u)                                     ->
+     learn_content ctx u
+  | _                                                               -> ctx
 
 (* Safe version of Obj.repr *)
 type any_bndr = Any : ('a,'b) bndr -> any_bndr [@@unboxed]

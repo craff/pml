@@ -11,7 +11,8 @@ case $seconds$threads$first in
   *[!0-9]*) echo "usage: $0 [SECONDS [THREADS [SEED]]]" >&2; exit 2;;
 esac
 
-pml=$(dune exec -- sh -c 'command -v pml') || exit 2
+dune build ./src/pml.exe || exit 2
+pml=$PWD/_build/default/src/pml.exe
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 

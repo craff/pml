@@ -22,8 +22,12 @@ let log_aut = Log.(log_aut.p)
 (** Blocked evaluations: a totality or a case analysis is needed. *)
 type blocked =
   | BTot of int * Ptr.t * term
-  | BCas of int * Ptr.t * term * A.key list * bool
-  (** the boolean is true when no constructor has an argument *)
+  | BCas of int * Ptr.t * term * A.key list * case_kind
+
+and case_kind =
+  | Enum   (** no constructor has an argument *)
+  | Result (** result of a computation that needs a case on another value *)
+  | Other
 
 let eq_blocked : blocked -> blocked -> bool =
   fun b1 b2 ->
@@ -248,6 +252,18 @@ let demanded : pool -> Ptr.t list -> (int, int) Hashtbl.t = fun po ps ->
   done;
   ranks
 
+(** Test if a value is the result of a computation that needs a case on another
+    value. *)
+let is_blocked_result : pool -> Ptr.v_ptr -> bool = fun po v ->
+  let ranks = demanded po [Ptr.V_ptr v] in
+  let other = function
+    | (tp, TN_Case(w,_)) when not (get_ns tp po)  ->
+       let w = Ptr.V_ptr w in
+       not (eq_ptr po w (Ptr.V_ptr v)) && Hashtbl.mem ranks (ptr_adr (find w po))
+    | _                                           -> false
+  in
+  List.exists other po.ts
+
 (** get all terms blocking evaluation in the pool. The [goals] are the terms
     whose evaluation is useful. *)
 let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
@@ -292,7 +308,9 @@ let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
                | None      -> (cases, false)
              in
              let (age, e) = get_orig (Ptr.V_ptr v) po in
-             let b = BCas (priority age u, u, e, cases, enum) in
+             let kind = if enum then Enum else
+                          if is_blocked_result po v then Result else Other in
+             let b = BCas (priority age u, u, e, cases, kind) in
              if List.exists (eq_blocked b) acc then acc
              else
                begin
@@ -370,6 +388,7 @@ type branch =
 type decision =
   { id     : int  (** number of decisions before this one *)
   ; goal   : bool (** blocks the evaluation of the goal *)
+  ; deps   : decision list (** those that introduce the witnesses it uses *)
   ; branch : branch }
 
 (** The proof that is found. *)
@@ -595,7 +614,8 @@ let union ds1 ds2 = List.filter (fun d -> not (mem d ds2)) ds1 @ ds2
 let age  = function BTot(a,_,_) | BCas(a,_,_,_,_) -> a
 
 let is_case = function BCas _ -> true | BTot _ -> false
-let is_enum = function BCas(_,_,_,_,b) -> b | BTot _ -> false
+let is_enum = function BCas(_,_,_,_,Enum) -> true | _ -> false
+let is_result = function BCas(_,_,_,_,Result) -> true | _ -> false
 
 (** see [priority] in [get_blocked]. *)
 let is_goal b = age b > max_int / 2
@@ -655,13 +675,31 @@ let used : problem -> pool -> decision list -> decision list =
       | exception Contradiction -> true
       | po                      -> pb.proved po)
     in
-    let rec minimal kept = function
-      | []      -> kept
-      | d :: ds -> minimal (if test (kept @ ds) then kept else d::kept) ds
+    let rec close acc d =
+      if mem d acc then acc else List.fold_left close (d::acc) d.deps in
+    (* a minimal part of [ds] to add to [kept], by dichotomy. The second half is
+       reduced first: we prefer to remove the last decisions. *)
+    let rec minimal kept ds =
+      match List.filter (fun d -> not (mem d kept)) ds with
+      | []  -> kept
+      | _ when test kept -> kept
+      | [d] -> close kept d
+      | ds  ->
+         let half = List.length ds / 2 in
+         let ds1 = List.filteri (fun i _ -> i < half) ds in
+         let ds2 = List.filteri (fun i _ -> i >= half) ds in
+         let kept' = minimal (List.fold_left close kept ds1) ds2 in
+         let ds2 = List.filter (fun d -> mem d kept') ds2 in
+         let kept = List.fold_left close kept ds2 in
+         minimal kept ds1
     in
     (* nothing to gain without a case that may be useless *)
     if List.for_all (fun d -> d.goal || d.branch.name = "") path then path
-    else minimal [] path
+    else
+      (* the last case is often enough, with those it depends on *)
+      match List.find (fun d -> d.branch.name <> "") path with
+      | d when test (close [] d) -> close [] d
+      | _ | exception Not_found  -> minimal [] (by_id path)
 
 (** Add to [ds] the decisions in [path] that are needed to type a step. *)
 let needed : problem -> pool -> decision list -> blocked -> decision list
@@ -726,7 +764,10 @@ let add_blocked : state -> blocked list -> state = fun st bls ->
 (** Raised when no proof is found. *)
 exception No_proof
 
-let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
+(** If [results] is given, a case on the result of a computation is done after the
+    cases that this computation needs, and [results] is set if there is one. *)
+let search_with : bool ref option -> problem -> pool -> blocked list -> proof =
+  fun results pb po bls ->
   let adone = ref [] in
   let branches st b = branches pb adone st.po st.path b in
   (* the case with the smallest number of open branches *)
@@ -782,18 +823,25 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
     | Some(t,b), _                 -> step { st with t } b
     | None, Some(_,b) when st.c > 0 -> do_case 1 b
     | _                            ->
-    match if st.c > 0 then oldest st others else None with
+    let is_last (_,b) = match results with
+      | Some r when is_result b -> r := true; true
+      | _                       -> false
+    in
+    let (last, others) = List.partition is_last others in
+    let find bs = if st.c > 0 then oldest st bs else None in
+    match (match find others with None -> find last | res -> res) with
     | Some(_,b) -> do_case 1 b
     | None      -> log_aut "FAIL"; raise No_proof
   and step st b =
     pb.c_worst := min st.c !(pb.c_worst);
     pb.t_worst := min st.t !(pb.t_worst);
     let st = { st with todo = List.filter (fun (_,b') -> b' != b) st.todo } in
+    let deps = List.filter (fun d -> defines d.branch.facts (term b)) st.path in
     let rec fn ds acc = function
       | []            -> (needed pb st.po st.path b ds, Step(b,acc))
       | branch :: brs ->
          log_aut "(%d,%d) %a %s" st.c st.t Print.ex (term b) branch.name;
-         let d = { id = List.length st.path; goal = is_goal b; branch } in
+         let d = { id = List.length st.path; goal = is_goal b; deps; branch } in
          let path = d :: st.path in
          let (ds',p as res) = match replay pb.names st.po branch.facts with
            | exception Contradiction -> (used pb st.po path, Done)
@@ -810,3 +858,13 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
   match denied pb po with
   | exception Contradiction -> Done
   | po                      -> snd (choose (add_blocked { st with po } bls))
+
+(** Cases on results may give nothing, as they are given by other cases, or be
+    all what is needed, if something is known about them. *)
+let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
+  let c = !(pb.c_worst) and t = !(pb.t_worst) in
+  let results = ref false in
+  try search_with (Some results) pb po bls
+  with No_proof when !results ->
+    pb.c_worst := c; pb.t_worst := t;
+    search_with None pb po bls

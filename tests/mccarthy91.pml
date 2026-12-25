@@ -28,9 +28,16 @@ val mccarthy91_easy : nat ⇒ nat =
 
 val hard_lemma : ∀n∈nat, n ≤ 100 ⇒ mccarthy91 n ≡ 91 =
   fun n hyp {
-    //set auto 101 1;
-    {-qed-} // takes_too_long
+    //set auto 102 1;
+    {-qed-} // takes 2mn
   }
+
+// The same with a smaller bound.
+val rec small : nat ↛ nat =
+  fun n { if n > 10 { n - 1 } else { small (small (n + 2)) } }
+
+val small_lemma : ∀n∈nat, n ≤ 10 ⇒ small n ≡ 10 =
+  fun n hyp { set auto 12 1; qed }
 
 // Equiv
 val hard_is_easy : ∀n∈nat, mccarthy91_easy n ≡ mccarthy91 n =

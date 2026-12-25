@@ -274,7 +274,7 @@ val rec exist_ok : ∀a:ο, ∀f∈(a⇒a⇒cmp), ∀p∈(a⇒bool), ∀x∈a,
                   exist_aux p (add_aux f x t) ≡ true =
   fun f p x t {
     case t {
-      E → qed
+      E → ✂
       N2[c] →
         case f x c.x {
           Ls → if exist p c.l {

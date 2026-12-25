@@ -2065,6 +2065,12 @@ and close_body ctx f = match f.elt with
      end
   | _                        -> ()
 
+(* Test for "fun x { t }", possibly with some arguments. *)
+and is_let : term -> bool = fun t -> match t.elt with
+  | Valu {elt = LAbs _}      -> true
+  | Appl(t,_,_) | Hint(_,t)  -> is_let t
+  | _                        -> false
+
 and warn_unreachable ctx t =
   if not (is_scis t) && not ctx.auto.doing then
     begin
@@ -2135,6 +2141,21 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                  memo_insert memo Weak;
                  r
                end
+           in
+           (* the strong and weak applications are both tried without auto first,
+              except for a let: its body may be a long proof. *)
+           let check_f ctx strong a0 =
+             if not (strong && ctx.auto.auto) || is_let f then
+               check_f ctx strong a0
+             else
+               let st = save_time ctx.equations in
+               let auto = { ctx.auto with auto = false } in
+               try check_f { ctx with auto } strong a0
+               with
+               | Contradiction as e                   -> raise e
+               | e when not (chk_exc e || is_break e) ->
+                  UTimed.Time.rollback st;
+                  check_f ctx strong a0
            in
            let (p1,p2,strong) =
              (* when u is not typed and f is, typecheck f first *)

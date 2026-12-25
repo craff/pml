@@ -1787,24 +1787,18 @@ let is_let_underscore e = match e.elt with
         -> binder_constant (snd b)
   | _   -> false
 
-(** Test for "C[u]", i.e. "(fun x { C[x] }) u", or a record when [u] is not a
-    value: it reduces to a value as soon as [u] is a value. *)
-let is_blocked_cons : pool -> Ptr.t -> bool = fun po p ->
-  let rec is_cons t = match t.elt with
-    | Valu {elt = Cons _ | Reco _}               -> true
-    | Appl({elt = Valu {elt = LAbs(_,b,_)}},_,_) -> is_cons (bndr_term b)
-    | _                                          -> false
+(** What must be total for [t] to be total: for "C[u]", i.e. "(fun x { C[x] }) u",
+    this is only [u], same for records and several arguments. *)
+let rec total_args : term -> term list = fun t ->
+  let rec fn us t = match t.elt with
+    | Appl({elt = Valu {elt = LAbs(_,b,_)}},u,_) -> fn (u::us) (bndr_term b)
+    | Valu {elt = Cons _ | Reco _}               -> us
+    | _                                          -> []
   in
-  let is_cons_fun t = match find t po with
-    | Ptr.V_ptr f -> (match find_v_node f po with
-                      | VN_LAbs(b,_) -> is_cons (bndr_term (subst_closure b))
-                      | _            -> false)
-    | Ptr.T_ptr _ -> false
-  in
-  List.exists (function
-      | (tp, TN_Appl(t,u,_)) -> eq_ptr po (Ptr.T_ptr tp) p && is_cons_fun t
-                                && not (test_value u po)
-      | _                    -> false) po.ts
+  let not_value u = match u.elt with Valu _ -> false | _ -> true in
+  match List.filter not_value (fn [] t) with
+  | [] -> [t]
+  | us -> List.concat_map total_args us
 
 (** Classes needed to evaluate the given pointers, with their rank: the nearest
     first. *)
@@ -1851,21 +1845,23 @@ let get_blocked : pool -> Ptr.t list -> blocked list = fun po goals ->
       begin
         try
           match tn with
-          (* for "C[u]", the totality of [u] is enough *)
-          | TN_Appl(_,v,l) when not (test_value v po || is_blocked_cons po v) ->
+          | TN_Appl(_,v,l) when not (test_value v po) ->
              begin
                try
                  (*log_aut "testing Appl no value";*)
                  let (age, e) = get_orig v po in
                  (* no need to prove totality of let _ = t; u *)
                  if is_let_underscore e then raise Not_found;
-                 let b = BTot(priority age u, u,e) in
-                 if List.exists (eq_blocked b) acc then acc
-                 else
-                   begin
-                     log_aut "blocked arg %a" Print.ex e;
-                     b :: acc
-                   end
+                 let add acc e =
+                   let b = BTot(priority age u, u,e) in
+                   if List.exists (eq_blocked b) acc then acc
+                   else
+                     begin
+                       log_aut "blocked arg %a" Print.ex e;
+                       b :: acc
+                     end
+                 in
+                 List.fold_left add acc (total_args e)
                with Not_found -> acc
              end
           | TN_Case(v,b) ->

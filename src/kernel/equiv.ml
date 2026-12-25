@@ -405,7 +405,6 @@ let rec add_term :  bool -> bool -> pool -> term
                      insert (TN_Delm(pt)) po
     | Hint(h,t)   -> (match h.elt with
                       | Close _
-                      | Auto  _
                       | LSet  _
                       | Sugar   -> add_term po t
                       | Eval    ->

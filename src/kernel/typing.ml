@@ -416,14 +416,6 @@ and sub_proof = term * prop * prop * sub_rule
 type goal_cb +=
    | Auto of (ctxt -> typ_rule ref -> p ex loc -> unit)
 
-(* A goal of auto, in the context [g_ctx], its proof is stored in [g_ptr]. *)
-type auto_goal =
-  { g_name  : string (* see [Auto.branch] *)
-  ; g_ctx   : ctxt
-  ; g_futur : Timed.Time.futur
-  ; g_ptr   : typ_rule ref
-  ; g_ty    : prop }
-
 let print_goal ctx str pos c =
   if !verbose > Silent then begin
       wrn_msg "goal (value) %S %a" str print_wrn_pos pos;
@@ -1224,84 +1216,25 @@ let rec subtype =
   in
   fun ctx t a b -> Chrono.add_time sub_chrono (subtype ctx t a) b
 
-(* Term for a case or a totality on [e]. The end of each branch is given by [goal],
-   from the name of the constructor. *)
-and auto_term : blocked -> (string -> tbox) -> term = fun b goal ->
-  let lam x f = valu no_pos (labs no_pos NoLz None (none x) f) in
-  match b with
-  | BTot(_,_,e)      ->
-     unbox (appl no_pos NoLz (lam "$t" (fun _ -> goal "")) (box e))
-  | BCas(_,_,e,cs,_) ->
-     let add c =
-       A.add c (no_pos, none ("$"^String.lowercase_ascii c), (fun _ -> goal c))
-     in
-     let cases = List.fold_right add (List.sort compare cs) A.empty in
-     let case v = case no_pos v cases in
-     unbox (match e.elt with
-            | Valu v -> case (box v)
-            | _      -> let f = lam "x" (fun v -> case (vari no_pos v)) in
-                        appl no_pos NoLz f (box e))
-
-(* Type a case or a totality. The goals are returned, with what is needed to prove
-   them. *)
-and auto_step : ctxt -> blocked -> prop -> typ_proof * auto_goal list =
-  fun ctx b ty ->
-    let time0 = ctx.equations.time in
-    let goals = ref [] in
-    let get_goal g_name g_ctx g_ptr g_ty =
-      Timed.Time.rollback g_ctx.equations.time;
-      let g_futur = Timed.Time.save_futur time0 in
-      goals := { g_name; g_ctx; g_futur; g_ptr; g_ty } :: !goals
-    in
-    let goal name = box (none (Goal(T,"auto",Auto (get_goal name)))) in
-    let auto = { ctx.auto with auto = false } in
-    (* the memo is for the term of the user *)
-    let ctx = { ctx with auto; memo = (empty_memo_tbl (), []) } in
-    ctx.auto.closed := [];
-    let r = type_term ctx (auto_term b goal) ty in
-    (r, List.rev !goals)
-
 (* What is learned in each branch of a case or a totality. *)
 and auto_branches : ctxt -> prop -> pool -> blocked -> Auto.branch list option =
   fun ctx ty po b ->
     Timed.Time.rollback po.time;
     let st = UTimed.Time.save () in
-    let branch complete (name, ps) =
-      Auto.{ name; facts = since ctx.pretty ps; complete } in
-    match auto_step { ctx with equations = po } b ty with
+    let goals = ref [] in
+    let get_goal name ctx _ _ = goals := (name, ctx.pretty) :: !goals in
+    let goal name _ _ = box (none (Goal(T,"auto",Auto (get_goal name)))) in
+    let closed = ref [] in
+    let auto = { ctx.auto with auto = false; closed } in
+    let ctx = { ctx with equations = po; auto } in
+    let t = unbox (Auto.step_term b (box (Auto.term b)) goal) in
+    match type_term ctx t ty with
     | exception (Failed_to_prove _ | Type_error _) ->
        UTimed.Time.rollback st; None
-    | (_, gs) ->
-       let gs = List.map (fun g -> (g.g_name, g.g_ctx.pretty)) gs in
-       Some (List.map (branch false) !(ctx.auto.closed)
-             @ List.map (branch true) gs)
-
-(* Type a proof found by auto. [ws] gives the witnesses that are not the same as
-   those of the proof, because their type is inferred again. *)
-and auto_check : (valu * valu) list -> ctxt -> term -> prop -> Auto.proof
-                 -> typ_proof =
-  fun ws ctx t ty p ->
-    match p with
-    | Auto.Done(clvl,tlvl) ->
-       type_term { ctx with auto = { ctx.auto with clvl; tlvl } } t ty
-    | Auto.Step(b,l)       ->
-       let b = match b with
-         | BTot(a,p,e)      -> BTot(a,p,Auto.rename ws e)
-         | BCas(a,p,e,cs,n) -> BCas(a,p,Auto.rename ws e,cs,n)
-       in
-       let (r, gs) = auto_step ctx b ty in
-       let fn g =
-         let time = Timed.Time.return_futur g.g_futur in
-         let equations = { g.g_ctx.equations with time } in
-         let auto = { g.g_ctx.auto with auto = true } in
-         let (br, p) = List.find (fun (br,_) -> br.Auto.name = g.g_name) l in
-         let facts = Auto.since ctx.pretty g.g_ctx.pretty in
-         let ws = Auto.pair_witnesses br.facts facts @ ws in
-         let ctx = { g.g_ctx with equations; auto } in
-         let (_,_,r) = auto_check ws ctx t g.g_ty p in
-         g.g_ptr := r
-       in
-       List.iter fn gs; r
+    | _ ->
+       let branch complete (name, ps) =
+         Auto.{ name; facts = since ctx.pretty ps; complete } in
+       Some (List.map (branch false) !closed @ List.map (branch true) !goals)
 
 (* Prove [t : ty], that failed with the exception [exn], using cases and
    totalities. *)
@@ -1313,17 +1246,11 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     in
     log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
       doing clvl tlvl Print.ex t Print.ex ty;
-    let ctx = { ctx with auto = { ctx.auto with doing = true } } in
+    (* the memo is for the term of the user *)
+    let ctx = { ctx with auto = { ctx.auto with doing = true }
+                       ; memo = (empty_memo_tbl (), []) } in
     let names = ctx.ctx_names in
     let goal_facts = Auto.since ctx.pretty !last in
-    let deny = match (Norm.whnf t).elt, rel with
-      | Valu {elt = Reco m}, Equiv(t,b,u)
-           when A.is_empty m && uvars t = [] && uvars u = [] ->
-         (* for [qed], the pool is enough *)
-         Some (fun po -> snd (Equiv.learn (Auto.replay names po goal_facts)
-                                (Equiv(t,not b,u))))
-      | _ -> None
-    in
     (* the term is typed again to find the unification variables *)
     let rec blocked_exn = function
       | Failed_to_prove(_,bls)                     -> bls
@@ -1335,6 +1262,20 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       match type_term { ctx with equations = po; auto } t ty with
       | _                                                -> None
       | exception (Failed_to_prove _ | Type_error _ as e) -> Some (blocked_exn e)
+    in
+    let learn_goal rel po =
+      snd (Equiv.learn (Auto.replay names po goal_facts) rel) in
+    let is_enough () = match learn_goal rel ctx.equations with
+      | exception Contradiction -> true
+      | po                      -> retype false po = None
+    in
+    let deny = match (Norm.whnf t).elt, rel with
+      | Valu {elt = Reco m}, Equiv(e,b,u)
+           when A.is_empty m && uvars e = [] && uvars u = []
+                && Auto.attempt ctx.equations is_enough ->
+         (* for [qed] with nothing else to prove, the pool is enough *)
+         Some (learn_goal (Equiv(e,not b,u)))
+      | _ -> None
     in
     (* when denied, the goal gives a contradiction by itself *)
     let (state, proved) =
@@ -1352,8 +1293,10 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        type_error ~auto:doing (E(T,t)) ty exn
     | p ->
        UTimed.Time.rollback st;
-       log_aut "checking the proof";
-       try auto_check [] ctx t ty p
+       let auto = { ctx.auto with auto = false } in
+       let t' = Auto.to_term t p in
+       log_aut "checking the proof %a" Print.ex t';
+       try type_term { ctx with auto } t' ty
        with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
@@ -2095,7 +2038,8 @@ and is_typed : type a. a v_or_t -> a ex loc -> bool = fun t e ->
   | _, Valu(v)         -> is_typed VoT_V v
   | _, Proj(v,_)       -> is_typed VoT_V v
   | _, Cons(_,v)       -> is_typed VoT_V v
-  | _, LAbs(_,b,_)     -> is_typed VoT_T (bndr_term b)
+  (* the type of the argument must be known *)
+  | _, LAbs(ao,b,_)    -> ao <> None && is_typed VoT_T (bndr_term b)
   | _, Reco(m)         -> A.for_all (fun _ v -> is_typed VoT_V (snd v)) m
   | _, VDef _          -> true
   | _, FixY _          -> true
@@ -2382,8 +2326,6 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             let ctx = { ctx with totality = Effect.bot } in
             let post () = ignore (subtype ctx t c (unbox unit_prod)) in
             (ctx, post)
-         | Auto b ->
-            ({ ctx with auto = { ctx.auto with auto = b }}, fun () -> ())
          | LSet(l) ->
             do_set_param ctx l
          | Close(b,vs) ->

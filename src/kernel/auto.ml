@@ -29,7 +29,7 @@ type decision =
 
 (** The proof that is found. *)
 type proof =
-  | Done of int * int (** number of cases and totalities left *)
+  | Done
   | Step of blocked * (branch * proof) list
 
 type problem =
@@ -106,44 +106,30 @@ let defines : facts -> term -> bool = fun facts e ->
   in
   try iter iterator e; false with Exit -> true
 
-(** The witnesses introduced by a step may be different when it is typed again to
-    check the proof. This function gives the pairs of different witnesses. *)
-let pair_witnesses : facts -> facts -> (valu * valu) list = fun ps1 ps2 ->
-  let wits = List.filter_map (function
-                 | Print.Rela(NoBox {elt = VPtr _}) -> None
-                 | Print.Rela(NoBox v)              -> Some v
-                 | _                                -> None)
-  in
-  let rec fn l1 l2 = match (l1, l2) with
-    | (v1::l1, v2::l2) ->
-       if eq_expr v1 v2 then fn l1 l2 else (v1,v2) :: fn l1 l2
-    | _                -> []
-  in
-  fn (wits ps1) (wits ps2)
-
 (** Replace some witnesses or pointers. *)
-let rename : (valu * valu) list -> term -> term = fun ws t ->
+let rename : (valu * vbox) list -> term -> tbox = fun ws t ->
   let open Mapper in
   let mapper : type a. recall -> a ex loc -> a ebox = fun {default; _} e ->
     match e.elt with
     | VWit _ | VPtr _ ->
        begin
          match Ast.sort e with
-         | (V,v) -> (match List.find (fun (v1,_) -> eq_expr v v1) ws with
-                     | (_,v2)               -> box v2
+         | (V,v) -> (match List.find (fun (w,_) -> eq_expr v w) ws with
+                     | (_,b)               -> b
                      | exception Not_found -> default e)
          | _     -> default e
        end
     | _                -> default e
   in
-  if ws = [] then t else unbox (map ~mapper:{mapper} t)
+  if ws = [] then box t else map ~mapper:{mapper} t
 
 (** Learn facts in a pool that may not be the one where they were learned. The
     projections may be pointers: they are computed again. *)
 let replay : Bindlib.ctxt -> pool -> facts -> pool = fun names po facts ->
   (* [ps] associates the new pointers to the old ones *)
   let fn (ps, po) p =
-    let ren_t t = rename ps t in
+    let ws = List.map (fun (w,w') -> (w, box w')) ps in
+    let ren_t t = unbox (rename ws t) in
     let ren_v v = match (ren_t (none (Valu v))).elt with
       | Valu v -> v
       | _      -> assert false
@@ -163,6 +149,58 @@ let replay : Bindlib.ctxt -> pool -> facts -> pool = fun names po facts ->
   in
   snd (List.fold_left fn ([], po) facts)
 
+(** {6 Proofs} *)
+
+let term = function BTot(_,_,e) | BCas(_,_,e,_,_) -> e
+
+(** Term for a case or a totality on [e]. The end of each branch is given by
+    [goal], from the name of the constructor, the variable equal to [e], if any,
+    and the argument of the constructor. *)
+let step_term : blocked -> tbox -> (string -> vbox option -> vbox option -> tbox)
+                -> tbox = fun b e goal ->
+  let var x = Some (vari no_pos x) in
+  let lam x f = valu no_pos (labs no_pos NoLz None (none x) f) in
+  let to_valu e = match e.elt with Valu v -> v | _ -> assert false in
+  match b with
+  | BTot _            ->
+     appl no_pos NoLz (lam "$t" (fun x -> goal "" (var x) None)) e
+  | BCas(_,_,e0,cs,_) ->
+     let case v x =
+       let add c =
+         let name = none ("$" ^ String.lowercase_ascii c) in
+         A.add c (no_pos, name, fun y -> goal c x (var y))
+       in
+       case no_pos v (List.fold_right add (List.sort compare cs) A.empty)
+     in
+     match e0.elt with
+     | Valu _ -> case (box_apply to_valu e) None
+     | _      -> appl no_pos NoLz (lam "$x" (fun x -> case (vari no_pos x) (var x))) e
+
+(** The proof as a term, that ends with [t] in each branch. The witnesses used by
+    the search are replaced by the variables that introduce them. *)
+let to_term : term -> proof -> term = fun t p ->
+  let bind facts x y =
+    let gn t u = match t.elt, u.elt, x, y with
+      | Valu {elt = Cons(_,w)}, _     , _     , Some y -> Some (w,y)
+      | Valu w                , Valu _, _     , _      -> None
+      | Valu w                , _     , Some x, _      -> Some (w,x)
+      | _                                              -> None
+    in
+    let fn = function
+      | Print.Rela(Equiv(t,true,u)) -> (match gn t u with None -> gn u t | r -> r)
+      | _                           -> None
+    in
+    List.filter_map fn facts
+  in
+  let rec fn ws = function
+    | Done        -> box t
+    | Step(b,bps) ->
+       step_term b (rename ws (term b)) (fun c x y ->
+           let (br, p) = List.find (fun (br,_) -> br.name = c) bps in
+           fn (bind br.facts x y @ ws) p)
+  in
+  unbox (fn [] p)
+
 (** {6 Decisions} *)
 
 let by_id = List.sort (fun d1 d2 -> compare d1.id d2.id)
@@ -170,7 +208,6 @@ let mem d = List.exists (fun d' -> d'.id = d.id)
 let without d = List.filter (fun d' -> d'.id <> d.id)
 let union ds1 ds2 = List.filter (fun d -> not (mem d ds2)) ds1 @ ds2
 
-let term = function BTot(_,_,e) | BCas(_,_,e,_,_) -> e
 let age  = function BTot(a,_,_) | BCas(a,_,_,_,_) -> a
 
 let is_case = function BCas _ -> true | BTot _ -> false
@@ -326,7 +363,7 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
   (* prove the goal, return the proof and the decisions that are used *)
   let rec solve st =
     match attempt st.po (fun () -> pb.state st.po) with
-    | None     -> (used pb st.po st.path, Done(st.c,st.t))
+    | None     -> (used pb st.po st.path, Done)
     | Some bls -> choose (add_blocked st bls)
   and choose st =
     let cases = List.filter (fun (_,b) -> is_case b) st.todo in
@@ -354,7 +391,7 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
          let d = { id = List.length st.path; goal = is_goal b; branch } in
          let path = d :: st.path in
          let (ds',p as res) = match replay pb.names st.po branch.facts with
-           | exception Contradiction -> (used pb st.po path, Done(st.c,st.t))
+           | exception Contradiction -> (used pb st.po path, Done)
            | po                      -> solve { st with po; path }
          in
          if mem d ds' then fn (union (without d ds') ds) ((branch,p)::acc) brs
@@ -366,5 +403,5 @@ let search : problem -> pool -> blocked list -> proof = fun pb po bls ->
   in
   let st = { po; path = []; todo = []; old = []; c = pb.c_max; t = pb.t_max } in
   match denied pb po with
-  | exception Contradiction -> Done(st.c,st.t)
+  | exception Contradiction -> Done
   | po                      -> snd (choose (add_blocked { st with po } bls))

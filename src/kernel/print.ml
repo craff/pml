@@ -53,7 +53,6 @@ let hint fn ch = function
                          (fun ch -> List.iter fn ls)
   | Close(false,ls) -> fprintf ch "open %t;"
                          (fun ch -> List.iter fn ls)
-  | Auto b          -> fprintf ch "auto %b" b
   | LSet l          -> fprintf ch "%a" print_set_param l
 
 let vhint ch = hint (fun v -> fprintf ch "%s " v.value_name.elt) ch

@@ -588,7 +588,7 @@ let readable : term -> term = fun t ->
     and ends the branches. If the goal is a step of "show", without text for its
     proof, this is a justification. *)
 let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
-                  -> proof -> unit = fun names goal text ch p ->
+                  -> (term -> term) -> unit = fun names goal text ch p ->
   let is_qed = match (Norm.whnf goal).elt with
     | Valu {elt = Reco m} -> A.is_empty m
     | _                   -> false
@@ -602,7 +602,7 @@ let print_proof : Bindlib.ctxt -> term -> string option -> Format.formatter
   (* the text is the name of a variable *)
   let leaf = none (Valu(none (Vari(V, new_var (mk_free V) leaf)))) in
   Format.fprintf ch "%s%a%s" before (Print.ex_in names)
-    (readable (to_term leaf p)) after
+    (readable (p leaf)) after
 
 (** {6 Decisions} *)
 

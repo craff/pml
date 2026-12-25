@@ -61,7 +61,7 @@ clean_pmi:
 
 .PHONY: clean_mem
 clean_mem: clean_pmi
-	@find . -name \*.mem -exec rm {} \;
+	@find . -name \*.mem ! -path ./tests/mccarthy91.mem -exec rm {} \;
 
 # Cleaning targets.
 .PHONY: clean

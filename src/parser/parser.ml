@@ -753,7 +753,7 @@ let%parser rec toplevel =
 (* Entry point of the parser. *)
 and entry = (l::~* toplevel) => l
 
-and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
+and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
   fun nodep memo top ->
   let verbose = (!verbose > Quiet) && nodep in
   let open Env in
@@ -843,22 +843,6 @@ and load_infix : string -> unit = fun fn ->
      try Env.load_infix fn
      with Env.Compile -> failwith "source changed during compilation")
 
-and get_memo : string -> memo = fun fn ->
-  let fn = Filename.remove_extension fn ^ ".mem" in
-  try
-    let ch = open_in fn in
-    let memo = input_value ch in
-    close_in ch;
-    memo
-  with
-    _ -> []
-
-and save_memo : string -> memo -> unit = fun fn memo ->
-  let fn = Filename.remove_extension fn ^ ".mem" in
-  let ch = open_out fn in
-  output_value ch memo;
-  close_out ch
-
 and compile_file : bool -> string -> unit = fun nodep fn ->
   if !verbose > Silent then out "[%s]\n%!" fn;
   reset_constructors ();
@@ -871,9 +855,10 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   (* avoid timing of grammar compilation *)
   let _ = Grammar.compile entry in
   let ast = Chrono.add_time parsing_chrono parse_file fn in
-  let memo = get_memo fn in
+  let memo_file = Filename.remove_extension fn ^ ".mem" in
+  let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
-  save_memo fn (List.rev memo);
+  Memo.save_memo memo_file (List.rev memo);
   Env.save_file fn;
   Env.env := save;
   Log.set_enabled save_log;

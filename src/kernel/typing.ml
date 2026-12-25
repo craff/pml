@@ -1231,7 +1231,7 @@ and auto_branches : ctxt -> prop -> pool -> blocked -> Auto.branch list option =
     let ctx = { ctx with equations = po; auto; memo } in
     let t = unbox (Auto.step_term b (box (Auto.term b)) goal) in
     match type_term ctx t ty with
-    | exception (Failed_to_prove _ | Type_error _) ->
+    | exception (Failed_to_prove _ | Type_error _ as e) when not (is_break e) ->
        UTimed.Time.rollback st; None
     | _ ->
        let branch complete (name, ps) =
@@ -1261,7 +1261,8 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       let auto = { ctx.auto with auto = false; blocked } in
       match type_term { ctx with equations = po; auto } t ty with
       | _                                                -> None
-      | exception (Failed_to_prove _ | Type_error _ as e) -> Some (blocked_exn e)
+      | exception (Failed_to_prove _ | Type_error _ as e) when not (is_break e) ->
+         Some (blocked_exn e)
     in
     let learn_goal rel po =
       snd (Equiv.learn (Auto.replay names po goal_facts) rel) in
@@ -2039,8 +2040,7 @@ and is_typed : type a. a v_or_t -> a ex loc -> bool = fun t e ->
   | _, Valu(v)         -> is_typed VoT_V v
   | _, Proj(v,_)       -> is_typed VoT_V v
   | _, Cons(_,v)       -> is_typed VoT_V v
-  (* the type of the argument must be known *)
-  | _, LAbs(ao,b,_)    -> ao <> None && is_typed VoT_T (bndr_term b)
+  | _, LAbs(_,b,_)     -> is_typed VoT_T (bndr_term b)
   | _, Reco(m)         -> A.for_all (fun _ v -> is_typed VoT_V (snd v)) m
   | _, VDef _          -> true
   | _, FixY _          -> true
@@ -2133,8 +2133,10 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                end
            in
            let (p1,p2,strong) =
-             (* when u is not typed and f is, typecheck f first *)
-             if is_typed VoT_T f && not (is_typed VoT_T u) then
+             (* when u is not typed and f is, typecheck f first. The terms of
+                auto need the type of u to prove f. *)
+             if not ctx.auto.doing && is_typed VoT_T f && not (is_typed VoT_T u)
+             then
                (* f will be of type ae => c, with ae = u∈a if we know the
                function will be total (otherwise it is illegal) *)
                let strong = Effect.(know_sub tot []) in

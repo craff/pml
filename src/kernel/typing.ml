@@ -1226,7 +1226,9 @@ and auto_branches : ctxt -> prop -> pool -> blocked -> Auto.branch list option =
     let goal name _ _ = box (none (Goal(T,"auto",Auto (get_goal name)))) in
     let closed = ref [] in
     let auto = { ctx.auto with auto = false; closed } in
-    let ctx = { ctx with equations = po; auto } in
+    (* the memo is for the term of the user *)
+    let memo = (empty_memo_tbl (), []) in
+    let ctx = { ctx with equations = po; auto; memo } in
     let t = unbox (Auto.step_term b (box (Auto.term b)) goal) in
     match type_term ctx t ty with
     | exception (Failed_to_prove _ | Type_error _) ->
@@ -1246,9 +1248,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     in
     log_aut "entering auto_prove (%b, %d, %d) (%a : %a)\n   "
       doing clvl tlvl Print.ex t Print.ex ty;
-    (* the memo is for the term of the user *)
-    let ctx = { ctx with auto = { ctx.auto with doing = true }
-                       ; memo = (empty_memo_tbl (), []) } in
+    let ctx = { ctx with auto = { ctx.auto with doing = true } } in
     let names = ctx.ctx_names in
     let goal_facts = Auto.since ctx.pretty !last in
     (* the term is typed again to find the unification variables *)
@@ -1296,7 +1296,8 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
        let auto = { ctx.auto with auto = false } in
        let t' = Auto.to_term t p in
        log_aut "checking the proof %a" Print.ex t';
-       try type_term { ctx with auto } t' ty
+       let memo = (empty_memo_tbl (), []) in
+       try type_term { ctx with auto; memo } t' ty
        with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =

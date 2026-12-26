@@ -5,6 +5,8 @@
   (modes byte exe)
   (public_name pml)
   (modules :standard)
+  ; the hash of a function depends on its address, which must be the same for all runs
+  (link_flags (-ccopt -no-pie))
   (preprocess (per_module ((pps pacomb.ppx) parser)))
   (libraries unix bindlib pacomb))
 

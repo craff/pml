@@ -1226,14 +1226,16 @@ static inline int is_done(val v) {
 
 /* Read a result which is in a minor heap of another thread. This heap is not used
    again before the lazy value is updated: if the result is still the same after
-   [hold], the heap contains it. */
+   [hold], the heap contains it. The horizon may have changed during a private
+   collection of this heap, so it is not enough to look at it. */
 static NOINLINE val foreign_result(val v) {
   for (;;) {
     val r = LOAD(F(v) + 2);
     if (IS_ATOMIC(r) || !r) return r;
     if (!foreign(r)) { wait_copies(); return r; }
     int i = heap_of(r);
-    if (self.horizon == NEVER || self.horizon > LOAD(&heaps.horizon[i])) {
+    if (self.horizon == NEVER || self.horizon > LOAD(&heaps.horizon[i])
+        || LOAD(&world.threads[i / SLOTS]->private)) {
       lock();
       int held = hold(i);
       unlock();

@@ -1612,6 +1612,6 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   if Filename.check_suffix fn ".ll" then to_file fn
   else
     begin
-      let tmp = Filename.temp_file "pml" ".ll" in
+      let tmp = Filename.temp_file "pml_" ".ll" in
       to_file tmp; link tmp fn; Sys.remove tmp
     end

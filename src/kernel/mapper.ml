@@ -42,9 +42,9 @@ let map : type a. ?mapper:mapper -> a ex loc -> a ebox
         | ITag(_,_)     -> Bindlib.box e
         | Goal(_,_,_)   -> Bindlib.box e
 
-        | Func(t,a,b,l) -> func e.pos t l (map a) (map b)
-        | Prod(m)       -> prod e.pos (A.map (fun (p,a) -> (p, map a)) m)
-        | DSum(m)       -> dsum e.pos (A.map (fun (p,a) -> (p, map a)) m)
+        | Func(t,a,b,l,f) -> func e.pos t l f (map a) (map b)
+        | Prod(m,k)     -> prod e.pos k (A.map (fun (p,a) -> (p, map a)) m)
+        | DSum(m,k)     -> dsum e.pos k (A.map (fun (p,a) -> (p, map a)) m)
         | Univ(s,f)     -> univ e.pos (bndr_name f) s
                                 (fun x -> map (bndr_subst f (mk_free s x)))
         | Exis(s,f)     -> exis e.pos (bndr_name f) s

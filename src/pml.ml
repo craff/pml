@@ -73,6 +73,9 @@ let files =
     ; ( "--no-memo"
       , Arg.Clear Typing.use_memo
       , " do not use memo when type_checking (for debugging pml only).")
+    ; ( "--check-flow"
+      , Arg.Set Flow.check
+      , " check the flow graph of values during evaluation.")
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in

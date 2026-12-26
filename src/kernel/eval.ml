@@ -23,19 +23,20 @@ let mk_svari : e_stac Bindlib.var -> e_stac =
   fun x -> SVari(x)
 
 (* Smart constructors for values. *)
-let vlabs : string -> (e_vvar -> e_tbox) -> e_vbox =
-  fun x f ->
+let vlabs : Flow.t -> string -> (e_vvar -> e_tbox) -> e_vbox =
+  fun k x f ->
     box_apply
-      (fun b -> VLAbs(b))
+      (fun b -> VLAbs(k,b))
       (let v = new_var mk_vvari x in bind_var v (f v))
 
-let vlazy : e_tbox -> e_vbox = box_apply (fun t -> VLazy(ref (Frz t)))
+let vlazy : Flow.t -> laz -> e_tbox -> e_vbox =
+  fun k l -> box_apply (fun t -> VLazy(k, l, ref (Frz t)))
 
-let vcons : string -> e_vbox -> e_vbox =
-  fun c -> box_apply (fun v -> VCons(c,v))
+let vcons : Flow.t -> string -> e_vbox -> e_vbox =
+  fun k c -> box_apply (fun v -> VCons(k,c,v))
 
-let vreco : e_vbox A.t -> e_vbox =
-  fun m -> box_apply (fun m -> VReco(m)) (A.lift_box m)
+let vreco : Flow.t -> e_vbox A.t -> e_vbox =
+  fun k m -> box_apply (fun m -> VReco(k,m)) (A.lift_box m)
 
 let vscis : e_vbox =
   box VScis
@@ -47,11 +48,14 @@ let vvdef : value -> e_vbox =
 let tvalu : e_vbox -> e_tbox =
   box_apply (fun v -> TValu(v))
 
-let tappl : e_tbox -> e_tbox -> e_tbox =
-  box_apply2 (fun t u -> TAppl(t,u))
+let tappl : Flow.t -> e_tbox -> e_tbox -> e_tbox =
+  fun k -> box_apply2 (fun t u -> TAppl(k,t,u))
 
-let tfrce : e_tbox -> e_tbox =
-  box_apply (fun t -> TFrce t)
+let tfrce : Flow.t -> e_tbox -> e_tbox =
+  fun k -> box_apply (fun t -> TFrce(k,t))
+
+let tdelm : e_tbox -> e_tbox =
+  box_apply (fun t -> TDelm t)
 
 let tfixy : string -> (e_tvar -> e_vbox) -> e_tbox =
   fun x f -> box_apply (fun b -> TFixY(b))
@@ -66,16 +70,16 @@ let tmabs : string -> (e_svar -> e_tbox) -> e_tbox =
 let tname : e_sbox -> e_tbox -> e_tbox =
   box_apply2 (fun s t -> TName(s,t))
 
-let tproj : e_vbox -> string -> e_tbox =
-  fun v l -> box_apply (fun v -> TProj(v,l)) v
+let tproj : Flow.t -> e_vbox -> string -> e_tbox =
+  fun k v l -> box_apply (fun v -> TProj(k,v,l)) v
 
-let tcase : e_vbox -> (string * (e_vvar -> e_tbox)) A.t -> e_tbox =
-  fun v m ->
+let tcase : Flow.t -> e_vbox -> (string * (e_vvar -> e_tbox)) A.t -> e_tbox =
+  fun k v m ->
     let f (x,f) =
       let v = new_var mk_vvari x in
       bind_var v (f v)
     in
-    box_apply2 (fun v m -> TCase(v,m)) v (A.map_box f m)
+    box_apply2 (fun v m -> TCase(k,v,m)) v (A.map_box f m)
 
 let tprnt : string -> e_tbox =
   fun s -> box (TPrnt(s))
@@ -87,11 +91,11 @@ let tclck : e_vbox -> e_tbox =
 let sepsi : e_sbox =
   box SEpsi
 
-let spush : e_vbox -> e_sbox -> e_sbox =
-  box_apply2 (fun v s -> SPush(v,s))
+let spush : Flow.t -> e_vbox -> e_sbox -> e_sbox =
+  fun k -> box_apply2 (fun v s -> SPush(k,v,s))
 
-let sfram : e_tbox -> e_sbox -> e_sbox =
-  box_apply2 (fun t s -> SFram(t,s))
+let sfram : Flow.t -> e_tbox -> e_sbox -> e_sbox =
+  fun k -> box_apply2 (fun t s -> SFram(k,t,s))
 
 (* Reduction. *)
 type proc = e_term * e_stac
@@ -104,42 +108,56 @@ let runtime_error : type a. string -> a =
 let read_clock =
   let clock = ref 0 in
   let rec fn = function
-    | 0 -> VCons("Zero", VReco(A.empty))
-    | n -> assert(n>0); VCons("S", fn (n-1))
+    | 0 -> VCons(Flow.Non, "Zero", VReco(Flow.Non, A.empty))
+    | n -> assert(n>0); VCons(Flow.Non, "S", fn (n-1))
   in
   (fun () ->
     let r = fn !clock in
     incr clock;
     r)
 
+(* The node of the construction of a value. *)
+let rec node : e_valu -> Flow.t = function
+  | VLAbs(k,_) | VLazy(k,_,_) | VCons(k,_,_) | VReco(k,_) -> k
+  | VVdef(d)           -> node (Lazy.force d.value_eval)
+  | VVari(_) | VScis   -> Flow.Non
+
 let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TValu(v)          , SEpsi      ) -> v
-  | (TValu(v)          , SFram(t,pi)) -> eval t (SPush(v,pi))
-  | (TValu(VVdef(d))   , pi         ) -> eval (TValu(d.value_eval)) pi
-  | (TValu(VLAbs(b))   , SPush(v,pi)) -> eval (subst b v) pi
+  | (TValu(v)          , SFram(k,t,pi)) -> eval t (SPush(k,v,pi))
+  | (TValu(VVdef(d))   , pi         ) -> eval (TValu(Lazy.force d.value_eval)) pi
+  | (TValu(VLAbs(f,b)) , SPush(k,v,pi)) ->
+     Flow.use f k; Flow.use (node v) (Flow.var f ""); eval (subst b v) pi
   | (TClck(v)          , pi         ) ->
-     eval t (SPush(VReco(A.add "1" (read_clock ())
+     eval t (SPush(Flow.Non, VReco(Flow.Non, A.add "1" (read_clock ())
                         (A.add "2" v A.empty)), pi))
-  | (TValu(VLazy(e))   , SPush(_,pi)) ->
+  | (TValu(VLazy(f,_,e)) , SPush(k,_,pi)) ->
+     Flow.use f k;
      let v =
        match !e with
        | Frz t -> let v = eval t SEpsi in e := Val v; v
        | Val v -> v
      in
      eval (TValu v) pi
-  | (TAppl(t,u)        , pi         ) -> eval u (SFram(t,pi))
-  | (TFrce(t)          , pi         ) -> eval t (SPush(VReco A.empty,pi))
+  | (TAppl(k,t,u)      , pi         ) -> eval u (SFram(k,t,pi))
+  | (TDelm(t)          , pi         ) -> eval t pi
+  | (TFrce(k,t)        , pi         ) -> eval t (SPush(k,VReco(Flow.Non,A.empty),pi))
   | (TFixY(b) as t     , pi         ) -> eval (TValu(subst b t)) pi
   | (TMAbs(b)          , pi         ) -> eval (subst b pi) pi
   | (TName(pi,t)       , _          ) -> eval t pi
-  | (TProj(VVdef(d),l) , pi         ) -> eval (TProj(d.value_eval,l)) pi
-  | (TProj(VReco(m),l) , pi         ) ->
+  | (TProj(k,VVdef(d),l), pi        ) -> eval (TProj(k,Lazy.force d.value_eval,l)) pi
+  | (TProj(k,VReco(f,m),l), pi      ) ->
+       Flow.use f k;
        begin
-        try eval (TValu(A.find l m)) pi
+        try
+          let v = A.find l m in
+          Flow.find f l (node v);
+          eval (TValu v) pi
         with Not_found -> runtime_error "Unknown record field"
       end
-  | (TCase(VVdef(d),m)  , pi        ) -> eval (TCase(d.value_eval,m)) pi
-  | (TCase(VCons(c,v),m), pi        ) ->
+  | (TCase(k,VVdef(d),m), pi        ) -> eval (TCase(k,Lazy.force d.value_eval,m)) pi
+  | (TCase(k,VCons(f,c,v),m), pi    ) ->
+      Flow.use f k; Flow.use (node v) (Flow.var k c); Flow.find f c (node v);
       begin
         try eval (subst (A.find c m) v) pi
         with Not_found -> runtime_error "Unknown constructor"
@@ -148,11 +166,11 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
      begin
        let open Output in
        if !verbose > Silent then Printf.printf "%s%!" s;
-       eval (TValu(VReco(A.empty))) pi
+       eval (TValu(VReco(Flow.Non,A.empty))) pi
      end
   (* Runtime errors. *)
   | (TProj(_)          , _          ) -> runtime_error "invalid projection"
-  | (TCase(_,_)        , _          ) -> runtime_error "invalid case analysis"
+  | (TCase(_)          , _          ) -> runtime_error "invalid case analysis"
   | (TVari(_)          , _          ) -> runtime_error "free term variable"
   | (TValu(_)          , _          ) -> runtime_error "free stack variable"
 

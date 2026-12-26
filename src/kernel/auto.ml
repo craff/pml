@@ -132,9 +132,9 @@ let get_cases : Ptr.v_ptr -> pool -> (A.key list * bool) option = fun pv po ->
        let rec fn a =
          match (Norm.whnf a).elt with
          | HDef(_,d) -> fn d.expr_def
-         | DSum(s)   ->
+         | DSum(s,_) ->
             let rec is_unit a = match (Norm.whnf a).elt with
-              | Prod(m)               -> A.is_empty m
+              | Prod(m,_)             -> A.is_empty m
               | Memb(_,a) | Rest(a,_) -> is_unit a
               | _                     -> false
             in

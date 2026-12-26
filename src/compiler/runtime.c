@@ -81,8 +81,30 @@ static inline void push(stack *s, word w) {
    this call, stack pointer and frame pointer. */
 typedef struct { word pc; char *sp, *fp; } frame;
 
+typedef struct thread thread;
+
+/* A stack, with what it computes. It always belongs to the same thread. */
+typedef struct fiber {
+  int id;
+  thread *thread;
+  void *sp;                   /* when it does not run */
+  char *base;                 /* bottom of the stack for [save] */
+  val root;                   /* another value that the GC must visit: the lazy value
+                                 whose result is needed, when it waits */
+  struct fiber *runner;       /* it computes this lazy value */
+  struct fiber *waiters;      /* they wait for lazy values computed by this one */
+  struct fiber *next;         /* in [waiters], or in [ready] or [unused] of its thread */
+  struct fiber *link;         /* next one of the same thread */
+  frame last_frame;           /* the last one, when it stops */
+  /* see [visit_stack] */
+  char *seen_sp, *old_sp;
+  word real;
+  char *seen_fp;
+  int stride;
+} fiber;
+
 /* State of a thread. */
-typedef struct {
+struct thread {
   char *hp, *limit;           /* allocation in the active heap. [hp] is only up to date
                                  in the functions that may do a GC */
   char *start;                /* of the active heap */
@@ -91,15 +113,16 @@ typedef struct {
   int active, static_;        /* its minor heaps, or -1 */
   word horizon;               /* see [heaps] */
   unsigned phase;             /* odd when it copies blocks */
-  char *base;                 /* bottom of the stack for [save] */
   val restored;
-  val root;                   /* another value that the GC must visit */
-  frame last_frame;           /* the last one, when it stops */
-  /* see [visit_stack] */
-  char *seen_sp, *old_sp;
-  word real;
-  char *seen_fp;
-  int stride;
+  fiber *run;                 /* the one that runs */
+  fiber *fibers;              /* all of them */
+  /* protected by [world.mutex] */
+  fiber *ready, **last_ready; /* they have the result they waited for */
+  fiber *unused;              /* they have finished their task */
+  int waiting;                /* number of fibers that wait */
+  int sleeping;               /* it needs a task or a result */
+  int victim;                 /* where it tries to steal first */
+  pthread_cond_t wake;
   word *free[CLASSES];        /* free blocks of the major heap */
   stack todo;                 /* blocks to visit */
   stack grey;                 /* lazy values of the major heap with a young result */
@@ -119,7 +142,7 @@ typedef struct {
   size_t promoted, allocated, seen, max_minor;
   size_t counted;             /* part of [promoted] added to [major.used] */
   double minor_time, max_pause;
-} thread;
+};
 
 static LOCAL thread self;
 
@@ -159,27 +182,27 @@ static void write_trace(void) {
 
 #define TASKS 1024            /* a power of 2 */
 #define MAX_THREADS 256
+/* Greatest number of fibers that wait in a thread. Another thread cannot help it to
+   continue them, so it must not start too many tasks. */
+#define MAX_WAITING 4
 
 static struct {
   thread *threads[MAX_THREADS];
   int nb;                     /* number of threads */
-  int max_active;             /* number of threads that can run together */
   /* protected by [mutex] */
-  int active;                 /* number of threads that run */
-  int idle;                   /* number of threads without any task */
+  fiber *fibers[MAX_THREADS * (MAX_WAITING + 1)];
+  int nb_fibers;
   int stopped;                /* number of threads that wait */
   int stopping;               /* a thread collects all the heaps, or waits for it */
-  int hungry;                 /* a new task can be started now */
+  int hungry;                 /* number of threads that sleep */
   int copying;                /* number of threads that copy blocks (atomic) */
   long started;               /* number of tasks started by the workers */
   pthread_mutex_t mutex;
-  pthread_cond_t all_stopped, resume, work, done;
-} world = { .nb = 1, .max_active = 1, .active = 1,
+  pthread_cond_t all_stopped, resume;
+} world = { .nb = 1,
             .mutex = PTHREAD_MUTEX_INITIALIZER,
             .all_stopped = PTHREAD_COND_INITIALIZER,
-            .resume = PTHREAD_COND_INITIALIZER,
-            .work = PTHREAD_COND_INITIALIZER,
-            .done = PTHREAD_COND_INITIALIZER };
+            .resume = PTHREAD_COND_INITIALIZER };
 
 #define THREADS(t) \
   for (int t##_ = 0; t##_ < world.nb; t##_++) \
@@ -378,11 +401,12 @@ typedef struct {
 
 /* {5 Lazy values} */
 
-/* State of a lazy block. It is computed by the thread [id], and another thread may
-   wait for the result. */
+/* State of a lazy block. It is computed by the fiber [id], and other ones may wait for
+   the result. */
 #define DONE ATOM(1)
 #define RUNNING(id) ATOM(2 + 2 * (id))
 #define WAITED(s) ((val)((word)(s) | 2))
+#define RUNNER(s) (world.fibers[((word)(s) >> 2) - 1])
 #define IS_WAITED(s) ((s) == WAITED(s) && (s) != DONE)
 #define STATE(v) LOAD(F(v) + 1)
 
@@ -394,9 +418,42 @@ static inline val resolve(val v) {
   return w & 1 ? v : (val)w;
 }
 
-static void notify(void) {
+/* The lazy value that [f] waits for: its state is changed to say it. Called with the
+   mutex. */
+static val await(fiber *f) {
+  for (;;) {
+    val u = resolve(LOAD(&f->root)), s = STATE(u);
+    if (s == DONE) return s;
+    if (!s) { sched_yield(); continue; } /* its new state is not known yet */
+    if (!IS_WAITED(s) && !CAS(F(u) + 1, &s, WAITED(s))) continue;
+    FENCE();
+    if (resolve(LOAD(&f->root)) == u) return s;
+  }
+}
+
+/* Called with the mutex, as the next one. */
+static void wake(thread *t) {
+  if (!t->sleeping) return;
+  t->sleeping = 0;
+  __atomic_sub_fetch(&world.hungry, 1, __ATOMIC_SEQ_CST);
+  pthread_cond_signal(&t->wake);
+}
+
+static void wake_one(void) {
+  THREADS(t) if (t->sleeping) { wake(t); return; }
+}
+
+/* A lazy value is computed, and [s] was its state. */
+static void notify(val s) {
   lock();
-  pthread_cond_broadcast(&world.done);
+  for (fiber **p = &RUNNER(s)->waiters, *f; (f = *p);) {
+    if (await(f) != DONE) { p = &f->next; continue; }
+    *p = f->next;
+    f->next = 0;
+    *f->thread->last_ready = f;
+    f->thread->last_ready = &f->next;
+    wake(f->thread);
+  }
   unlock();
 }
 
@@ -405,7 +462,7 @@ static void transfer(val v, val c) {
   val s = STATE(v), old = STATE(c);
   for (;;) {
     val new;
-    if (old == DONE && IS_WAITED(s)) notify();
+    if (old == DONE && IS_WAITED(s)) notify(s);
     if (old == DONE || old == s || !s) return;
     if (s == DONE) {
       SET(F(c) + 2, LOAD(F(v) + 2));
@@ -414,7 +471,7 @@ static void transfer(val v, val c) {
     else if (IS_WAITED(s) && !IS_WAITED(old)) new = WAITED(old);
     else return;
     if (CAS(F(c) + 1, &old, new)) {
-      if (new == DONE && IS_WAITED(old)) notify();
+      if (new == DONE && IS_WAITED(old)) notify(old);
       return;
     }
   }
@@ -580,20 +637,20 @@ static inline frame caller(frame f, site *s, ptrdiff_t d) {
       code;                                                                         \
     }
 
-/* The collections of a thread do not visit again the frames that did not run since
+/* The collections do not visit again the frames that did not run since
    [gc.nb] of them, because their values are in the major heap. The stack pointer of a
-   frame is at least [t->seen_sp] if it did not run since the last collection, and
-   [t->old_sp] if it did not have to be visited. To know it, the return address to the
-   first frame after [t->seen_sp] is replaced by [pml_stub], which moves the limit. The
-   real one is in [t->real], or 0. The position of this address may change in a tail
+   frame is at least [fib->seen_sp] if it did not run since the last collection, and
+   [fib->old_sp] if it did not have to be visited. To know it, the return address to the
+   first frame after [fib->seen_sp] is replaced by [pml_stub], which moves the limit. The
+   real one is in [fib->real], or 0. The position of this address may change in a tail
    call. */
 #define NOWHERE ((char *)~(word)0)
 extern char pml_stub[];
 
 /* Where the return address is replaced. */
-static word *stub_slot(thread *t) {
-  if (!t->real) return 0;
-  frame f = t->last_frame;
+static word *stub_slot(fiber *fib) {
+  if (!fib->real) return 0;
+  frame f = fib->last_frame;
   for (;;) {
     site *s = find_site(f.pc);
     if (!s) pml_abort("the limit of the frames is lost");
@@ -602,41 +659,42 @@ static word *stub_slot(thread *t) {
   }
 }
 
-static void remove_stub(thread *t) {
-  word *slot = stub_slot(t);
-  if (slot) *slot = t->real;
-  t->real = 0;
+static void remove_stub(fiber *fib) {
+  word *slot = stub_slot(fib);
+  if (slot) *slot = fib->real;
+  fib->real = 0;
 }
 
 /* All the frames must be visited. */
-static void forget_frames(thread *t) {
-  remove_stub(t);
-  t->seen_sp = t->old_sp = NOWHERE;
+static void forget_frames(fiber *fib) {
+  remove_stub(fib);
+  fib->seen_sp = fib->old_sp = NOWHERE;
 }
 
 /* Put the limit at the frame that called the one of [f]. */
-static void set_limit(thread *t, frame f, site *s) {
+static void set_limit(fiber *fib, frame f, site *s) {
   frame c = caller(f, s, 0);
-  if (!find_site(c.pc)) { t->seen_sp = t->old_sp = NOWHERE; return; }
-  t->real = c.pc;
+  if (!find_site(c.pc)) { fib->seen_sp = fib->old_sp = NOWHERE; return; }
+  fib->real = c.pc;
   *RETURN_SLOT(f, s) = (word)pml_stub;
-  t->seen_sp = c.sp;
-  t->seen_fp = c.fp;
-  if (t->old_sp < t->seen_sp) t->old_sp = t->seen_sp;
+  fib->seen_sp = c.sp;
+  fib->seen_fp = c.fp;
+  if (fib->old_sp < fib->seen_sp) fib->old_sp = fib->seen_sp;
 }
 
 /* The program returns to the frame of the limit. The result is its address. */
 __attribute__((used)) word pml_move_limit(void) {
-  word pc = self.real;
-  frame f = { pc, self.seen_sp, self.seen_fp };
-  self.real = 0;
-  for (int i = 0; i < self.stride; i++) {
+  fiber *fib = self.run;
+  word pc = fib->real;
+  frame f = { pc, fib->seen_sp, fib->seen_fp };
+  fib->real = 0;
+  for (int i = 0; i < fib->stride; i++) {
     frame c = caller(f, find_site(f.pc), 0);
     if (!find_site(c.pc)) break;
     f = c;
   }
-  if (self.stride < 256) self.stride = 2 * self.stride + 1;
-  set_limit(&self, f, find_site(f.pc));
+  if (fib->stride < 256) fib->stride = 2 * fib->stride + 1;
+  set_limit(fib, f, find_site(f.pc));
   return pc;
 }
 
@@ -653,20 +711,20 @@ __asm__(".text\n.globl pml_stub\npml_stub:\n"
         "ldp x0, x1, [sp], #16\nbr x16\n");
 #endif
 
-static void visit_stack(thread *t) {
-  frame f = t->last_frame;
+static void visit_stack(thread *t, fiber *fib) {
+  frame f = fib->last_frame;
   site *s, *last = find_site(f.pc);
-  char *end = gc.snapshot ? NOWHERE : t->old_sp;
-  t->root = visit(t, t->root, 0);
+  char *end = gc.snapshot ? NOWHERE : fib->old_sp;
+  SET(&fib->root, visit(t, fib->root, 0));
   if (!last) return;
-  remove_stub(t);
+  remove_stub(fib);
   while (f.sp < end && (s = find_site(f.pc))) {
     VALUES_OF(s, f.sp, x, *x = visit(t, *x, 0));
     f = caller(f, s, 0);
   }
-  t->old_sp = gc.nb == 2 ? t->seen_sp : 0;
-  t->stride = 0;
-  set_limit(t, t->last_frame, last);
+  fib->old_sp = gc.nb == 2 ? fib->seen_sp : 0;
+  fib->stride = 0;
+  set_limit(fib, fib->last_frame, last);
 }
 
 /* All the frames of the copy of a continuation are visited: another thread may have
@@ -941,7 +999,7 @@ static void collect(thread *t, size_t need) {
   self.alone = t->private || self.collecting;
   unlock();
   start_copies();
-  visit_stack(t);
+  for (fiber *f = t->fibers; f; f = f->link) visit_stack(t, f);
   t->restored = visit(t, t->restored, 0);
   for (long i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
   if (world.nb == 1)
@@ -990,10 +1048,8 @@ static void collect(thread *t, size_t need) {
   push(&heaps.retired, old);
   if (gc.nb == 2) t->static_ = t->active;
   t->horizon = NEVER;
-  if (t->private && world.hungry && t->first < t->last) {
-    world.hungry = 0;         /* a worker could not take these tasks */
-    pthread_cond_signal(&world.work);
-  }
+  if (t->private)             /* the other threads could not take these tasks */
+    for (long i = t->first; i < t->last && world.hungry; i++) wake_one();
   t->private = 0;
   if (!self.collecting) {
     release();
@@ -1213,7 +1269,7 @@ static void set_lazy(val v, val r) {
     if (world.nb == 1) { F(u)[1] = DONE; forget(u); return; }
     PAUSE();
     val s = __atomic_exchange_n(F(u) + 1, DONE, __ATOMIC_SEQ_CST);
-    if (IS_WAITED(s)) notify();
+    if (IS_WAITED(s)) notify(s);
     forget(u);                /* again: it may have been copied during [start_lazy] */
     FENCE();
     if (resolve(v) == u) return;
@@ -1231,8 +1287,8 @@ typedef struct { char *hp; val v; } result_hp;
 
 #define ENTER(hp_)                                                                  \
   (self.hp = (hp_),                                                                 \
-   self.last_frame = (frame){ (word)__builtin_return_address(0), CALLER_SP(),       \
-                              *(char **)__builtin_frame_address(0) })
+   self.run->last_frame = (frame){ (word)__builtin_return_address(0), CALLER_SP(),  \
+                                   *(char **)__builtin_frame_address(0) })
 
 NOINLINE __attribute__((cold)) char *pml_collect(char *hp, size_t need) {
   ENTER(hp);
@@ -1245,15 +1301,15 @@ int pml_full(char *hp, size_t n) {
 }
 
 char *pml_enter(char *base) {
-  char *old = self.base;
-  self.base = base;
+  char *old = self.run->base;
+  self.run->base = base;
   return old;
 }
-void pml_leave(char *old) { self.base = old; }
-void pml_set_root(val v) { self.root = v; }
+void pml_leave(char *old) { self.run->base = old; }
+void pml_set_root(val v) { self.run->root = v; }
 val pml_get_root(void) {
-  val v = self.root;
-  self.root = UNIT;
+  val v = self.run->root;
+  self.run->root = UNIT;
   return v;
 }
 
@@ -1261,13 +1317,13 @@ val pml_get_root(void) {
    entirely. */
 static NOINLINE cont *new_cont(void) {
   char *top = __builtin_frame_address(0);
-  size_t n = (self.base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
+  size_t n = (self.run->base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
   size_t size = (sizeof(cont) + n) / sizeof(val) + 1;
   if (FULL(size + 1)) pml_gc((size + 1) * sizeof(val));
   cont *k = alloc(size, CONT);
   k->top = top;
-  k->base = self.base;
-  k->last_frame = self.last_frame;
+  k->base = self.run->base;
+  k->last_frame = self.run->last_frame;
   return k;
 }
 
@@ -1277,9 +1333,9 @@ NOINLINE result_hp pml_capture(char *hp) {
   cont *k = new_cont();
   if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
   memcpy(k->data, k->top, k->base - k->top);
-  char *slot = (char *)stub_slot(&self);
+  char *slot = (char *)stub_slot(self.run);
   if (slot && slot < k->base)
-    *(word *)(k->data + (slot - k->top)) = self.real;
+    *(word *)(k->data + (slot - k->top)) = self.run->real;
   return (result_hp){ self.hp, k };
 }
 
@@ -1298,8 +1354,8 @@ val pml_global(val v) { return global(v); }
 void pml_print(const char *s) { fputs(s, stdout); }
 
 static NOINLINE _Noreturn void restore_stack(cont *k) {
-  self.base = k->base;
-  forget_frames(&self);
+  self.run->base = k->base;
+  forget_frames(self.run);
   memcpy(k->top, k->data, k->base - k->top);
   longjmp(k->regs, 1);
 }
@@ -1331,11 +1387,7 @@ static void *reserve(size_t n) {
 
 /* {5 Parallel lazy values} */
 
-/* Can a waiting worker start a task? Called with the mutex. */
-static void set_hungry(void) {
-  __atomic_store_n(&world.hungry, world.idle && world.active < world.max_active,
-                   __ATOMIC_SEQ_CST);
-}
+char *pml_run(char *hp, val code, val env);
 
 /* A new task, that any thread can take. */
 static inline void spawn(val v) {
@@ -1346,13 +1398,12 @@ static inline void spawn(val v) {
   __atomic_store_n(&self.last, n + 1, __ATOMIC_SEQ_CST);
   if (__atomic_load_n(&world.hungry, __ATOMIC_SEQ_CST)) {
     pthread_mutex_lock(&world.mutex);
-    world.hungry = 0;
-    pthread_cond_signal(&world.work);
+    wake_one();
     pthread_mutex_unlock(&world.mutex);
   }
 }
 
-/* Only one thread computes a lazy value. */
+/* Only one fiber computes a lazy value. */
 static inline int take_task(val v) {
   if (world.nb == 1) return 1;
   val u;
@@ -1360,8 +1411,8 @@ static inline int take_task(val v) {
   do {
     val old = UNIT;
     u = resolve(v);
-    if (!CAS(F(u) + 1, &old, RUNNING(self.id))
-        && !(mine && WAITED(old) == WAITED(RUNNING(self.id)))) return 0;
+    if (!CAS(F(u) + 1, &old, RUNNING(self.run->id))
+        && !(mine && WAITED(old) == WAITED(RUNNING(self.run->id)))) return 0;
     mine = 1;
     FENCE();
   } while (resolve(v) != u);
@@ -1371,70 +1422,169 @@ static inline int take_task(val v) {
   return 1;
 }
 
-/* The oldest task of a thread. Called with the mutex. During a private collection, only
-   the tasks of the major heap can be taken. */
-static val steal(void) {
-  THREADS(t)
-    while (t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
-      val v = t->tasks[t->first & (TASKS - 1)];
-      if (v && foreign(v) && !hold(heap_of(v))) break;
-      SET(&t->first, t->first + 1);
-      if (v && STATE(resolve(v)) == UNIT) return v;
-    }
+/* The oldest task of [t]. During a private collection, only the tasks of the major heap
+   can be taken. The next functions are called with the mutex. */
+static val steal(thread *t) {
+  while (t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
+    val v = t->tasks[t->first & (TASKS - 1)];
+    if (v && foreign(v) && !hold(heap_of(v))) break;
+    SET(&t->first, t->first + 1);
+    if (v && STATE(resolve(v)) == UNIT) return v;
+  }
   return UNIT;
 }
 
-/* Wait for the result of a task taken by another thread. A worker can take the place
-   of this thread in the meantime. */
+/* The oldest tasks are taken first: a task may need the ones created before it, and wait
+   for them. This thread looks for its own ones, then for those of the thread that
+   computes what this fiber needs. */
+static val find_task(void) {
+  fiber *f = self.run->runner;
+  val v = steal(&self);
+  if (!v && f) v = steal(f->thread);
+  self.victim++;
+  for (int i = 0; !v && i < world.nb; i++)
+    v = steal(world.threads[(self.victim + i) % world.nb]);
+  return v;
+}
+
+/* Save the registers and the stack pointer in [*from], and continue from [to]. */
+void pml_switch(void **from, void *to);
+#if defined(__x86_64__)
+#define SAVED 6
+#define TOP 2
+__asm__(".text\n.globl pml_switch\npml_switch:\n"
+        "push %rbp\npush %rbx\npush %r12\npush %r13\npush %r14\npush %r15\n"
+        "mov %rsp, (%rdi)\nmov %rsi, %rsp\n"
+        "pop %r15\npop %r14\npop %r13\npop %r12\npop %rbx\npop %rbp\nret\n");
+#else
+#define SAVED 1
+#define TOP 20
+__asm__(".text\n.globl pml_switch\npml_switch:\n"
+        "sub sp, sp, #160\nstp x29, x30, [sp]\n"
+        "stp x19, x20, [sp, #16]\nstp x21, x22, [sp, #32]\n"
+        "stp x23, x24, [sp, #48]\nstp x25, x26, [sp, #64]\nstp x27, x28, [sp, #80]\n"
+        "stp d8, d9, [sp, #96]\nstp d10, d11, [sp, #112]\n"
+        "stp d12, d13, [sp, #128]\nstp d14, d15, [sp, #144]\n"
+        "mov x9, sp\nstr x9, [x0]\nmov sp, x1\n"
+        "ldp x19, x20, [sp, #16]\nldp x21, x22, [sp, #32]\n"
+        "ldp x23, x24, [sp, #48]\nldp x25, x26, [sp, #64]\nldp x27, x28, [sp, #80]\n"
+        "ldp d8, d9, [sp, #96]\nldp d10, d11, [sp, #112]\n"
+        "ldp d12, d13, [sp, #128]\nldp d14, d15, [sp, #144]\n"
+        "ldp x29, x30, [sp], #160\nret\n");
+#endif
+
+static fiber *new_fiber(void) {
+  fiber *f = calloc(1, sizeof(fiber));
+  if (!f) pml_abort("out of memory");
+  f->id = world.nb_fibers;
+  f->thread = &self;
+  f->seen_sp = f->old_sp = NOWHERE;
+  f->link = self.fibers;
+  self.fibers = f;
+  return world.fibers[world.nb_fibers++] = f;
+}
+
+static void work(void);
+
+/* A fiber that calls [work]. */
+static fiber *free_fiber(void) {
+  fiber *f = self.unused;
+  if (f) { self.unused = f->next; return f; }
+  f = new_fiber();
+  word *sp = (word *)((char *)reserve(STACK) + STACK) - TOP - SAVED;
+  sp[SAVED] = (word)work;
+  f->sp = sp;
+  return f;
+}
+
+/* Choose what the thread does when a fiber waits, or has finished its task. It returns
+   when this fiber has its result, or a new task in [self.stolen]. */
+static void schedule(void) {
+  fiber *f = self.run, *g;
+  stop();
+  for (;;) {
+    if (world.stopping || self.busy) {
+      pthread_cond_wait(&world.resume, &world.mutex);
+      continue;
+    }
+    if ((g = self.ready)) {
+      if (!(self.ready = g->next)) self.last_ready = &self.ready;
+      break;
+    }
+    /* before the search: see [spawn] */
+    self.sleeping = 1;
+    __atomic_add_fetch(&world.hungry, 1, __ATOMIC_SEQ_CST);
+    if (self.waiting < MAX_WAITING && (self.stolen = find_task())) {
+      world.started++;
+      g = f->runner ? free_fiber() : f;
+      break;
+    }
+    trace(self.id, 't');
+    while (self.sleeping) pthread_cond_wait(&self.wake, &world.mutex);
+    trace(self.id, 'T');
+  }
+  wake(&self);
+  self.stopped = 0;
+  world.stopped--;
+  if (g == f) return;
+  if (!f->runner) {
+    f->next = self.unused;
+    self.unused = f;
+  }
+  self.run = g;
+  pml_switch(&f->sp, g->sp);
+}
+
+/* Compute the task [self.stolen], and then other ones. */
+static void work(void) {
+  for (;;) {
+    unlock();
+    val v = self.stolen;
+    self.hp = pml_run(self.hp, F(v)[0], v);
+    self.run->last_frame.pc = 0;
+    self.stolen = UNIT;
+    lock();
+    schedule();
+  }
+}
+
+/* Wait for the result of a lazy value computed by another fiber. */
 static val wait_task(val v) {
   if (v == self.stolen) { self.stolen = UNIT; return UNIT; }
   for (int i = 0; i < 1000; i++) if (is_done(v)) return result(v);
   lock();
-  val *root = &self.root;
-  *root = v;
-  stop();
-  trace(self.id, 't');
-  world.active--;
-  set_hungry();
-  if (world.hungry) pthread_cond_signal(&world.work);
-  for (;;) {
-    val u = resolve(LOAD(root)), s = STATE(u);
-    if (s == DONE) break;
-    if (!s) {                 /* its new state is not known yet */
-      unlock();
-      sched_yield();
-      lock();
-      continue;
-    }
-    if (WAITED(s) == WAITED(RUNNING(self.id)))
-      pml_abort("a lazy value needs its own result");
-    if (!IS_WAITED(s) && !CAS(F(u) + 1, &s, WAITED(s))) continue;
-    FENCE();
-    if (resolve(LOAD(root)) == u) pthread_cond_wait(&world.done, &world.mutex);
+  fiber *f = self.run;
+  f->root = v;
+  val s = await(f);
+  if (s != DONE) {
+    f->runner = RUNNER(s);
+    f->next = f->runner->waiters;
+    f->runner->waiters = f;
+    self.waiting++;
+    schedule();
+    self.waiting--;
+    f->runner = 0;
   }
-  restart();
-  world.active++;
-  trace(self.id, 'T');
-  set_hungry();
   unlock();
-  return result(*root);
+  return result(f->root);
 }
 
 NOINLINE result_hp pml_wait(char *hp) {
   ENTER(hp);
-  val v = wait_task(self.root);
-  self.root = UNIT;
+  val v = wait_task(self.run->root);
+  self.run->root = UNIT;
   return (result_hp){ self.hp, v };
 }
 void pml_spawn(val v) { spawn(v); }
 int pml_take_task(val v) { return take_task(v); }
 
-char *pml_run(char *hp, val code, val env);
-
 /* The first heaps of a thread. */
 static void init_thread(int id, int threads) {
   self.id = id;
-  self.seen_sp = self.old_sp = NOWHERE;
+  self.run = new_fiber();
+  self.last_ready = &self.ready;
+  self.victim = id;
+  pthread_cond_init(&self.wake, 0);
   self.size = gc.first_size;
   self.alone = threads == 1;
   self.horizon = NEVER;
@@ -1453,42 +1603,12 @@ static void *worker(void *arg) {
   self.tasks = calloc(TASKS, sizeof(val));
   pthread_mutex_lock(&world.mutex);
   init_thread(id, 0);
-  world.idle++;
-  stop();
   pthread_cond_signal(&world.all_stopped);
-  for (;;) {
-    val v;
-    for (;;) {
-      if (world.stopping || self.busy) pthread_cond_wait(&world.resume, &world.mutex);
-      else {
-        set_hungry();
-        if (world.hungry && (v = steal())) break;
-        pthread_cond_wait(&world.work, &world.mutex);
-      }
-    }
-    self.stopped = 0;
-    world.stopped--;
-    world.idle--;
-    world.active++;
-    world.started++;
-    set_hungry();
-    if (world.hungry) pthread_cond_signal(&world.work);
-    self.stolen = v;
-    pthread_mutex_unlock(&world.mutex);
-    trace(id, 'T');
-    self.hp = pml_run(self.hp, F(v)[0], v);
-    self.last_frame.pc = 0;
-    trace(id, 't');
-    self.stolen = UNIT;
-    pthread_mutex_lock(&world.mutex);
-    stop();
-    world.idle++;
-    world.active--;
-  }
+  schedule();
+  work();
   return 0;
 }
 
-/* There are more workers than processors, to replace those which wait. */
 static void start_workers(int n) {
   pthread_mutex_lock(&world.mutex);
   self.tasks = calloc(TASKS, sizeof(val));
@@ -1503,7 +1623,6 @@ static void start_workers(int n) {
   while (world.stopped < n - 1)
     pthread_cond_wait(&world.all_stopped, &world.mutex);
   world.nb = n;
-  set_hungry();
   pthread_mutex_unlock(&world.mutex);
 }
 
@@ -1530,9 +1649,9 @@ static void stats(void) {
   if (gc.wait_time)
     fprintf(stderr, "waiting for the major GC: %.3fs\n", gc.wait_time);
   if (world.nb > 1)
-    fprintf(stderr, "processors: %d, tasks started by workers: %ld, "
+    fprintf(stderr, "threads: %d, stacks: %d, tasks started by them: %ld, "
             "GC of all the threads: %ld\n",
-            world.max_active, world.started, gc.stops);
+            world.nb, world.nb_fibers, world.started, gc.stops);
 }
 
 /* Options in PML_GC, for instance PML_GC=heaps=1,size=256,stats. The sizes are in
@@ -1572,10 +1691,8 @@ static void pml_init(char **argv) {
   int threads = 1;
 #ifdef PARALLEL
   const char *workers = getenv("PML_WORKERS");
-  world.max_active = workers ? atoi(workers) : (int)sysconf(_SC_NPROCESSORS_ONLN);
-  if (world.max_active < 1) world.max_active = 1;
-  if (world.max_active > MAX_THREADS / 2) world.max_active = MAX_THREADS / 2;
-  if (world.max_active > 1) threads = 4 * world.max_active;
+  threads = workers ? atoi(workers) : (int)sysconf(_SC_NPROCESSORS_ONLN);
+  if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
   init_sites();

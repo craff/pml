@@ -9,6 +9,8 @@ let _ = Sys.catch_break true
 (* Command line argument parsing. *)
 let files =
   let files = ref [] in
+  let compile = ref None in
+  let output = ref None in
 
   let anon_fun fn = files := fn :: !files in
   let usage_msg =
@@ -27,6 +29,21 @@ let files =
   in
 
   let spec =
+    [ ( "-c"
+      , Arg.String(fun fn -> compile := Some fn)
+      , "file Compile the given file to an executable." )
+    ; ( "-o"
+      , Arg.String(fun fn -> output := Some fn)
+      , "file Name of the executable (or of an LLVM file if it ends with \".ll\")." )
+    ; ( "--clang"
+      , Arg.Set_string Compile.clang
+      , "cmd C compiler and its options for the runtime." )
+    ]
+    @ List.map (fun o ->
+      ( o
+      , Arg.Unit(fun () -> Compile.level := o)
+      , " Level of optimisation." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
+    @
     [ ( "--log-file"
       , Arg.String(Log.with_file)
       , "file Write logs to the provided file." )
@@ -83,7 +100,14 @@ let files =
 
   (* Run checks on files. *)
   Arg.parse spec anon_fun usage_msg;
-  let files = List.rev !files in
+  let files = match !compile with
+    | None    -> List.rev !files
+    | Some fn ->
+       let default = Filename.remove_extension fn ^ ".exe" in
+       Compile.output := Some (match !output with None -> default | Some fn -> fn);
+       verbose := Silent;
+       [fn]
+  in
 
   let check_ext fn =
     if not (Filename.check_suffix fn ".pml") then

@@ -1,0 +1,391 @@
+The garbage collector of compiled programs
+==========================================
+
+This document describes the garbage collector (GC) of the programs produced by
+`pml -c`.
+
+Goals:
+
+- allocation is only an addition and a comparison;
+- few objects are promoted to the major heap, and each of them is copied once;
+- a program without mutable data does not pay for a write barrier;
+- several threads can run in parallel, and none of them has to stop the others.
+
+**Values are immutable** in PML, except lazy values and arrays. A block only points to
+blocks that are older than itself, and two copies of an immutable block can be used one
+for the other. The GC relies on this.
+
+
+Blocks
+------
+
+A value is a word: an odd integer (constructor without argument), or a pointer
+to a block. A word `W` is stored just before each block. The program never reads it:
+
+    W        size and kind of the block, or its new address when it has been moved
+    ------
+    fields   (with the index of the constructor in the first one, if needed)
+
+The *kind* tells which fields are not values: none, the first one (index of the
+constructor, or address of the code of a closure), or the state of a lazy value. It also
+distinguishes the continuations and the static blocks. So the GC does not need to know
+the types: the blocks of a polymorphic function like `fold_left` describe themselves.
+
+`W` also contains a mark for the minor GC, and a colour for the major one. Since the new
+address is written in `W`, and not in the fields, **the old copy of a block can still be
+read** by a program that has not seen the new address. The index of the constructor must
+be in the fields for the same reason.
+
+
+The stack
+---------
+
+The GC moves blocks, so it must find, and update, all the values which are used by the
+functions being executed. They are in the native stack, where LLVM wants to put them.
+
+**Tables.** A value is a pointer in the address space 1, and the calls that may start a
+GC are *statepoints*. For each of them, LLVM saves the living values in the frame, reads
+them after the call, and gives a table with the return address, the size of the frame and
+the positions of these values. The runtime makes a hash table of it, with a mask for each
+64 words of the frame. To visit the stack, the GC starts from the return address of the
+function that called it. The table gives the values to update, and the size gives the
+next frame, with its return address. The program writes nothing for the GC.
+
+**Frames.** Only functions compiled by LLVM can call other ones, so there is no frame of
+a C function in the middle of the stack. `delim`, `save` and the forcing of a task are
+written in LLVM, and call C functions that return immediately.
+
+**Calls.** The allocation pointer is the first argument of the functions, and their first
+result, so it is always in a register. All the functions that may allocate have the same
+type, with six parameters in registers, and undefined values for the ones which are not
+used. So LLVM can guarantee that the tail calls are jumps (`musttail`). After the fifth
+value, the arguments are written in an array, that the called function reads before
+anything else.
+
+**Age of the frames.** The frames contain no age, but the GC must know which ones did
+not run since the last collections. It replaces the return address to the first frame that
+it does not have to visit again by the address of a small function. As long as the
+program does not return there, nothing has changed below. When it does, this function
+puts the limit further in the stack, always twice as far, and jumps to the real address.
+A second limit, below this one, is the first frame that has been visited by two
+collections. So a call costs nothing. A tail call may move the return address: the GC
+finds it again when it visits the stack.
+
+This is not possible if the processor checks the return addresses (*shadow stack* of
+some x86 processors), which must not be enabled for these programs.
+
+**What LLVM may do.** Before the statepoints are added, LLVM does not know that a call
+moves the blocks. It must never move an address after a call in another form than a value
+of the address space 1: an integer, a C pointer, or a field of a structure. The
+conversions, and the results of functions, use an empty assembly instruction which cannot
+be moved.
+
+
+Continuations
+-------------
+
+`save` copies the stack down to the enclosing `delim`. `restore` writes it back at the
+same address.
+
+The copy is visited like the stack itself: a constant is added to all the addresses. It
+contains the real return address. `restore` forgets the limits, so the next collection
+visits all the frames.
+
+A copy is an ordinary block: it is allocated in the active heap, visited only if the
+program can still use it, and promoted like the others.
+
+
+Minor heaps
+-----------
+
+There are two minor heaps:
+
+- the **active** heap, where the program allocates;
+- the **static** heap, which was active before the last collection.
+
+A minor collection starts when the active heap is full. It promotes the living
+blocks of the static heap, which is then empty. The blocks of the active heap do
+not move:
+
+1. The roots are visited: the stack, the structures of the files and the grey
+   values.
+2. To visit a value:
+   - it is atomic or in the major heap: nothing to do;
+   - it is in the active heap: if it is not marked, mark it and visit its fields;
+   - it is in the static heap: if `W` is an address, the value is replaced by this
+     address. Otherwise the block is copied in the major heap, the address of the
+     copy is written in `W`, and the fields of the copy are visited.
+3. The active heap becomes the static heap. The static heap becomes the active
+   heap, and it is empty.
+
+Blocks to visit are kept in a list and not in the stack.
+
+A block is promoted when it is still alive at the end of the second collection
+that sees it: it has lived for at least the time needed to fill a heap. It is
+visited twice and copied once. In OCaml, a block allocated just before a minor
+collection is promoted, even if it is dead a moment later.
+
+The blocks of the active heap have to be visited, even if they do not move, to
+find and update their pointers to the static heap. Dead blocks cost nothing.
+
+**The static heap is visited**, and not considered as a set of roots. Otherwise, a
+dead block of this heap would keep what it points to alive. This matters for lazy
+values: a stream which is read once is a chain of lazy values, each of them pointing
+to a more recent one. If one dead cell is a root (because it is in the major heap, or
+in a heap which is not visited), all the next cells are kept alive.
+
+With `PML_GC=heaps=1`, there is a single minor heap, whose living blocks are promoted
+immediately, to compare (see `bench/gc.sh`).
+The mark bits are not cleared. A block is marked when it is in the active heap,
+and the bit is not used any more when this heap becomes static.
+
+
+### Allocation
+
+An allocation increments a pointer, and compares it to the end of the active heap. This
+pointer is always in a register (see above). Otherwise each allocation would wait for the
+previous one to be written in memory. It is copied in the state of the thread when a GC
+starts or when the thread stops, and read again after.
+
+
+### Size of the minor heaps
+
+Each thread chooses the size of its own heaps. The cost of a minor collection is the
+number of visited words divided by the number of words allocated since the previous
+one. The size is chosen after each collection:
+
+- the cost is below a threshold: the size decreases;
+- otherwise, the best size is searched by trichotomy with the sizes and the costs of
+  the last three collections. If two costs are similar, the smaller size is better:
+  a program that really needs all its blocks gains nothing with a bigger heap.
+
+The options `size`, `min` and `max` give the initial size and the limits in
+kilobytes, `threshold` is the threshold in thousandths, and `dynamic=0` keeps the
+initial size.
+
+
+Grey values
+-----------
+
+A *grey value* is a field of a block in the major heap which contains a pointer
+to a minor heap. The minor collections must visit them, and they are kept in a
+list. Without mutation, there would be none: a block is older than the blocks
+that point to it, so when a block is promoted, its fields are already in the
+major heap or are promoted by the same collection.
+
+They have two origins:
+
+- a write in a block of the major heap (see below);
+- the GC itself: when it promotes a mutable block of the static heap that points
+  to the active heap, it adds the field to the list.
+
+After a collection, a field remains in the list only if it still points to the
+heap that is now static. The next collection will promote this value, so a grey
+value stays at most two collections in the list, unless it is modified again.
+
+
+Mutable data
+------------
+
+**Lazy values** are written once, when they are computed. Reading a lazy value
+that is already computed costs nothing more. The values used by the computation are
+forgotten when it starts: the size in `W` is changed to keep only the result.
+
+**Arrays** are the only other mutable data.
+
+The write barrier is only executed when a pointer is written in one of these
+blocks:
+
+    F(b)[i] = v;
+    if (is_major(b) && is_minor(v)) add_grey(&F(b)[i]);
+
+Nothing is needed when `b` is in the static heap: the GC finds the pointer when
+it promotes `b`.
+
+There is nothing to do either for a pointer from the static heap to the active heap
+of the same thread: if the block is alive, it is promoted by the next collection,
+which then finds the pointer.
+
+While the major GC is marking, the old value is given to it (see below).
+
+
+Major heap
+----------
+
+A mark and sweep collector, which does not move blocks. The blocks are in pages, and a
+page contains blocks of a single size. Big blocks are allocated alone. This heap is not
+compacted.
+
+**The major GC runs in its own thread**, at the same time as the program. A cycle has
+three phases:
+
+1. *Snapshot.* All the threads are stopped, and their minor heaps are collected. This
+   finds all the pointers from the stacks and the minor heaps to the major heap: these
+   blocks are marked. The frames of the stacks are all visited, even the old
+   ones. This is the only pause, a little longer than a minor collection.
+2. *Mark.* The GC visits everything that can be reached from the marked blocks. The
+   program runs.
+3. *Sweep.* The dead blocks of each page are added to the lists of free blocks. The
+   program runs, and can allocate in these pages.
+
+**Everything that can be reached at the time of the snapshot is kept.** The program can
+only use these blocks, or blocks promoted later. The blocks are immutable, except the
+lazy values, so there is little to do for this to be true:
+
+- a block promoted during a cycle is already marked. What it contains could be reached
+  at the time of the snapshot, or has been promoted later;
+- when a lazy value of the major heap forgets the values used by its computation, or if
+  its result is replaced by another one, the *old* values are given to the GC first.
+
+Nothing is needed when a value is read or when a result is written for the first time.
+The phase ends when there is nothing left to visit, and no value given by the program.
+
+**Colors.** The mark is one bit of `W`. Its meaning changes at each cycle, so that the
+marks do not have to be cleared: when a cycle starts, all the blocks become unmarked.
+Only the thread of the GC gives a mark to an existing block. The first word of a free
+block is even, so the sweep recognises the blocks which are already in a list, even if
+a thread is allocating them.
+
+**Allocation.** Each thread has its own list of free blocks for each size. It takes the
+lock of the major heap only to get another list or another page.
+
+**Speed.** A cycle starts when the heap has grown by half. If the program allocates
+faster than the GC, the heap grows. Above a second limit, a thread that starts a minor
+collection waits for the end of the cycle.
+
+With `PML_GC=sync`, the whole cycle is done during the pause, to compare.
+
+
+Several threads
+---------------
+
+All the state of the GC is in a structure, and never in global variables. There is
+one structure for each thread, with its minor heaps. The major heap is shared.
+
+**Each thread collects its own minor heaps**, while the others run or do the same.
+
+**A thread can use young values of another one.** They are not copied when they are
+shared. Two copies of an immutable block are equivalent, so a thread `B` can read a
+block of `A` even after `A` has promoted it. The old memory only has to be kept as long
+as somebody may read it:
+
+- After a collection of `A`, its static heap is *retired*, and `A` uses another heap.
+  Nobody waits.
+- `B` can only find a first pointer to a minor heap of `A` by reading the result of a
+  lazy value, or by stealing a task. Reading the fields of immutable blocks needs no
+  test.
+- When a collection of `B` visits a block of `A`, it promotes it, with all that it
+  contains. The copy is made first, then its address is written in `W` with an atomic
+  compare-and-swap, and the first thread wins. After its collection, `B` does not use
+  any block of another thread.
+
+Nothing has to be done for `A` when `B` promotes one of its blocks: the old block can
+still be read, and the next collection of `A` finds the new address in `W`.
+
+**Horizons.** The retired heaps are numbered. Each thread, and each heap, has a
+*horizon* `h`: it may only contain pointers to heaps retired after `h`, or not retired.
+
+- After its collection, a thread has no horizon, because it only uses its own heaps.
+- When it reads a first pointer to a heap, its horizon becomes at most the one of this
+  heap, and at most the current number.
+- A heap keeps the horizon that its thread had when it was active.
+- A retired heap is used again when its number is less than all the horizons: those of
+  the threads, and those of the heaps that are kept.
+
+So a thread that shares nothing never prevents the others from using their heaps
+again. If a thread has more than two retired heaps, it asks the threads with a horizon
+to do a collection. If one of them sleeps, the collection is done for it.
+
+To read the result of a lazy value which is in another minor heap, `B` reads it, changes
+its horizon, and reads it again. If it has not changed, the heap was not free, because
+its owner updates this result before its heap is retired.
+
+**Private collections.** If no thread has a horizon when a collection starts, no other
+thread has a pointer to the heaps that are collected. This is the usual case when the
+tasks are long. The collection is then *private*: a thread that wants a first pointer to
+these heaps waits for its end. So the blocks are visited without atomic operations, and
+there is no copy in progress to wait for.
+
+**Copies in progress.** The address of a copy is visible before what the copy contains
+is updated. This may take the work of several threads: a finished copy may contain the
+address of another one, that another thread has just started. So when a thread has
+finished its own copies, it waits until no thread copies. Only then, it updates the
+results that all the threads can see, and forgets its horizon. When a thread waits, the
+other ones do not start new copies, so it does not wait for long. A thread never waits
+when it copies, so there is no deadlock. A thread that reads a result in a copy which may
+be in progress waits too. A private collection has nothing to do with these copies.
+
+**Lazy values** are the only blocks that change. A block and its copy must have the same
+result, even if a thread writes while another one copies:
+
+- the thread that writes does it in the block, and then reads `W`. If there is a copy, it
+  writes in the copy too;
+- the thread that copies writes the address in `W`, and then reads the state of the block
+  again. If it has changed, it changes the copy.
+
+At least one of them sees what the other has done. The same is true for the states of
+the tasks.
+
+A result may stay in a minor heap if it belongs to the thread that writes it, and if the
+lazy value is in its own heap or in the major heap (it is then a grey value). Otherwise,
+the result is promoted first.
+
+Only one thread computes a lazy value: it changes the state with an atomic operation,
+and the other ones wait for the result, as for the tasks. There is no deadlock: a value
+does not depend on its own result, and the computation cannot be abandoned, because
+`lazy t` must not have the effect `CallCC`. The values of
+the files are promoted when they are defined, so they can be read without any test.
+
+Parallel lazy values
+--------------------
+
+`parallel t` is like `lazy t`, but the evaluation of `t` may start immediately in
+another thread. To force it is to wait for the result.
+
+**Type.** The type of `parallel t` is included in the type of `lazy t`. A function that
+forces a lazy value can be used with a parallel one, and does not need to know how it
+is computed. A function can also ask for a parallel value.
+
+There is no new condition on `lazy t`. In `parallel t`, `t` may be evaluated at any
+time, and even if the value is never forced, so it must have no effect (`CallCC`,
+`Loop` or `print`). To force a parallel value has no effect either.
+
+The two terms are equivalent when both are allowed: `parallel t ≡ lazy t`.
+
+**Workers.** The threads are started at the beginning, and a worker keeps its minor heaps
+when it has finished a task. The number of threads that run together is the number of
+processors, or the value of `PML_WORKERS`. Each of
+them has a list of tasks. `parallel t` creates a block, with the state *waiting*,
+and adds it to the list of the current worker. A worker without work steals the
+oldest task of another one. The state is changed with an atomic operation:
+
+- *done*: forcing the value only reads it;
+- *waiting*: the thread that forces it takes the task and computes it itself, as
+  for `lazy`. Nobody waits;
+- *running* in another worker: we have to wait. No other task can be executed on
+  the same stack in the meantime, because this task could need the one which is
+  waiting below. The thread sleeps, and another one is started if a processor is
+  free.
+
+**Memory.** To steal a task is to read a shared block, as described above. The worker
+holds the minor heap that contains the task, and what it uses is not copied. The
+owner of the task does nothing.
+
+
+Tests
+-----
+
+- `PML_GC=stress`: a collection at each allocation. The static heap is filled with
+  a special value when it is emptied, to detect a value which has been forgotten
+  in a frame.
+- The programs of `tests/compute` must give the same results as the interpreter in
+  this mode.
+- `tests/gc/stress.sh SECONDS THREADS SEED`: random test of compiled programs, with
+  random pauses before the atomic accesses, and different sizes of heaps and numbers of
+  threads. `tests/gc/stress.pml` creates values that contain a hash, lazy ones that are
+  shared by several threads, tasks and continuations. It is compiled again with each seed,
+  and must give the same result as with one thread. The CI workflow can be started by hand
+  to run it, with a duration and a number of threads.
+- `PML_GC=stats`: number of collections, size of what is promoted, longest pause.
+- `PML_TRACE=FILE`: write what each thread does and when. `bench/parallel.py` uses it to
+  draw a chart.

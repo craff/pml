@@ -1450,15 +1450,15 @@ static val find_task(void) {
 /* Save the registers and the stack pointer in [*from], and continue from [to]. */
 void pml_switch(void **from, void *to);
 #if defined(__x86_64__)
-#define SAVED 6
-#define TOP 2
+#define SAVED 8               /* words in a new stack, which must be aligned */
+#define RETURN 6              /* position of the return address */
 __asm__(".text\n.globl pml_switch\npml_switch:\n"
         "push %rbp\npush %rbx\npush %r12\npush %r13\npush %r14\npush %r15\n"
         "mov %rsp, (%rdi)\nmov %rsi, %rsp\n"
         "pop %r15\npop %r14\npop %r13\npop %r12\npop %rbx\npop %rbp\nret\n");
 #else
-#define SAVED 1
-#define TOP 20
+#define SAVED 20
+#define RETURN 1
 __asm__(".text\n.globl pml_switch\npml_switch:\n"
         "sub sp, sp, #160\nstp x29, x30, [sp]\n"
         "stp x19, x20, [sp, #16]\nstp x21, x22, [sp, #32]\n"
@@ -1491,8 +1491,8 @@ static fiber *free_fiber(void) {
   fiber *f = self.unused;
   if (f) { self.unused = f->next; return f; }
   f = new_fiber();
-  word *sp = (word *)((char *)reserve(STACK) + STACK) - TOP - SAVED;
-  sp[SAVED] = (word)work;
+  word *sp = (word *)((char *)reserve(STACK) + STACK) - SAVED;
+  sp[RETURN] = (word)work;
   f->sp = sp;
   return f;
 }

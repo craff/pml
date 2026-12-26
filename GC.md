@@ -307,10 +307,13 @@ these heaps waits for its end. So the blocks are visited without atomic operatio
 there is no copy in progress to wait for.
 
 **Copies in progress.** The address of a copy is visible before what the copy contains
-is updated. When a thread has finished its own copies, it waits until those of the other
-threads are finished too. Only then, it updates the results that all the threads can
-see, and forgets its horizon. A thread never waits when it copies, so there is no
-deadlock. A thread that reads a result in a copy which may be in progress waits too.
+is updated. This may take the work of several threads: a finished copy may contain the
+address of another one, that another thread has just started. So when a thread has
+finished its own copies, it waits until no thread copies. Only then, it updates the
+results that all the threads can see, and forgets its horizon. When a thread waits, the
+other ones do not start new copies, so it does not wait for long. A thread never waits
+when it copies, so there is no deadlock. A thread that reads a result in a copy which may
+be in progress waits too. A private collection has nothing to do with these copies.
 
 **Lazy values** are the only blocks that change. A block and its copy must have the same
 result, even if a thread writes while another one copies:

@@ -42,7 +42,7 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     let e = Norm.whnf e in
     match e.elt with
     | HDef(_,d)     -> d.expr_hash
-    | VDef(d)       -> (Lazy.force d.value_hash)
+    | VDef(d)       -> Lazy.force d.value_hash
     | Valu(v)       -> hash_expr v
     | Coer(_,e,_)   -> hash_expr e
     | Such(_,_,r)   -> hash_expr (bseq_open r.binder)

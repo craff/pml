@@ -55,15 +55,16 @@ and     term_erasure : term -> e_tbox = fun t ->
   | HApp(_)     -> erasure_error "not a normalisation value (term)"
   | HDef(_,d)   -> term_erasure d.expr_def
   | Valu(v)     -> tvalu (valu_erasure v)
-  | Appl(t,u,l) -> begin
+  | Appl(t,u,l) -> let k = Flow.app pos (fun_name t) in
+                   begin
                      match l with
-                     | Lazy | Parallel -> tfrce (Flow.app pos (fun_name t)) (term_erasure t)
+                     | Lazy | Parallel -> tfrce k (term_erasure t)
                      | NoLz ->
                         match t.elt, u.elt with
                         | Valu{elt= LAbs(_,b,_)}, Hint({elt = Sugar;_},_)
                              when binder_constant (snd b) ->
                            term_erasure (bndr_subst b (unbox unit_reco).elt)
-                        | _ ->  tappl (Flow.app pos (fun_name t)) (term_erasure t) (term_erasure u)
+                        | _ ->  tappl k (term_erasure t) (term_erasure u)
                    end
   | FixY(b)     -> let f x =
                      let x = copy_var x (mk_free T) (name_of x) in

@@ -119,8 +119,8 @@ let read_clock =
 (* The node of the construction of a value. *)
 let rec node : e_valu -> Flow.t = function
   | VLAbs(k,_) | VLazy(k,_,_) | VCons(k,_,_) | VReco(k,_) -> k
-  | VVdef(d)                                            -> node (Lazy.force d.value_eval)
-  | VVari(_) | VScis                                    -> Flow.Non
+  | VVdef(d)           -> node (Lazy.force d.value_eval)
+  | VVari(_) | VScis   -> Flow.Non
 
 let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TValu(v)          , SEpsi      ) -> v

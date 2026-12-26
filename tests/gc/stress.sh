@@ -75,6 +75,9 @@ loop() {
   done
 }
 
+# the files of lib must not be compiled several times at the same moment
+compile 0 "$dir/first" || { cat "$dir/first.log"; exit 1; }
+
 # the threads often sleep
 jobs=$((3 * $(getconf _NPROCESSORS_ONLN)))
 i=0

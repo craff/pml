@@ -102,8 +102,8 @@ let record : ('a -> 'b) -> 'a -> 'b = fun f x ->
   recording := !check;
   Fun.protect ~finally:(fun () -> recording := false) (fun () -> f x)
 
-(** Applications, projections, case analyses and variables that can be reached from a node
-    in the graph given by its edges. *)
+(** Applications, projections, case analyses and variables that can be reached
+    from a node in the graph given by its edges. *)
 let users : (t * t) list -> t -> t list = fun edges ->
   let next = Hashtbl.create 1001 in
   List.iter (fun (f,g) -> Hashtbl.add next f g) edges;
@@ -145,6 +145,6 @@ let check_uses : (t -> t list) -> (t -> bool) -> (t * string -> t list) -> unit 
   List.iter fn bad';
   let bad = List.map fst bad @ List.map snd bad' in
   if Hashtbl.length uses > 0 then
-    wrn_msg "flow: %d uses, %d missing" 
+    wrn_msg "flow: %d uses, %d missing"
       (Hashtbl.length uses + Hashtbl.length found) (List.length bad);
   Hashtbl.reset uses; Hashtbl.reset found

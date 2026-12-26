@@ -513,12 +513,19 @@ type call =
   ; alloc : [ `Yes | `No | `Fun of string ]
   (** may this call allocate ? If it depends on a function, we give its name *) }
 
+(** Kind of a block, for the GC. *)
+type kind =
+  | Values
+  | Skip                                       (** the first word is not a value *)
+  | Static
+  | Lazy_block
+
 type instr =
   | Move  of string * op
   | Load  of string * op * int
   | Dyn   of string * op * int                 (** position modulo the size *)
   | Arg   of string * op                       (** if it may be atomic *)
-  | Alloc of string * int * string * (int * op) list
+  | Alloc of string * int * kind * (int * op) list
   (** variable, size, kind, first fields *)
   | Store of string * int * op
   | Call  of string option * call
@@ -675,7 +682,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
 
 (** {5 Production of LLVM} *)
 
-module M = Map.Make(String)
+module M = Layout.M
 
 (** Values are pointers in the address space 1: LLVM knows that the GC may change
     them during a call. A function that may allocate has the allocation pointer as first
@@ -822,11 +829,10 @@ type join = { label : string; mutable from : (string * string * string) list }
 
 let word n kind =
   let k = match kind with
-    | "VALUES" -> 0
-    | "SKIP"   -> 8
-    | "STATIC" -> 24
-    | "LAZY"   -> 32
-    | _        -> assert false
+    | Values     -> 0
+    | Skip       -> 8
+    | Static     -> 24
+    | Lazy_block -> 32
   in
   (n lsl 6) lor k lor 1
 
@@ -872,8 +878,8 @@ let copies : low_fun -> int = fun f ->
   | (2, n) when n <= 100 -> 2
   | _                    -> 0
 
-(** Print a function, or a copy of it, called [name]. The recursive calls which are not tail
-    calls use the function [next]. *)
+(** Print a function, or a copy of it, called [name]. The recursive calls which are not
+    tail calls use the function [next]. *)
 let print_llvm :
       (string -> bool) -> (string -> bool) -> (string -> string) -> Buffer.t -> low_fun ->
       string -> string -> unit =
@@ -904,7 +910,8 @@ let print_llvm :
   let ret hp v =
     if own then
       let r = set "insertvalue { ptr, ptr addrspace(1) } undef, ptr %s, 0" hp in
-      pr "  ret { ptr, ptr addrspace(1) } %s\n" (set "insertvalue { ptr, ptr addrspace(1) } %s, %s %s, 1" r gc v)
+      let r = set "insertvalue { ptr, ptr addrspace(1) } %s, %s %s, 1" r gc v in
+      pr "  ret { ptr, ptr addrspace(1) } %s\n" r
     else pr "  ret %s %s\n" gc v
   in
   let phi ty l = 
@@ -963,8 +970,9 @@ let print_llvm :
     in
     let args = if takes then ("ptr " ^ hp) :: args else args in
     let args = String.concat ", " args in
-    (Printf.sprintf "%s %s(%s) #%d" (if takes then "{ ptr, ptr addrspace(1) }" else gc) fn args
-       (match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0), takes)
+    let attr = match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0 in
+    let ty = if takes then "{ ptr, ptr addrspace(1) }" else gc in
+    (Printf.sprintf "%s %s(%s) #%d" ty fn args attr, takes)
   in
   let result env hp c =
     let (c, takes) = call next env hp c in
@@ -1133,13 +1141,14 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
             start ();
             let args = pass_args b (List.map ((^) "%") f.params) in
             if has_hp f.name then
-              pr "  %%r = musttail call { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n" f.name
-                (list ("ptr %hp" :: args))
+              pr "  %%r = musttail call { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n"
+                f.name (list ("ptr %hp" :: args))
             else
               begin
                 pr "  %%v = call %s @%s(%s) #1\n" gc f.name (list args);
                 pr "  %%r = insertvalue { ptr, ptr addrspace(1) } undef, ptr %%hp, 0\n";
-                pr "  %%s = insertvalue { ptr, ptr addrspace(1) } %%r, %s %%v, 1\n  ret { ptr, ptr addrspace(1) } %%s\n}\n\n" gc
+                pr "  %%s = insertvalue { ptr, ptr addrspace(1) } %%r, %s %%v, 1\n" gc;
+                pr "  ret { ptr, ptr addrspace(1) } %%s\n}\n\n"
               end;
             f.name ^ "_env"
           end
@@ -1147,7 +1156,7 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
       let n = if f.lazy_ <> NoLz then 3 else 1 in
       let slots = if n = 3 then ", ptr null, ptr null" else "" in
       Printf.bprintf data "@%s_clos = internal global { i64, ptr%s } { i64 %d, ptr @%s%s }\n"
-        f.name (if n = 3 then ", ptr, ptr" else "") (word n "STATIC") code slots
+        f.name (if n = 3 then ", ptr, ptr" else "") (word n Static) code slots
   in
   List.iter print funs;
   let global e = match e with
@@ -1244,7 +1253,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let fs = header start index size @ holes start size fs in
       Seq(Alloc(x, start + size, kind start, fs), k (Loc x)))
 
-  and kind start = if start = 0 then "VALUES" else "SKIP"
+  and kind start = if start = 0 then Values else Skip
 
   and header start index size =
     if start = 0 then [] else [(0, Cst (CHead(index, size)))]
@@ -1267,7 +1276,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let fs = List.mapi (fun i o -> (i,o)) fs in
       let c = k (Loc x) in
       let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
-      Seq(Alloc(x, List.length fs, (if l.laz = NoLz then "SKIP" else "LAZY"), fs), c)
+      Seq(Alloc(x, List.length fs, (if l.laz = NoLz then Skip else Lazy_block), fs), c)
 
   (* Low level code of a function with [n] arguments. *)
   and func n l =
@@ -1500,9 +1509,32 @@ let print : info -> out_channel -> unit = fun info ch ->
 
 let clang = ref "clang"
 
-(** Compile and link the program [src]. Some calls do not need an entry in the tables of
-    the GC, and would not be tail calls with one. This can only be said after the
-    optimisations, because these calls may be inlined. *)
+(** Some calls do not need an entry in the tables of the GC, and would not be tail calls
+    with one. This can only be said after the optimisations, because these calls may be
+    inlined. *)
+let mark_leaves src dst =
+  let ic = open_in src in
+  let ch = open_out dst in
+  let contains l s =
+    let n = String.length s in
+    let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
+    fn 0
+  in
+  begin
+    try while true do
+      let l = input_line ic in
+      let l =
+        if contains l " musttail call " then
+          let i = String.rindex l ')' + 1 in
+          String.sub l 0 i ^ " \"gc-leaf-function\""
+          ^ String.sub l i (String.length l - i)
+        else l
+      in
+      output_string ch l; output_char ch '\n'
+    done with End_of_file -> close_in ic; close_out ch
+  end
+
+(** Compile and link the program [src]. *)
 let link src exe =
   let tmp = Filename.temp_file "pml" "" in
   let q = Filename.quote in
@@ -1527,30 +1559,12 @@ let link src exe =
   (* otherwise they cannot be inlined in the functions of the program *)
   run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
     (q (file "0.ll")) (q (file ".ll"));
-  run "llvm-link -suppress-warnings %s %s -o %s" (q (file ".ll")) (q src) (q (file "1.bc"));
+  run "llvm-link -suppress-warnings %s %s -o %s"
+    (q (file ".ll")) (q src) (q (file "1.bc"));
   run "opt -passes='internalize,default<%s>' -internalize-public-api-list=main \
        -vectorize-slp=false -vectorize-loops=false -S %s -o %s"
     (String.sub !level 1 (String.length !level - 1)) (q (file "1.bc")) (q (file "2.ll"));
-  let ic = open_in (file "2.ll") in
-  let ch = open_out (file "3.ll") in
-  let contains l s =
-    let n = String.length s in
-    let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
-    fn 0
-  in
-  begin
-    try while true do
-      let l = input_line ic in
-      let l =
-        if contains l " musttail call " then
-          let i = String.rindex l ')' + 1 in
-          String.sub l 0 i ^ " \"gc-leaf-function\""
-          ^ String.sub l i (String.length l - i)
-        else l
-      in
-      output_string ch l; output_char ch '\n'
-    done with End_of_file -> close_in ic; close_out ch
-  end;
+  mark_leaves (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));
   (* the GC needs the frame pointer to find the return addresses *)

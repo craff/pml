@@ -79,13 +79,15 @@ type 'a args =
           (('a -> 'b) -> 'c) args
 
 (* Equality is directed for the flow: [eq_expr a b] adds edges from [a] to [b],
-   except when both directions are needed, because the variance is not known. *)
-let invariant = ref false
+   or in the other direction, or both if the variance is not known. *)
+let variance = ref Variance.Co
 
-let both_ways : (unit -> bool) -> bool = fun f ->
-  let save = !invariant in
-  invariant := true;
-  Fun.protect ~finally:(fun () -> invariant := save) f
+let with_variance : Variance.t -> (unit -> bool) -> bool = fun v f ->
+  let save = !variance in
+  variance := Variance.compose v save;
+  Fun.protect ~finally:(fun () -> variance := save) f
+
+let both_ways : (unit -> bool) -> bool = fun f -> with_variance Variance.Inv f
 
 (* Comparison function with unification variable instantiation,
    and optionnaly using the pool oracle. *)
@@ -100,11 +102,14 @@ let {eq_expr; eq_bndr } =
     in
     let eq_expr  e1 e2 = eq_expr oracle strict e1 e2 in
     let eq_bndr  b1 b2 = eq_bndr oracle strict b1 b2 in
-    let eq_inv a b = both_ways (fun () -> eq_expr a b) in
     let link : type a. a sort -> (a,p) bndr -> (a,p) bndr -> unit =
       fun s b1 b2 -> if is_type_sort s then Flow.link (fst b1) (fst b2)
     in
-    let flow f1 f2 = (if !invariant then Flow.eq else Flow.sub) f1 f2 in
+    let flow f1 f2 = match !variance with
+      | Variance.Co     -> Flow.sub f1 f2; true
+      | Variance.Contra -> Flow.sub f2 f1; true
+      | Variance.Inv    -> Flow.eq  f1 f2; true
+    in
     let eq_fix_schema sch1 sch2 =
       sch1.fsch_index = sch2.fsch_index
     in
@@ -122,6 +127,7 @@ let {eq_expr; eq_bndr } =
       | (SubSch s1, SubSch s2) -> eq_sub_schema s1 s2
       | _ -> false
     in
+    let variances b = lazy (List.rev (Variance.fix b)) in
     let rec eq_args
             : type a b c. Variance.t list Lazy.t -> (a, b) fix_args
                    -> (a, c) fix_args -> (b,c) Eq.t
@@ -133,12 +139,9 @@ let {eq_expr; eq_bndr } =
            let next = lazy (match vs with lazy (_::vs) -> vs | _ -> []) in
            match eq_args next l1 l2 with
            | Eq  ->
-              let eq = a.elt == b.elt || match vs with
-                | lazy (Variance.Co     :: _) -> eq_expr a b
-                | lazy (Variance.Contra :: _) -> eq_expr b a
-                | _                           -> eq_inv a b
-              in
-              if eq then Eq else NEq
+              let variance = match vs with lazy (v::_) -> v | _ -> Variance.Inv in
+              if a.elt == b.elt || with_variance variance (fun () -> eq_expr a b)
+              then Eq else NEq
            | NEq -> NEq
          end
       | _                      -> NEq
@@ -287,14 +290,14 @@ let {eq_expr; eq_bndr } =
     | (ITag(_,i1)     , ITag(_,i2)     ) -> i1 = i2
     | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) ->
        (if strict then Effect.know_eq else Effect.eq) t1 t2
-       && eq_expr a2 a1 && eq_expr b1 b2 && l1 = l2
-       && (flow f1 f2; true)
+       && eq_expr a2 a1 && with_variance Variance.Contra (fun () -> eq_expr b2 b1)
+       && l1 = l2 && flow f1 f2
     | (DSum(m1,f1)   , DSum(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
-        && (flow f1 f2; true)
+        && flow f1 f2
     | (Prod(m1,f1)   , Prod(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
-        && (flow f1 f2; true)
+        && flow f1 f2
     | (Univ(s1,b1)   , Univ(s2,b2)   ) ->
         begin
           match eq_sort s1 s2 with
@@ -311,14 +314,14 @@ let {eq_expr; eq_bndr } =
        begin
          (try oracle.leq_ord o1 o2 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (lazy List.(rev (Variance.fix b1))) l1 l2 = Eq
+         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b1) l1 l2 = Eq
          | NEq -> false
        end
     | (FixN(s1,o1,b1,l1), FixN(s2,o2,b2,l2)) ->
        begin
          (try oracle.leq_ord o2 o1 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (lazy List.(rev (Variance.fix b1))) l1 l2 = Eq
+         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b1) l1 l2 = Eq
          | NEq -> false
        end
     | (Memb(t1,a1)   , Memb(t2,a2)   ) -> ieq_expr t1 t2 && eq_expr a1 a2
@@ -345,7 +348,8 @@ let {eq_expr; eq_bndr } =
                 false
           end
     (* NOTE type annotation ignored. *)
-    | (LAbs(_,b1,l1) , LAbs(_,b2,l2) ) -> eq_bndr V b1 b2 && term_laz l1 = term_laz l2
+    | (LAbs(_,b1,l1) , LAbs(_,b2,l2) ) -> eq_bndr V b1 b2
+                                          && term_laz l1 = term_laz l2
     | (Cons(c1,v1)   , Cons(c2,v2)   ) -> c1.elt = c2.elt && eq_expr v1 v2
     | (Reco(m1)      , Reco(m2)      ) ->
         A.equal (fun (_,v1) (_,v2) -> eq_expr v1 v2) m1 m2
@@ -481,7 +485,8 @@ let _ = feq_expr.eq <-
       Log.set_enabled "";
       let (edges, links) = (!Flow.edges, !Flow.links) in
       let b = eq_expr e f in
-      UTimed.(Flow.edges := edges; Flow.links := links);
+      if !Flow.edges != edges then UTimed.(Flow.edges := edges);
+      if !Flow.links != links then UTimed.(Flow.links := links);
       Log.set_enabled save;
       b
     with

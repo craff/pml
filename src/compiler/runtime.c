@@ -22,16 +22,6 @@ typedef uintptr_t word;
 #define UNIT ((val)0)
 #define ATOM(n) ((val)(intptr_t)(2 * (n) + 1))
 #define IS_ATOMIC(v) ((intptr_t)(v) & 1)
-#define ATOM_INDEX(v) ((intptr_t)(v) >> 1)
-
-/* If necessary, the first word of a block is a header with the index of the
-   constructor and the size of the record. */
-#define HEADER(index, size) ((val)(intptr_t)((index) << 16 | (size)))
-#define BLOCK_INDEX(v) ((intptr_t)F(v)[0] >> 16)
-#define SIZE(v) ((intptr_t)F(v)[0] & 0xffff)
-#define FIELD(v, i) F(v)[1 + (i) % SIZE(v)]
-#define INDEX(v) (IS_ATOMIC(v) ? ATOM_INDEX(v) : BLOCK_INDEX(v))
-#define ARG(v) (IS_ATOMIC(v) ? UNIT : F(v)[1])
 
 /* The word before a block: odd, or the new address of the block. */
 #define MARK 2                /* visited by the minor GC, in the active heap */

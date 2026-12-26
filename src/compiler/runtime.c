@@ -443,12 +443,20 @@ static void wake_one(void) {
   THREADS(t) if (t->sleeping) { wake(t); return; }
 }
 
-/* A lazy value is computed, and [s] was its state. */
+static void add_waiter(fiber *f, fiber *runner) {
+  f->runner = runner;
+  f->next = runner->waiters;
+  runner->waiters = f;
+}
+
+/* A lazy value is not computed any more by its runner, and [s] was its state. */
 static void notify(val s) {
   lock();
   for (fiber **p = &RUNNER(s)->waiters, *f; (f = *p);) {
-    if (await(f) != DONE) { p = &f->next; continue; }
+    val new = await(f);
+    if (new != DONE && RUNNER(new) == RUNNER(s)) { p = &f->next; continue; }
     *p = f->next;
+    if (new != DONE) { add_waiter(f, RUNNER(new)); continue; }
     f->next = 0;
     *f->thread->last_ready = f;
     f->thread->last_ready = &f->next;
@@ -1414,7 +1422,10 @@ static inline int take_task(val v) {
     val old = UNIT;
     u = resolve(v);
     if (!CAS(F(u) + 1, &old, RUNNING(self.run->id))
-        && !(mine && WAITED(old) == WAITED(RUNNING(self.run->id)))) return 0;
+        && !(mine && WAITED(old) == WAITED(RUNNING(self.run->id)))) {
+      if (mine) notify(RUNNING(self.run->id)); /* another thread has taken the copy */
+      return 0;
+    }
     mine = 1;
     FENCE();
   } while (resolve(v) != u);
@@ -1559,9 +1570,7 @@ static val wait_task(val v) {
   f->root = v;
   val s = await(f);
   if (s != DONE) {
-    f->runner = RUNNER(s);
-    f->next = f->runner->waiters;
-    f->runner->waiters = f;
+    add_waiter(f, RUNNER(s));
     self.waiting++;
     schedule();
     self.waiting--;

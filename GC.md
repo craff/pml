@@ -11,58 +11,30 @@ Goals:
 - a program without mutable data does not pay for a write barrier;
 - several threads can run in parallel, and none of them has to stop the others.
 
-The GC relies on two properties of PML:
-
-- **Values are immutable**, except lazy values and arrays. A block only
-  points to blocks that are older than itself, and two copies of an immutable
-  block can be used one for the other.
-- **The flow graph** tells, for each place in the program, all the blocks that
-  may be found there.
+**Values are immutable** in PML, except lazy values and arrays. A block only points to
+blocks that are older than itself, and two copies of an immutable block can be used one
+for the other. The GC relies on this.
 
 
 Blocks
 ------
 
 A value is a word: an odd integer (constructor without argument), or a pointer
-to a block. In the minor heaps, a word `W` is stored just before each block. The
-program never reads it:
+to a block. A word `W` is stored just before each block. The program never reads it:
 
-    W        scan code of the block, or its new address when it has been moved
+    W        size and kind of the block, or its new address when it has been moved
     ------
     fields   (with the index of the constructor in the first one, if needed)
 
-The *scan code* is a number in a table of functions produced by the compiler. The
-function visits the values of the block. It knows the size of the block and which
-fields are not values, so a block can contain machine integers or floats.
+The *kind* tells which fields are not values: none, the first one (index of the
+constructor, or address of the code of a closure), or the state of a lazy value. It also
+distinguishes the continuations and the static blocks. So the GC does not need to know
+the types: the blocks of a polymorphic function like `fold_left` describe themselves.
 
-`W` also contains a mark bit. Since the new address is written in `W`, and not in
-the fields, **the old copy of a block can still be read** by a program that has
-not seen the new address. The index of the constructor must be in the fields for
-the same reason.
-
-In the major heap, there is no `W` if the scan code of a block is always known
-from the place where its address is found.
-
-
-Polymorphism
-------------
-
-The scan code of a function like `fold_left` cannot know the type of its
-arguments, but we do not need to give it this type at run time. For each place (a
-field of a block, or a variable in a stack frame), the flow graph gives the
-blocks that may be there:
-
-- they all have the same scan code: it is written in the scan code of the block
-  or frame that contains this place;
-- there are several scan codes: it must be read in the block. The blocks which
-  may be in such a place keep a word `W` in the major heap.
-
-This is decided for each creation node of the graph, hence for all the blocks
-created there. For instance, if some unary integers are used in a polymorphic
-place, the blocks `S[n]` which may flow there keep `W`.
-
-A place that contains both machine integers and pointers is not possible: the
-integers have to be boxed when they flow to such a place.
+`W` also contains a mark for the minor GC, and a colour for the major one. Since the new
+address is written in `W`, and not in the fields, **the old copy of a block can still be
+read** by a program that has not seen the new address. The index of the constructor must
+be in the fields for the same reason.
 
 
 The stack

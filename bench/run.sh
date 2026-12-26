@@ -11,8 +11,8 @@ for f in bench/*.ml; do
   cp "$f" "$dir/$n.ml"
   ocamlopt -O3 -o "$dir/$n.ml.exe" "$dir/$n.ml" 2> "$dir/log" \
     || { cat "$dir/log"; exit 1; }
-  /usr/bin/time -o "$dir/t1" -f "%U %M" "$dir/$n.pml.exe" > "$dir/r1"
-  /usr/bin/time -o "$dir/t2" -f "%U %M" "$dir/$n.ml.exe" > "$dir/r2"
+  /usr/bin/time -o "$dir/t1" -f "%e %M" "$dir/$n.pml.exe" > "$dir/r1"
+  /usr/bin/time -o "$dir/t2" -f "%e %M" "$dir/$n.ml.exe" > "$dir/r2"
   cmp "$dir/r1" "$dir/r2" || exit 1
   printf "%-10s" "$n"
   for t in "$dir/t1" "$dir/t2"; do

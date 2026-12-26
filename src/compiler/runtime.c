@@ -90,7 +90,6 @@ typedef struct {
   int id;
   int active, static_;        /* its minor heaps, or -1 */
   word horizon;               /* see [heaps] */
-  unsigned phase;             /* odd when it copies blocks */
   char *base;                 /* bottom of the stack for [save] */
   val restored;
   val root;                   /* another value that the GC must visit */
@@ -171,6 +170,7 @@ static struct {
   int stopping;               /* a thread collects all the heaps, or waits for it */
   int hungry;                 /* a new task can be started now */
   int copying;                /* number of threads that copy blocks (atomic) */
+  int waiting;                /* number of threads that wait for them (atomic) */
   long started;               /* number of tasks started by the workers */
   pthread_mutex_t mutex;
   pthread_cond_t all_stopped, resume, work, done;
@@ -897,29 +897,31 @@ static size_t trichotomy(thread *t, size_t size, double rate) {
 }
 
 /* A thread that has seen the copy of a block must not use it before what it contains
-   is copied too. A thread never waits when it copies. The copies seen by a private
-   collection are finished, because the threads that made them have no horizon. */
+   is copied too, maybe by other threads: it waits until nobody copies, and no new copy
+   starts in the meantime. A thread never waits when it copies. A private collection does
+   not see unfinished copies, and nobody sees its own ones. */
 static void wait_copies(void) {
   if (self.alone) return;
   FENCE();
   if (!LOAD(&world.copying)) return;
-  THREADS(t) {
-    if (t == &self) continue;
-    unsigned p = LOAD(&t->phase);
-    while ((p & 1) && LOAD(&t->phase) == p) sched_yield();
-  }
+  __atomic_add_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
+  while (__atomic_load_n(&world.copying, __ATOMIC_SEQ_CST)) sched_yield();
+  __atomic_sub_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
 }
 
-static void start_copies(void) {
-  if (world.nb == 1) return;
-  __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
-  __atomic_add_fetch(&self.phase, 1, __ATOMIC_SEQ_CST);
-}
 static void end_copies(void) {
-  if (world.nb == 1) return;
-  __atomic_add_fetch(&self.phase, 1, __ATOMIC_SEQ_CST);
+  if (self.alone) return;
   __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
   wait_copies();
+}
+static void start_copies(void) {
+  if (self.alone) return;
+  for (;;) {
+    __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&world.waiting, __ATOMIC_SEQ_CST)) return;
+    __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+    while (LOAD(&world.waiting)) sched_yield();
+  }
 }
 
 /* Collect the minor heaps of [t]: this thread or a stopped one. The other threads

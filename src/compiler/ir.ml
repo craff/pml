@@ -14,6 +14,7 @@ type const =
   | CClos of string        (** constant closure of a function *)
   | CCode of string        (** address of a function *)
   | CGlob of string * string (** file and name of a global variable *)
+  | CNum  of int64         (** machine integer *)
 
 type var =
   { id            : int
@@ -26,6 +27,7 @@ type valu =
   | Lam  of lam
   | Con  of Flow.t * int * valu option
   | Rec  of Flow.t * (int * valu) list (** live fields with their positions *)
+  | Num  of int64                      (** machine integer *)
   | Unit                               (** or dead value *)
 
 and lam =
@@ -48,6 +50,9 @@ and term =
   | Case  of Flow.t * valu * (string * var * term) list
   | Prnt  of string
   | Clock of valu * valu (** zero, and its successor *)
+  | Oper  of Prim.op * valu list * (valu * valu) option
+  (** for a test, the values of [true] and [false] *)
+  | Nat   of valu * valu * valu (** machine integer, zero, and its successor *)
   | Fail  of string
 
 and glob =
@@ -100,8 +105,8 @@ let rec valu info env v : valu = match v with
      if f <> g.gfile && not (List.mem g.gfile (Hashtbl.find_all info.deps f)) then
        Hashtbl.add info.deps f g.gfile;
      Glob g
-  | VScis
-  | VNumb _      -> Unit
+  | VScis        -> Unit
+  | VNumb n      -> Num n
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -172,7 +177,16 @@ and term info env t : term = match t with
        | _                                        -> Case(k, valu info env v, bs)
      end
   | TPrnt(s)      -> Prnt s
-  | TOper _       -> Fail "the machine integers are not implemented"
+  | TOper(_,o,vs,p) ->
+     let vs = List.map (valu info env) vs in
+     let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
+     begin
+       match (o, vs) with
+       | (Prim.To_nat, [v])          ->
+          Nat(v, valu info env zero, valu info env (succ zero))
+       | (Prim.(Lt | Leq | Eq), _)   -> Oper(o, vs, Some (bool "true", bool "false"))
+       | _                           -> Oper(o, vs, None)
+     end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
 (* The arguments are evaluated from right to left, then the function. *)
@@ -250,6 +264,7 @@ let rec fvs_valu v acc = match v with
   | Rec(_,fs)    -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc fs
   | Con(_,_,None)
   | Glob _
+  | Num _
   | Unit         -> acc
 
 (* The result is kept, and the variables that became constants are removed. *)
@@ -279,6 +294,8 @@ and fvs_term t acc = match t with
   | Case(_,v,bs)  ->
      let fn acc (_,x,t) = under [x] (fvs_term t) acc in
      List.fold_left fn (fvs_valu v acc) bs
+  | Oper(_,vs,_)  -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Nat(v,_,_)    -> fvs_valu v acc
   | Prnt _
   | Clock _
   | Fail _        -> acc
@@ -298,6 +315,7 @@ let constant : valu -> const option = fun v -> match v with
   | Glob g          -> Some (glob_expr g)
   | Lam l           -> if closed l then Some (clos_expr l) else None
   | Con(_,n,None)   -> Some (CAtom n)
+  | Num n           -> Some (CNum n)
   | Unit            -> Some CUnit
   | Con(_,_,Some _)
   | Rec _           -> None
@@ -325,6 +343,8 @@ let rec find_const : term -> const option = fun t -> match t with
      List.iter (fun (_,_,t) -> ignore (find_const t)) l; None
   | Prnt _
   | Clock _
+  | Oper _
+  | Nat _
   | Fail _      -> None
 
 and find_const_valu v = match v with
@@ -334,6 +354,7 @@ and find_const_valu v = match v with
   | Var _
   | Glob _
   | Con(_,_,None)
+  | Num _
   | Unit          -> ()
 
 (** {5 Arity of functions} *)

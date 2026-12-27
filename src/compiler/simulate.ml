@@ -8,6 +8,7 @@ module I = Map.Make(Int)
 
 type value =
   | VUnit
+  | VNum of int64
   | VCon of string * value
   | VRec of record
   | VFun of lam * env ref
@@ -70,12 +71,17 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     | Var x           -> I.find x.id env
     | Glob g          -> glob g
     | Unit            -> VUnit
+    | Num n           -> VNum n
     | Lam l           ->
        if l.laz = NoLz then VFun(l, ref env) else VLaz(l, ref env, ref None)
     | Con(k,_,w)      ->
        let c = match k with Flow.Con(_,c) -> c | _ -> "" in
        VCon(c, match w with Some w -> valu env w | None -> VUnit)
     | Rec(k,fs)       -> build env v k (List.map (fun (i,v) -> (i, valu env v)) fs)
+
+  and number env v = match deref (valu env v) with
+    | VNum n -> n
+    | _      -> raise (Stop "bad number")
 
   and term : env -> term -> (value -> value) -> value = fun env t k -> match t with
     | Valu v       -> k (valu env v)
@@ -90,6 +96,17 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
          match I.find x.id env with VSav k -> k v | _ -> raise (Stop "bad restore"))
     | Prnt _       -> k VUnit
     | Clock _      -> let n = !clock in clock := VCon("S", n); k n
+    | Oper(o,vs,l) ->
+       let r = match Prim.eval Prim.U64 o (List.map (number env) vs) with
+         | Some (Prim.Numb n) -> VNum n
+         | Some (Prim.Bool b) ->
+            let (t, f) = Option.get l in valu env (if b then t else f)
+         | None               -> raise (Stop "bad operation")
+       in
+       k r
+    | Nat(v,_,_)   ->
+       let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in
+       k (fn (number env v) (VCon("Zero", VUnit)))
     | Fail s       -> raise (Stop s)
     | Proj(_,v,l)  ->
        (match deref (valu env v) with

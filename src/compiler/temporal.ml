@@ -171,6 +171,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   and valu ?con fn env branch loc at dest v = match v with
     | Var x           -> use (I.find x.id env) { (flow fn at branch loc) with targets = [dest] }
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
+    | Num _
     | Unit            -> dest.shape <- Other
     | Con(_,_,None)   -> dest.shape <- Other
     | Con(k,n,Some v) ->
@@ -238,6 +239,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Rest(x,t)    -> term fn env branch stop loc (I.find x.id env) t
     | Prnt _
     | Clock _
+    | Oper _
+    | Nat _
     | Fail _       -> dest.shape <- Other
     | Proj(k,v,l)  ->
        let loc = match k with Flow.Prj(l,_) -> l | _ -> loc in
@@ -504,7 +507,7 @@ let analyse : all:bool -> info -> calls
     | Rest(_,t)             -> term t
     | Case(_,v,l)           ->
        valu v; List.iter (fun (_,x,t) -> Hashtbl.replace names x.id x; term t) l
-    | Prnt _ | Clock _ | Fail _ -> ()
+    | Prnt _ | Clock _ | Oper _ | Nat _ | Fail _ -> ()
   in
   List.iter (fun g -> term g.gterm) !(info.defs);
   (* first choose the old record with the smallest number of changes, then test it with

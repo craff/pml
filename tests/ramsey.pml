@@ -98,10 +98,10 @@ def cst⟨c:ι⟩ : ι = fun x { c }
 def yes : ι = fun l x { true }
 
 // All the pairs have the color [c].
-type mono⟨a,f:ι,c:ι⟩ = hist⟨elt⟨a,oks⟨f,c⟩,cst⟨c⟩,c⟩,[]⟩
+type one_color⟨a,f:ι,c:ι⟩ = hist⟨elt⟨a,oks⟨f,c⟩,cst⟨c⟩,c⟩,[]⟩
 
 val ramsey2 : ∀a, ∀f∈(a ⇒ a ⇒ bool), stream⟨a⟩
-                → either⟨mono⟨a,f,true⟩,mono⟨a,f,false⟩⟩ =
+                → either⟨one_color⟨a,f,true⟩,one_color⟨a,f,false⟩⟩ =
   fun f s {
     let a such that f : a ⇒ a ⇒ bool;
     let color1 : color⟨a,oks⟨f,true⟩,oks⟨f,false⟩,cst⟨true⟩,cst⟨false⟩⟩ = fun a1 s {

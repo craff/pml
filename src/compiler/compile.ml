@@ -1761,7 +1761,7 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   if !temporal then print_temporal info else
   let to_file fn =
     let ch = open_out fn in
-    print info ch; close_out ch
+    print (Special.run info) ch; close_out ch
   in
   if Filename.check_suffix fn ".ll" then to_file fn
   else

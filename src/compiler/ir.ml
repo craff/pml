@@ -59,7 +59,7 @@ and glob =
   { gname          : string
   ; gfile          : string
   ; gpos           : int
-  ; gterm          : term
+  ; mutable gterm  : term
   ; mutable gconst : const option }
 
 let new_id = let c = ref 0 in fun () -> incr c; !c

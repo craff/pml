@@ -4,6 +4,7 @@
     which has node [g]. *)
 
 open Pacomb
+module Eff = Effect
 open Effect
 open Output
 
@@ -25,6 +26,7 @@ type t =
   | Var of loc * string (** variable bound by a function or a case *)
   | Ann of loc (** arrow, product or sum written in a type *)
   | Non        (** empty record, or value which is not followed *)
+  | Pure       (** functions linked to this node have no effect, except [print] *)
 
 (** Without position, we always get a new node. *)
 let loc : Pos.pos -> loc =
@@ -64,6 +66,18 @@ let sub : t -> t -> unit = fun f g ->
 
 let eq : t -> t -> unit = fun f g -> sub f g; sub g f
 
+(** Functions with their effects, which are only known at the end of the definition. *)
+let effects : (t * Eff.t) list ref = ref []
+
+let add_effects : t -> Eff.t -> unit = fun f e ->
+  UTimed.(effects := (f,e) :: !effects)
+
+let end_effects : unit -> unit = fun () ->
+  let effect e = has Loop e || has CallCC e in
+  let bad = List.filter_map (fun (f,e) -> if effect e then Some f else None) !effects in
+  List.iter (fun (f,_) -> if not (List.mem f bad) then sub f Pure) !effects;
+  effects := []
+
 (** Type variables are identified by the position of their quantifier. When two
     quantified types are equal, their variables are linked. *)
 let links : (loc * loc) list ref = ref []
@@ -83,6 +97,7 @@ let print : Format.formatter -> t -> unit = fun ch f ->
     | Var (l,c) -> ("var " ^ c, l)
     | Ann l     -> ("type ", l)
     | Non       -> ("_", ("",0,0))
+    | Pure      -> ("pure", ("",0,0))
   in
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e

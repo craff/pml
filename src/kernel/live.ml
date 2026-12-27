@@ -21,14 +21,75 @@ let value_id : value -> Flow_abs.def = fun d ->
 
 let is_unit = function VReco(_,m) -> A.length m = 0 | _ -> false
 
-(** Terms that we do not need to evaluate when their result is not used, because they
-    do not call any function. *)
-let rec erasable t = match t with
-  | TValu _ | TProj _           -> true
+(** Terms that we do not need to evaluate when their result is not used: they only call
+    functions without effects, for the applications that satisfy [pure]. *)
+let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
+  let erasable = erasable pure in
+  match t with
+  | TValu _ | TProj _            -> true
   | TAppl(_,TValu(VLAbs(_,b)),u) -> erasable u && erasable (snd (unbind b))
+  | TAppl(k,t,u)                 -> pure k && erasable t && erasable u
+  | TFrce(k,t)                   -> pure k && erasable t
   | TCase(_,_,m)                 ->
      A.for_all (fun _ b -> erasable (snd (unbind b))) m
   | _                            -> false
+
+(** Applications of functions without effects. The effects come from the typing, except
+    [print]: we search the functions that may print, or call another one that may. *)
+let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_term)
+    -> e_term list -> Flow.t -> bool =
+  fun edges users def roots ->
+  let pure = Hashtbl.create 1001 in
+  List.iter (fun (f,g) -> if g = Flow.Pure then Hashtbl.replace pure f ()) edges;
+  let funs = Hashtbl.create 1001 in  (* functions of each application *)
+  let calls = Hashtbl.create 1001 in (* functions around each application *)
+  let bad = Hashtbl.create 101 in    (* functions that print *)
+  let defs = Hashtbl.create 101 in
+  let rec valu fs v = match v with
+    | VVari _ | VScis -> ()
+    | VLAbs(k,b)      -> func k; term [k] (snd (unbind b))
+    | VLazy(k,_,r)    ->
+       func k; (match !r with Frz t -> term [k] t | Val v -> valu [k] v)
+    | VCons(_,_,v)    -> valu fs v
+    | VReco(_,m)      -> A.iter (fun _ v -> valu fs v) m
+    | VVdef(d)        ->
+       let id = value_id d in
+       if not (Hashtbl.mem defs id) then (Hashtbl.add defs id (); term [] (def d))
+  and func k = List.iter (fun u -> Hashtbl.add funs u k) (users k)
+  and call fs k = List.iter (fun f -> Hashtbl.add calls k f) fs
+  and term fs t = match t with
+    | TVari _ | TClck _ -> ()
+    | TValu v           -> valu fs v
+    (* the body of a redex is a part of the function around it *)
+    | TAppl(k,TValu(VLAbs(l,b)),u) ->
+       call fs k; func l; term (l::fs) (snd (unbind b)); term fs u
+    | TAppl(k,t,u)      -> call fs k; term fs t; term fs u
+    | TFrce(k,t)        -> call fs k; term fs t
+    | TDelm t           -> term fs t
+    | TFixY b           -> valu fs (snd (unbind b))
+    | TMAbs b           -> term fs (snd (unbind b))
+    | TName(s,t)        -> stac fs s; term fs t
+    | TProj(_,v,_)      -> valu fs v
+    | TCase(_,v,m)      -> valu fs v; A.iter (fun _ b -> term fs (snd (unbind b))) m
+    | TPrnt _           -> List.iter (fun k -> Hashtbl.replace bad k ()) fs
+  and stac fs s = match s with
+    | SVari _ | SEpsi -> ()
+    | SPush(k,v,s)    -> call fs k; valu fs v; stac fs s
+    | SFram(k,t,s)    -> call fs k; term fs t; stac fs s
+  in
+  List.iter (term []) roots;
+  let todo = Queue.create () in
+  Hashtbl.iter (fun k () -> Queue.add k todo) bad;
+  while not (Queue.is_empty todo) do
+    let mark f =
+      if not (Hashtbl.mem bad f) then (Hashtbl.add bad f (); Queue.add f todo)
+    in
+    let fn u = List.iter mark (Hashtbl.find_all calls u) in
+    List.iter fn (users (Queue.pop todo))
+  done;
+  fun k ->
+    let fs = Hashtbl.find_all funs k in
+    fs <> [] && List.for_all (fun f -> Hashtbl.mem pure f && not (Hashtbl.mem bad f)) fs
 
 (** Is it the argument of [update] ? *)
 let is_update b = Bindlib.binder_name b = Flow.update
@@ -49,8 +110,10 @@ type t =
       flows to a variable is also a son of the parents of the variable. *) }
 
 (** [def] gives the term used for the values already defined. *)
-let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
-  fun users_of def roots ->
+let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_term)
+    -> e_term list -> t =
+  fun edges users_of def roots ->
+  let pure = pure_calls edges users_of def roots in
   let res = { nodes = Hashtbl.create 1001 ; defs = Hashtbl.create 101
             ; parts = Hashtbl.create 1001
             ; sons = Hashtbl.create 1001 } in
@@ -179,7 +242,7 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
     | TAppl(k,t,u)  ->
        let arg = part k "arg" (fun () -> term fs u) in
        let update = match t with TValu(VLAbs(_,b)) -> is_update b | _ -> false in
-       if update || not (erasable u) then arg ();
+       if update || not (erasable pure u) then arg ();
        user k (function
            | Flow.Lam _ as f -> when_needed (Flow.var f "") arg
            | _               -> ());
@@ -238,7 +301,7 @@ let check : Flow_abs.edges -> unit = fun edges ->
     begin
       let users = Flow.users edges in
       let def d = TValu(Lazy.force d.value_eval) in
-      let live = compute users def !roots in
+      let live = compute edges users def !roots in
       let dead (k, c) b l = if b then l else (k, c) :: l in
       let dead = List.sort compare (Hashtbl.fold dead live.parts []) in
       List.iter (fun (k,c) -> Flow.(log_flw "%a: %s is dead" print k c)) dead;

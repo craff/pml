@@ -1349,8 +1349,14 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   (* we only use the edges of accessible definitions *)
   let rec fixpoint ids =
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
+<<<<<<< Updated upstream
     let users = Flow.users (List.concat_map snd (List.filter fn edges)) in
     let live = Live.compute users def roots_t in
+=======
+    let edges = List.concat_map snd (List.filter fn edges) in
+    let users = Flow.users edges in
+    let live = Live.compute edges users def roots_t in
+>>>>>>> Stashed changes
     let news = List.filter (fun id -> not (Hashtbl.mem ids id))
                  (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
     List.iter (fun id -> Hashtbl.add ids id ()) news;

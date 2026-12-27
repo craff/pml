@@ -746,7 +746,7 @@ let print_llvm :
     | Seq(i,c)           ->
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
        let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
-       (* the fields are given with their types *)
+       (* the fields are read after a possible GC, and given with their types *)
        let alloc x n kind fs =
          let hp =
            if reserved then hp else
@@ -758,6 +758,7 @@ let print_llvm :
                (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
                (fun () -> hp)
          in
+         let fs = List.map (fun (i,f) -> (i, f ())) fs in
          pr "  store i64 %d, ptr %s\n" (word n kind) hp;
          let p = set "getelementptr ptr, ptr %s, i64 1" hp in
          List.iter (fun (i,v) ->
@@ -811,8 +812,8 @@ let print_llvm :
             pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" p i v) fs;
           bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
-          alloc x n kind (List.map (fun (i,o) -> (i, gc ^ " " ^ value env o)) fs)
-       | Box(x,o)   -> alloc x 1 Skip [(0, "i64 " ^ numb env o)]
+          alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
+       | Box(x,o)   -> alloc x 1 Skip [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o) -> bind x (set "load i64, %s %s" gc (value env o))
        | Prim(x,o,os,res) ->
           let v = set "%s i64 %s" (llvm_prim o) (String.concat ", " (List.map (numb env) os)) in

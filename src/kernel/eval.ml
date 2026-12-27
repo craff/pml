@@ -106,14 +106,10 @@ let runtime_error : type a. string -> a =
 
 
 let read_clock =
-  let clock = ref 0 in
-  let rec fn = function
-    | 0 -> VCons(Flow.Non, "Zero", VReco(Flow.Non, A.empty))
-    | n -> assert(n>0); VCons(Flow.Non, "S", fn (n-1))
-  in
+  let clock = ref (VCons(Flow.Non, "Zero", VReco(Flow.Non, A.empty))) in
   (fun () ->
-    let r = fn !clock in
-    incr clock;
+    let r = !clock in
+    clock := VCons(Flow.Non, "S", r);
     r)
 
 (* The node of the construction of a value. *)
@@ -128,9 +124,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TValu(VVdef(d))   , pi         ) -> eval (TValu(Lazy.force d.value_eval)) pi
   | (TValu(VLAbs(f,b)) , SPush(k,v,pi)) ->
      Flow.use f k; Flow.use (node v) (Flow.var f ""); eval (subst b v) pi
-  | (TClck(v)          , pi         ) ->
-     eval t (SPush(Flow.Non, VReco(Flow.Non, A.add "1" (read_clock ())
-                        (A.add "2" v A.empty)), pi))
+  | (TClck(_)          , pi         ) -> eval (TValu(read_clock ())) pi
   | (TValu(VLazy(f,_,e)) , SPush(k,_,pi)) ->
      Flow.use f k;
      let v =
@@ -149,18 +143,17 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TProj(k,VReco(f,m),l), pi      ) ->
        Flow.use f k;
        begin
-        try
-          let v = A.find l m in
-          Flow.find f l (node v);
-          eval (TValu v) pi
-        with Not_found -> runtime_error "Unknown record field"
+        match A.find l m with
+        | v                   -> Flow.find f l (node v); eval (TValu v) pi
+        | exception Not_found -> runtime_error "Unknown record field"
       end
   | (TCase(k,VVdef(d),m), pi        ) -> eval (TCase(k,Lazy.force d.value_eval,m)) pi
   | (TCase(k,VCons(f,c,v),m), pi    ) ->
       Flow.use f k; Flow.use (node v) (Flow.var k c); Flow.find f c (node v);
       begin
-        try eval (subst (A.find c m) v) pi
-        with Not_found -> runtime_error "Unknown constructor"
+        match A.find c m with
+        | b                   -> eval (subst b v) pi
+        | exception Not_found -> runtime_error "Unknown constructor"
       end
   | (TPrnt(s)          , pi         ) ->
      begin

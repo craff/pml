@@ -16,9 +16,9 @@ module S = Set.Make(String)
 module M = Map.Make(String)
 module I = Map.Make(Int)
 
-(** A block for a record: its size, and the index of the constructor written in its
+(** A block for a record: its size with the number of raw integers, and the index of the constructor written in its
     header, if this index is used. *)
-type block = { size : int; index : int option }
+type block = { size : int * int; index : int option }
 
 type shape =
   | Nothing

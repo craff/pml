@@ -47,6 +47,7 @@ and term =
   | Proj  of Flow.t * valu * string
   | Case  of Flow.t * valu * (string * var * term) list
   | Prnt  of string
+  | Clock of valu * valu (** zero, and its successor *)
   | Fail  of string
 
 and glob =
@@ -164,7 +165,7 @@ and term info env t : term = match t with
      in
      Case(k, v, A.fold fn m [])
   | TPrnt(s)      -> Prnt s
-  | TClck(_)      -> Fail "the clock is not implemented"
+  | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
 (* The arguments are evaluated from right to left, then the function. *)
 and appl info env args t = match t with
@@ -270,6 +271,7 @@ and fvs_term t acc = match t with
      let fn acc (_,x,t) = under [x] (fvs_term t) acc in
      List.fold_left fn (fvs_valu v acc) bs
   | Prnt _
+  | Clock _
   | Fail _        -> acc
 
 let closed l = fvs_lam l [] = []
@@ -313,6 +315,7 @@ let rec find_const : term -> const option = fun t -> match t with
      find_const_valu v;
      List.iter (fun (_,_,t) -> ignore (find_const t)) l; None
   | Prnt _
+  | Clock _
   | Fail _      -> None
 
 and find_const_valu v = match v with

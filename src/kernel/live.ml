@@ -160,7 +160,9 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
            | _             -> ());
        valu fs v
     | TPrnt(_)      -> ()
-    | TClck(v)      -> valu fs v
+    | TClck(_)      ->
+       valu fs (succ zero);
+       son (Flow.clock "S") "S" (succ zero)
   and stac : Flow.t list -> e_stac -> unit = fun fs s ->
     match s with
     | SVari(_)      -> ()

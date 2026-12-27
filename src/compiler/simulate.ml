@@ -35,6 +35,7 @@ exception Stop of string
 let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
   let stats = { built = 0; reused = 0; errors = 0 } in
   let globals = Hashtbl.create 101 in
+  let clock = ref (VCon("Zero", VUnit)) in
   let rec deref v = match v with VRef r -> deref !r | _ -> v in
   let version b i = try Hashtbl.find b.versions i with Not_found -> 0 in
   let build env v node values =
@@ -88,6 +89,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
        term env t (fun v ->
          match I.find x.id env with VSav k -> k v | _ -> raise (Stop "bad restore"))
     | Prnt _       -> k VUnit
+    | Clock _      -> let n = !clock in clock := VCon("S", n); k n
     | Fail s       -> raise (Stop s)
     | Proj(_,v,l)  ->
        (match deref (valu env v) with

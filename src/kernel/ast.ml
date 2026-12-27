@@ -724,12 +724,13 @@ let eq_true : pos -> tbox -> pbox =
 
 (** {5 Useful types} *)
 
-let nat : pbox =
+(** Type of the numbers given by the clock. *)
+let clock_nat : pbox =
   fixm no_pos P (conv no_pos) (Pos.none "nat") (fun r ->
       let m = A.add "Zero" (no_pos, strict_prod no_pos Flow.Non A.empty)
                 (A.add "S" (no_pos, vari no_pos r) A.empty)
       in
-      dsum no_pos (Flow.ann no_pos) m) (box Nil)
+      dsum no_pos Flow.clock_type m) (box Nil)
 
 let pair a b : pbox =
   let m = A.add "1" (no_pos, a) (A.add "2" (no_pos, b) A.empty) in
@@ -739,7 +740,7 @@ let ac_right a v =
   unbox (exis no_pos (Pos.none "n") V (fun n ->
              let n = vari no_pos n in
              let psi_n = valu no_pos (happ no_pos V (cpsi no_pos) n) in
-             rest no_pos (memb no_pos (valu no_pos n) nat)
+             rest no_pos (memb no_pos (valu no_pos n) clock_nat)
                (equiv psi_n true (valu no_pos (box v)))))
 
 (** {5 useful functions} *)

@@ -1762,9 +1762,24 @@ NOINLINE void pml_restore(char *hp, val k, val v) {
 }
 void pml_add_static(val *p) { add_static(p, sizeof(val)); }
 
+/* The next number of the clock, or null at the beginning. */
+static val the_clock;
+
+/* The result is the number of the clock, which is put in the field [i] of its successor
+   [s]. This is atomic, because two threads must have different numbers. */
+val pml_tick(val zero, val s, long i) {
+  if (world.nb > 1 && !IS_ATOMIC(s)) s = promote(s);
+  for (;;) {
+    val c = LOAD(&the_clock), n = c ? c : zero;
+    if (!IS_ATOMIC(s)) SET(F(s) + i, n);
+    if (CAS(&the_clock, &c, s)) return n;
+  }
+}
+
 void pml_main(char *hp);
 int main(int argc, char **argv) {
   pml_init(argv);
+  pml_add_static(&the_clock);
   pml_main(self.hp);
   exit(0);
 }

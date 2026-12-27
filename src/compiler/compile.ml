@@ -735,7 +735,13 @@ let print_llvm :
     let part i raw =
       let i = if takes then i + 1 else i in
       let v = if takes || nb > 1 then set "extractvalue %s %s, %d" ty r i else r in
-      if raw then set "bitcast double %s to i64" v
+      if raw then
+        begin
+          (* LLVM would remove an unused result, which is wrong if the function ends with
+             [musttail]: this instruction is empty, but it uses the result *)
+          pr "  call void asm sideeffect \"\", \"X\"(double %s) #1\n" v;
+          set "bitcast double %s to i64" v
+        end
       else if takes then set "call %s @here(%s %s) #1" gc gc v
       else v
     in

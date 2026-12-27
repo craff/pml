@@ -10,7 +10,7 @@ val t3 : 2u64 - 3u64 ≡ 18446744073709551615u64 = qed
 val t4 : 100u64 / 7u64 ≡ 14u64 = qed
 val t5 : 100u64 % 7u64 ≡ 2u64 = qed
 val t6 : 9223372036854775808u64 < 9223372036854775809u64 = qed
-val t7 : (3u64 == 4u64) ≡ false = qed
+val t7 : (3u64 =? 4u64) ≡ false = qed
 
 val ¬ bad1 : 3u64 + 1u64 ≡ 5u64 = qed
 val ¬ bad2 : 1u64 / 0u64 ≡ 0u64 = qed

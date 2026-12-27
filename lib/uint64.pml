@@ -25,14 +25,14 @@ infix (/) = div priority 2 left associative
 infix (%) = mod priority 2 left associative
 infix (≤) = leq priority 5 non associative
 infix (<) = lt priority 5 non associative
-infix (==) = eq priority 5 non associative
+infix (=?) = eq priority 5 non associative
 
 val (+)  : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_add
 val (-)  : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_sub
 val (*)  : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_mul
 val (≤)  : uint64 ⇒ uint64 ⇒ bool   = primitive uint64_leq
 val (<)  : uint64 ⇒ uint64 ⇒ bool   = primitive uint64_lt
-val (==) : uint64 ⇒ uint64 ⇒ bool   = primitive uint64_eq
+val (=?) : uint64 ⇒ uint64 ⇒ bool   = primitive uint64_eq
 
 type pos64 = ∃n, n∈(uint64 | 0u64 < n)
 
@@ -53,7 +53,7 @@ val to_nat_zero : to_nat 0u64 ≡ Zero = axiom
 val to_nat_succ : ∀x∈uint64, 0u64 < x ⇒ to_nat x ≡ succ (to_nat (x - 1u64)) =
   fun x h { axiom }
 
-val eq_nat  : ∀x y∈uint64, (x == y) ≡ nat_eq (to_nat x) (to_nat y) =
+val eq_nat  : ∀x y∈uint64, (x =? y) ≡ nat_eq (to_nat x) (to_nat y) =
   fun x y { axiom }
 
 val leq_nat : ∀x y∈uint64, (x ≤ y) ≡ (to_nat x ≤ₙ to_nat y) =

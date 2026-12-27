@@ -2208,6 +2208,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        Typ_FixY(p)
     (* μ-abstraction. *)
     | MAbs(b)     ->
+       if not Effect.(present CallCC ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect CallCC);
        let (eps, ctx_names) = swit ctx.ctx_names b c in
        let ctx = { ctx with ctx_names } in
        let t = bndr_subst b eps.elt in

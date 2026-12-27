@@ -14,6 +14,7 @@ type const =
   | CCode of string        (** address of a function *)
   | CGlob of string * string (** file and name of a global variable *)
   | CNum  of int64         (** machine integer *)
+  | CRaw                   (** instead of a value, when there is a raw integer *)
 
 type var =
   { id            : int

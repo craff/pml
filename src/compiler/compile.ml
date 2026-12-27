@@ -141,7 +141,7 @@ type call =
   { fn    : callee
   ; args  : op list
   ; raws  : op list        (** arguments that are raw integers *)
-  ; raw   : bool           (** is the result a raw integer ? *)
+  ; res   : Repr.kind
   ; alloc : [ `Yes | `No | `Fun of string ]
   (** may this call allocate ? If it depends on a function, we give its name *) }
 
@@ -160,7 +160,7 @@ type instr =
   | Alloc of string * (int * int) * kind * (int * op) list
   (** variable, number of values and of raw integers, kind, fields that are values *)
   | Store of string * int * op
-  | Call  of string option * call
+  | Call  of string list * call                (** one or two variables, see [parts] *)
   | Print of string
   | Lazy  of string * op                       (** set the value of a lazy block *)
   | Value of string * op                       (** get the value of a lazy block *)
@@ -175,6 +175,12 @@ type instr =
   (** the same after the values, with a position modulo the number of raw integers *)
   | Arg_raw of string * op                     (** the first word, if it may be atomic *)
   | Fill  of string * int * op                 (** write a raw integer *)
+  | Load_mixed of string * string * op * int * int * bool
+  (** Value and raw integer, one of them is used. Position in the block and in the mask,
+      and is it possibly atomic ? *)
+  | Fill_mixed of string * int * int * op * op (** write one of them, in a new block *)
+  | Open  of string * string * op
+  (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op                       (** block with a raw integer *)
   | Prim  of string * Prim.op * op list * (op * op) option
   (** Operation on raw integers. For a test, the values of the result. *)
@@ -193,13 +199,15 @@ type test =
   | Done    of op                              (** lazy value already computed *)
   | Taken   of op                              (** another thread computes it *)
   | Zero    of op                              (** raw integer *)
+  | Is_raw  of op                              (** is there an integer instead ? *)
 
 type code =
-  | Ret    of op
+  | Ret    of op list                          (** see [parts] *)
   | Tail   of call
-  | Yield  of op                               (** result of a [Join] *)
+  | Yield  of op list                          (** result of a [Join] *)
   | Seq    of instr * code
-  | Join   of string * bool * code * code      (** is the variable a raw integer ? *)
+  | Join   of (string * bool) list * code * code
+  (** variables, are they raw integers ? *)
   | If     of (test * code) list * code      (** last: if all the tests are false *)
   | Switch of tag * op * (int * code) list
   (** the last one is the default case *)
@@ -210,15 +218,21 @@ type low_fun =
   { name   : string
   ; params : string list
   ; raws   : string list (** parameters that are raw integers *)
-  ; raw    : bool        (** is the result a raw integer ? *)
+  ; res    : Repr.kind
   ; env    : bool        (** is the closure an argument ? *)
   ; where  : string      (** comment *)
   ; code   : code
   ; closed : const option (** constant closure *)
   ; lazy_  : laz }
 
+(** The registers for a kind: do they contain raw integers ? *)
+let parts : Repr.kind -> bool list = fun k -> match k with
+  | Word  -> [false]
+  | Raw   -> [true]
+  | Mixed -> [false; true]
+
 let test_op t = match t with
-  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o | Zero o -> o
+  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o | Zero o | Is_raw o -> o
 
 (** All the branches of a test. *)
 let branches c = match c with
@@ -256,7 +270,7 @@ let allocating : low_fun list -> string -> bool = fun funs ->
         | Call(_,c) -> call c
         | _         -> false) || code c
     | Tail c      -> call c
-    | Join(_,_,c,d) -> code c || code d
+    | Join(_,c,d) -> code c || code d
     | If _ | Switch _ -> List.exists code (branches c)
     | Ret _ | Yield _ | Abort _ | Throw _ -> false
   in
@@ -275,16 +289,18 @@ let uses : string -> code -> bool = fun x c ->
   let op o = o = Loc x in
   let call (c : call) = List.exists op (c.args @ c.raws) in
   let rec code c = match c with
-    | Ret o | Yield o -> op o
+    | Ret l | Yield l -> List.exists op l
     | Tail c          -> call c
     | Seq(i,c)        -> instr i || code c
-    | Join(_,_,c,d)     -> code c || code d
+    | Join(_,c,d)     -> code c || code d
     | If _ | Switch _ -> List.exists op (tested c) || List.exists code (branches c)
     | Abort _         -> false
     | Throw(k,o)      -> k = x || op o
   and instr i = match i with
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
-    | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o) -> op o
+    | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
+    | Load_mixed(_,_,o,_,_,_) | Open(_,_,o) -> op o
+    | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
     | Prim(_,_,os,None)       -> List.exists op os
     | Prim(_,_,os,Some(t,f))  -> List.exists op (t::f::os)
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
@@ -320,15 +336,15 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
      let rec push c = match c with
        | Seq(j,c) when free && not (uses x (Seq(j, Abort ""))) ->
           Option.map (fun c -> Seq(j,c)) (push c)
-       | Join(y,r,c,d) when free && not (uses x c) ->
-          Option.map (fun d -> Join(y,r,c,d)) (push d)
+       | Join(y,c,d) when free && not (uses x c) ->
+          Option.map (fun d -> Join(y,c,d)) (push d)
        | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o) | Unbox(_,o,_)
               | Dyn_raw(_,o,_) | Arg_raw(_,o)) as j, c)
             when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
        | Seq(Call(_,cl) as j, c)
             when not (may_alloc allocates cl) && not (List.mem (Loc x) (cl.args @ cl.raws)) ->
           Option.map (fun c -> Seq(j,c)) (push c)
-       | Join(y,r,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,r,c,d)) (push c)
+       | Join(y,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,c,d)) (push c)
        | If _ | Switch _ when not (List.mem (Loc x) (tested c))
                            && not (List.for_all (uses x) (branches c)) ->
           let fn c =
@@ -340,7 +356,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
      in
      (match push c with Some c -> c | None -> Seq(i,c))
   | Seq(i,c)    -> Seq(i, sink c)
-  | Join(x,r,c,d) -> Join(x, r, sink c, sink d)
+  | Join(x,c,d) -> Join(x, sink c, sink d)
   | If _ | Switch _ -> map_branches sink c
   | Ret _ | Tail _ | Yield _ | Abort _ | Throw _ -> c
 
@@ -468,11 +484,11 @@ let in_registers = 5
     The other ones are in blocks. *)
 let raw_registers = 4
 
-let split_raws raw l =
-  let fn (l1,l2) x =
-    if raw x && List.length l1 < raw_registers then (x::l1,l2) else (l1,x::l2) in
-  let (l1, l2) = List.fold_left fn ([],[]) l in
-  (List.rev l1, List.rev l2)
+(** Kind for each argument: there are not enough registers for all the raw integers. *)
+let limit_raws : Repr.kind list -> Repr.kind list = fun l ->
+  let fn (nb, l) k =
+    if k = Repr.Word || nb = raw_registers then (nb, Repr.Word :: l) else (nb + 1, k :: l) in
+  List.rev (snd (List.fold_left fn (0, []) l))
 
 let with_raws l raws =
   l @ raws @ List.init (raw_registers - List.length raws) (fun _ -> "double undef")
@@ -509,12 +525,17 @@ let get_args b names raws =
   (List.map (fun x -> gc ^ x) l1 @ List.map (Printf.sprintf "double %%%s.d") raws @ missing,
    fun () -> List.iter fn l2; List.iter real raws)
 
-(** Type of the result of a function: with the allocation pointer, raw integer ? *)
-let result_type hp raw =
-  let ty = if raw then "double" else gc in
-  if hp then Printf.sprintf "{ ptr, %s }" ty else ty
+(** Type of the result of a function, with the allocation pointer ? *)
+let result_type hp kind =
+  let l = List.map (fun raw -> if raw then "double" else gc) (parts kind) in
+  match if hp then "ptr" :: l else l with
+  | [ty] -> ty
+  | l    -> Printf.sprintf "{ %s }" (String.concat ", " l)
 
-type join = { label : string; raw_join : bool; mutable from : (string * string * string) list }
+type join =
+  { label        : string
+  ; raws_join    : bool list
+  ; mutable from : (string list * string * string) list }
 
 (** Header of a block, see [runtime.c]. *)
 let word (values, raws) kind =
@@ -526,7 +547,10 @@ let word (values, raws) kind =
   in
   if values > 1023 || raws > 63 then
     (Output.err_msg "A block with too many fields is needed."; exit 1);
-  (index lsl 24) lor (raws lsl 18) lor (values lsl 8) lor k lor 1
+  (index lsl 32) lor (raws lsl 18) lor (values lsl 8) lor k lor 1
+
+(** Index of the blocks that only contain a machine integer without constructor. *)
+let boxed_index = 0x3fffffff
 
 (** Constants, except the global variables. *)
 let llvm_const c = match c with
@@ -537,6 +561,7 @@ let llvm_const c = match c with
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
   | CNum n     ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%Lu, i64 8) to %s)" n gc
+  | CRaw       -> Printf.sprintf "inttoptr (i64 -13 to %s)" gc
   | CGlob _    -> assert false
 
 let llvm_prim : Prim.op -> string = fun o -> match o with
@@ -559,7 +584,7 @@ let rec recursive_calls : string -> code -> int * int = fun f c ->
   match c with
   | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> sum [(1, 0); recursive_calls f c]
   | Seq(_,c)                                     -> sum [recursive_calls f c]
-  | Join(_,_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
+  | Join(_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
   | c -> sum (List.map (recursive_calls f) (branches c))
 
 (** Greatest number of recursive calls during one execution of the code. *)
@@ -569,7 +594,7 @@ let rec depth_calls : string -> code -> int = fun f c ->
   | Tail {fn = Direct g; _} when g = f           -> 1
   | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> 1 + depth_calls f c
   | Seq(_,c)                                     -> depth_calls f c
-  | Join(_,_,c,d)                                  -> depth_calls f c + depth_calls f d
+  | Join(_,c,d)                                  -> depth_calls f c + depth_calls f d
   | c                                            -> max (branches c)
 
 (** LLVM never inlines a function in itself. So we give it copies: the function calls
@@ -616,14 +641,15 @@ let print_llvm :
   let atomic v = set "trunc i64 %s to i1" (int v) in
   let own = has_hp f.name in
   let double n = set "bitcast i64 %s to double" n in
-  let ret hp v =
-    let ty = result_type own f.raw in
-    let v = if f.raw then "double " ^ double v else gc ^ " " ^ v in
-    if own then
-      let r = set "insertvalue %s undef, ptr %s, 0" ty hp in
-      let r = set "insertvalue %s %s, %s, 1" ty r v in
-      pr "  ret %s %s\n" ty r
-    else pr "  ret %s\n" v
+  let ret hp vs =
+    let ty = result_type own f.res in
+    let real raw v = if raw then "double " ^ double v else gc ^ " " ^ v in
+    let vs = List.map2 real (parts f.res) vs in
+    match if own then ("ptr " ^ hp) :: vs else vs with
+    | [v] -> pr "  ret %s\n" v
+    | vs  ->
+       let add (r,i) v = (set "insertvalue %s %s, %s, %d" ty r v i, i+1) in
+       pr "  ret %s %s\n" ty (fst (List.fold_left add ("undef",0) vs))
   in
   let phi ty l = 
     set "phi %s %s" ty
@@ -646,7 +672,8 @@ let print_llvm :
         let p = set "getelementptr i64, ptr %s, i64 -1" (set "inttoptr i64 %s to ptr" w) in
         set "load atomic i64, ptr %s monotonic, align 8" p)
   in
-  let blocks_index v = set "lshr i64 %s, 24" (header v) in
+  let blocks_index v = set "lshr i64 %s, 32" (header v) in
+  let is_raw p = set "icmp eq %s %s, %s" gc p (llvm_const CRaw) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
   let tag env t o =
     let v = value env o in
@@ -668,6 +695,7 @@ let print_llvm :
        let i = bit 0 in
        let b = set "trunc i64 %s to i1" (set "lshr i64 %s, %d" (tag env t o) i) in
        if n lsr i land 1 = 1 then b else set "xor i1 %s, true" b
+    | Is_raw o       -> is_raw (value env o)
     | Zero o         -> set "icmp eq i64 %s, 0" (numb env o)
     | Done o         ->
        set "icmp ne i32 %s, 0"
@@ -694,48 +722,57 @@ let print_llvm :
     let args = if takes then ("ptr " ^ hp) :: args else args in
     let args = String.concat ", " args in
     let attr = match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0 in
-    let ty = result_type takes c.raw in
+    let ty = result_type takes c.res in
     (Printf.sprintf "%s %s(%s) #%d" ty fn args attr, takes)
   in
+  (* the values are in the order of [parts] *)
   let result env hp (c : call) =
-    let raw = c.raw in
+    let kind = c.res in
     let (c, takes) = call next env hp c in
     let r = set "call %s" c in
-    let int v = if raw then set "bitcast double %s to i64" v else v in
-    if takes then
-      let ty = result_type true raw in
-      let hp' = set "extractvalue %s %s, 0" ty r in
-      let v = set "extractvalue %s %s, 1" ty r in
-      let v = if raw then int v else set "call %s @here(%s %s) #1" gc gc v in
-      ((if own then hp' else hp), v)
-    else (hp, int r)
+    let ty = result_type takes kind in
+    let nb = List.length (parts kind) in
+    let part i raw =
+      let i = if takes then i + 1 else i in
+      let v = if takes || nb > 1 then set "extractvalue %s %s, %d" ty r i else r in
+      if raw then set "bitcast double %s to i64" v
+      else if takes then set "call %s @here(%s %s) #1" gc gc v
+      else v
+    in
+    let hp = if takes && own then set "extractvalue %s %s, 0" ty r else hp in
+    (hp, List.mapi part (parts kind))
   in
+  let operands env =
+    List.map2 (fun raw o -> if raw then numb env o else value env o) in
   let rec emit env hp reserved join c = match c with
-    | Ret o              -> ret hp (if f.raw then numb env o else value env o)
-    | Yield o            ->
-       let raw = match join with Some j -> j.raw_join | None -> assert false in
-       let v = if raw then numb env o else value env o in
+    | Ret l              -> ret hp (operands env (parts f.res) l)
+    | Yield l            ->
        let j = match join with Some j -> j | None -> assert false in
-       j.from <- (v, hp, !block) :: j.from;
+       let vs = operands env j.raws_join l in
+       j.from <- (vs, hp, !block) :: j.from;
        pr "  br label %%%s\n" j.label
     | Tail c             ->
        let takes = match c.fn with Direct f -> has_hp f | _ -> true in
-       if takes = own then
+       if takes = own && c.res = f.res then
          let (c, _) = call f.name env hp c in
          let r = set "musttail call %s" c in
-         pr "  ret %s %s\n" (result_type own f.raw) r
+         pr "  ret %s %s\n" (result_type own f.res) r
        else
-         let (hp, v) = result env hp c in ret hp v
-    | Join(x,raw,c,d)    ->
-       let j = { label = label (); raw_join = raw; from = [] } in
+         let (hp, vs) = result env hp c in ret hp vs
+    | Join(xs,c,d)       ->
+       let j = { label = label (); raws_join = List.map snd xs; from = [] } in
        emit env hp false (Some j) c;
        if j.from <> [] then
          begin
            start j.label;
-           let v = phi (if raw then "i64" else gc) (List.map (fun (v,_,l) -> (v,l)) j.from) in
+           let add (env, i) (x, raw) =
+             let from = List.map (fun (vs,_,l) -> (List.nth vs i, l)) j.from in
+             (M.add x (phi (if raw then "i64" else gc) from) env, i+1)
+           in
+           let (env, _) = List.fold_left add (env, 0) xs in
            let hp =
              if own then phi "ptr" (List.map (fun (_,h,l) -> (h,l)) j.from) else hp in
-           emit (M.add x v env) hp false join d
+           emit env hp false join d
          end
     | If(l,d)            ->
        (* The branch with a recursive call is more likely, because the other one is only
@@ -828,8 +865,8 @@ let print_llvm :
        | Spawn x      ->
           pr "  call void @pml_spawn(ptr %s) #1\n" (raw (value env (Loc x))); next env
        | Call(x,cl)   ->
-          let (hp, v) = result env hp cl in
-          let env = match x with Some x -> M.add x v env | None -> env in
+          let (hp, vs) = result env hp cl in
+          let env = List.fold_left2 (fun env x v -> M.add x v env) env x vs in
           next ~hp ~reserved:false env
        | Write(x,o,fs) ->
           let fs = List.map (fun (i,o) -> (i, raw (value env o))) fs in
@@ -839,7 +876,7 @@ let print_llvm :
           bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
-       | Box(x,o)   -> alloc x (0,1) (Values 0) [(0, fun () -> "i64 " ^ numb env o)]
+       | Box(x,o)   -> alloc x (0,1) (Values boxed_index) [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o,i)   ->
           bind x (set "load i64, %s %s" gc (field (value env o) (string_of_int i)))
        | Dyn_raw(x,o,i) ->
@@ -857,6 +894,41 @@ let print_llvm :
           let n = numb env o in
           pr "  store i64 %s, %s %s\n" n gc (field (value env (Loc x)) (string_of_int i));
           next env
+       | Load_mixed(x,y,o,i,bit,atomic_) ->
+          let v = value env o in
+          let read () =
+            let b = set "and i64 %s, %d" (header v) (1 lsl (24 + bit)) in
+            choose (set "icmp ne i64 %s, 0" b) gc (fun () -> load v i)
+              (fun () -> llvm_const CRaw)
+          in
+          let number () =
+            set "load i64, %s %s" gc (field v (string_of_int i)) in
+          if not atomic_ then
+            let p = read () in next (M.add x p (M.add y (number ()) env))
+          else
+            let p = choose (atomic v) gc (fun () -> "null") read in
+            let n = choose (atomic v) "i64" (fun () -> "0") number in
+            next (M.add x p (M.add y n env))
+       | Open(x,y,o)    ->
+          let v = value env o in
+          let atom = set "or i1 %s, %s" (atomic v) (set "icmp eq %s %s, null" gc v) in
+          let boxed = choose atom "i1" (fun () -> "false")
+                        (fun () -> set "icmp eq i64 %s, %d" (blocks_index v) boxed_index) in
+          let n = choose boxed "i64" (fun () -> set "load i64, %s %s" gc v) (fun () -> "0") in
+          let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const CRaw) gc v in
+          next (M.add x p (M.add y n env))
+       | Fill_mixed(x,i,bit,p,r) ->
+          (* the address is written as an integer: it must not be computed before a GC *)
+          let v = value env (Loc x) and p = value env p and n = numb env r in
+          let is = is_raw p in
+          let a = set "ptrtoint ptr %s to i64" (raw p) in
+          pr "  store i64 %s, %s %s\n" (set "select i1 %s, i64 %s, i64 %s" is n a)
+            gc (field v (string_of_int i));
+          let h = set "getelementptr i64, %s %s, i64 -1" gc v in
+          let m = set "select i1 %s, i64 0, i64 %d" is (1 lsl (24 + bit)) in
+          pr "  store i64 %s, %s %s\n"
+            (set "or i64 %s, %s" (set "load i64, %s %s" gc h) m) gc h;
+          next env
        | Prim(x,o,os,res) ->
           let v = set "%s i64 %s" (llvm_prim o) (String.concat ", " (List.map (numb env) os)) in
           bind x (match res with
@@ -869,7 +941,7 @@ let print_llvm :
   let (args, start) = get_args b ps f.raws in
   let args = if own then "ptr %hp" :: args else args in
   pr "; %s\ndefine internal %s @%s(%s) %s#%d gc \"statepoint-example\" {\nentry:\n"
-    f.where (result_type own f.raw) name (String.concat ", " args)
+    f.where (result_type own f.res) name (String.concat ", " args)
     (if name = f.name then "" else "alwaysinline ") (if allocates f.name then 0 else 1);
   start ();
   let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty (ps @ f.raws) in
@@ -900,7 +972,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
           begin
             let list l = String.concat ", " l in
             let (args, start) = get_args b (f.params @ ["env"]) f.raws in
-            let ty = result_type true f.raw in
+            let ty = result_type true f.res in
             pr "define internal %s @%s_env(%s) #%d gc \"statepoint-example\" {\n"
               ty f.name (list ("ptr %hp" :: args))
               (if allocates f.name then 0 else 1);
@@ -912,11 +984,18 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
                 ty f.name (list ("ptr %hp" :: args)) ty
             else
               begin
-                let v = result_type false f.raw in
+                let v = result_type false f.res in
                 pr "  %%v = call %s @%s(%s) #1\n" v f.name (list args);
-                pr "  %%r = insertvalue %s undef, ptr %%hp, 0\n" ty;
-                pr "  %%s = insertvalue %s %%r, %s %%v, 1\n" ty v;
-                pr "  ret %s %%s\n}\n\n" ty
+                pr "  %%r0 = insertvalue %s undef, ptr %%hp, 0\n" ty;
+                let mixed = f.res = Repr.Mixed in
+                let add i raw =
+                  let t = if raw then "double" else gc in
+                  if mixed then pr "  %%p%d = extractvalue %s %%v, %d\n" i v i;
+                  pr "  %%r%d = insertvalue %s %%r%d, %s %s, %d\n" (i+1) ty i t
+                    (if mixed then Printf.sprintf "%%p%d" i else "%v") (i+1)
+                in
+                List.iteri add (parts f.res);
+                pr "  ret %s %%r%d\n}\n\n" ty (List.length (parts f.res))
               end;
             f.name ^ "_env"
           end
@@ -928,7 +1007,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
   in
   let num n =
     Printf.bprintf data "@num.%Lu = private constant { i64, i64 } { i64 %d, i64 %Ld }\n"
-      n (word (0,1) Static) n
+      n (word (0,1) Static lor (boxed_index lsl 32)) n
   in
   List.iter num nums;
   List.iter print funs;
@@ -975,10 +1054,18 @@ let representation info =
   let links = List.concat_map (fun k -> List.map (fun u -> (k,u)) (info.users k))
                 (nodes info.live.nodes) in
   let repr = Repr.compute info (calls info) links in
-  (constrs info, repr, Repr.blocks info links repr)
+  (constrs info, repr, Repr.blocks info links repr [])
 
 let analyse ~all info =
   let (constrs, _, blocks) = representation info in
+  (* the header of an old block cannot change *)
+  let check (c, r) = match r with
+    | Temporal.Reuse {changes; _}
+         when List.exists (fun i -> match blocks.Repr.position c.Temporal.node i with
+                                    | At_mixed _ -> true | _ -> false) changes ->
+       (c, Temporal.Refused("a field may be a value or a machine integer", None))
+    | _ -> (c, r)
+  in
   let block k con : Temporal.block =
     let index = match con with
       | Some (c,n,s) when constrs.tagged c && constrs.merged c s -> Some n
@@ -986,7 +1073,7 @@ let analyse ~all info =
     in
     { size = blocks.sizes k; index }
   in
-  Temporal.analyse ~all info (calls info) block
+  List.map check (Temporal.analyse ~all info (calls info) block)
 
 let reason : string * Temporal.why option -> string = fun (s, w) -> match w with
   | None       -> s
@@ -1025,10 +1112,10 @@ let updates info =
 
 (** What to do with the result of a term. *)
 type cont =
-  | Return of bool                         (** as a raw integer ? *)
-  | Result of bool                         (** of a [Join], as a raw integer ? *)
-  | Bind of string option * bool * (op -> code)
-  (** possible name of the variable, and is it always a machine integer ? *)
+  | Return of Repr.kind
+  | Result of Repr.kind                    (** of a [Join] *)
+  | Bind of string option * Repr.kind * (op -> code)
+  (** possible name of the variable *)
 
 let print : info -> out_channel -> unit = fun info ch ->
   let files = files info in
@@ -1047,6 +1134,8 @@ let print : info -> out_channel -> unit = fun info ch ->
   let filling = ref false in
   (* the blocks built by the current function, with their raw integers *)
   let boxed = ref M.empty in
+  (* the raw integers of the variables with two registers *)
+  let mixed = ref M.empty in
   let const c = Hashtbl.replace closures c (); Cst c in
   (* Is the closure useless for a direct call ? *)
   let direct l = l.laz = NoLz && closed l in
@@ -1056,7 +1145,12 @@ let print : info -> out_channel -> unit = fun info ch ->
     match v with
     | Var y           ->
        k (match y.const with Some c -> const c | None -> Loc (vname y))
-    | Glob g          -> k (const (glob_expr g))
+    | Glob g          ->
+       let o = const (glob_expr g) in
+       (match (o, repr.glob g) with
+        | (Cst (CGlob _), (Raw | Mixed as kind)) ->
+           let x = x () in open_ kind x o (fun () -> k (Loc x))
+        | _                                      -> k o)
     | Unit            -> k (Cst CUnit)
     | Num n           -> k (const (CNum n))
     | Con(_,n,None)   -> k (Cst (CAtom n))
@@ -1064,12 +1158,18 @@ let print : info -> out_channel -> unit = fun info ch ->
        (match (v, c) with
         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
            record (x ()) v r n fs k
-        | (_, Flow.Con(_,s)) when repr.field c s ->
-           block (x ()) n (0,1) [(Repr.Raw 0,v)] k
-        | _                                      ->
-           block (x ()) n (1,0) [(Repr.Value 0,v)] k)
+        | _ -> let (size, p) = single_field (con_kind c) in block (x ()) n size [(p,v)] k)
     | Rec(r,fs)       -> record (x ()) v r 0 fs k
     | Lam l           -> closure (x ()) (arity l.node) l k
+
+  and con_kind c = match c with Flow.Con(_,s) -> repr.field c s | _ -> Repr.Word
+
+  (* The block of a constructor whose argument is not a merged record. *)
+  and single_field kind : (int * int) * Repr.position =
+    match (kind : Repr.kind) with
+    | Word  -> ((1,0), At_value 0)
+    | Mixed -> ((0,1), At_mixed(0,0))
+    | Raw   -> ((0,1), At_raw 0)
 
   and record x v r index fs k =
     let place = List.map (fun (i,v) -> (blocks.position r i, v)) in
@@ -1077,25 +1177,37 @@ let print : info -> out_channel -> unit = fun info ch ->
     | None                  -> block x index (blocks.sizes r) (place fs) k
     | Some { old; changes } ->
        let fs = List.filter (fun (i,_) -> List.mem i changes) fs in
-       fields (place fs) (fun fs raws ->
-         valu (Var old) (fun o -> Seq(Write(x, o, fs), fill x raws (k (Loc x)))))
+       fields (place fs) (fun fs others ->
+         valu (Var old) (fun o -> Seq(Write(x, o, fs), fill x others (k (Loc x)))))
 
   (* The fields are computed before the allocation, except in [fix]. *)
   and block x index size fs k =
-    fields fs (fun fs raws ->
-      Seq(Alloc(x, size, Values index, holes size fs), fill x raws (k (Loc x))))
+    fields fs (fun fs others ->
+      Seq(Alloc(x, size, Values index, holes size fs), fill x others (k (Loc x))))
 
-  (* Compute the values and the raw integers. *)
+  (* Compute the values, and the other fields. *)
   and fields fs k =
-    let split (p,o) (fs,raws) = match p with
-      | Repr.Value i -> ((i,o)::fs, raws)
-      | Repr.Raw i   -> (fs, (i,o)::raws)
+    let rec fn fs vals others = match fs with
+      | []         -> k (List.rev vals) (List.rev others)
+      | (p,o)::fs  ->
+         match (p : Repr.position) with
+         | At_value i -> close o (fun o -> fn fs ((i,o)::vals) others)
+         | _          -> give (kind_at p) o (fun l -> fn fs vals ((p,l)::others))
     in
-    values (List.map snd fs) (fun os ->
-      let (fs, raws) = List.fold_right split (List.combine (List.map fst fs) os) ([],[]) in
-      numbers (List.map snd raws) (fun os -> k fs (List.combine (List.map fst raws) os)))
+    values (List.map snd fs) (fun os -> fn (List.combine (List.map fst fs) os) [] [])
 
-  and fill x raws c = List.fold_right (fun (i,o) c -> Seq(Fill(x,i,o), c)) raws c
+  and kind_at p : Repr.kind = match (p : Repr.position) with
+    | At_value _ -> Word
+    | At_mixed _ -> Mixed
+    | At_raw _   -> Raw
+
+  and fill x others c =
+    let fn (p,l) c = match ((p : Repr.position), l) with
+      | (At_raw i      , [r])   -> Seq(Fill(x,i,r), c)
+      | (At_mixed(i,b) , [p;r]) -> Seq(Fill_mixed(x,i,b,p,r), c)
+      | _                       -> assert false
+    in
+    List.fold_right fn others c
 
   and holes (nb,_) fs =
     let fn i = not (List.mem_assoc i fs) in
@@ -1103,34 +1215,98 @@ let print : info -> out_channel -> unit = fun info ch ->
     fs @ List.map (fun i -> (i, Cst CUnit)) hs
 
   and return k o = match k with
-    | Return raw  -> if raw then numbers [o] (fun l -> Ret (List.hd l)) else Ret o
-    | Result raw  -> if raw then numbers [o] (fun l -> Yield (List.hd l)) else Yield o
+    | Return kind -> give kind o (fun l -> Ret l)
+    | Result kind -> give kind o (fun l -> Yield l)
     | Bind(_,_,f) -> f o
 
+  (* The operands to give a value with this kind. *)
+  and give kind o (k : op list -> code) = match (kind : Repr.kind) with
+    | Word  -> close o (fun o -> k [o])
+    | Raw   -> numbers [o] k
+    | Mixed ->
+       match o with
+       | Cst (CNum _)               -> k [Cst CRaw; o]
+       | Loc x when M.mem x !boxed  -> k [Cst CRaw; M.find x !boxed]
+       | Loc x when M.mem x !mixed  -> k [o; M.find x !mixed]
+       | _                          -> k [o; Cst CUnit]
+
+  (* Put the integer in a block, if there is one. *)
+  and close o k = match o with
+    | Loc x when M.mem x !mixed ->
+       if !filling then (Output.err_msg "Too many fields in a recursive value."; exit 1);
+       let (y, z) = (temp (), temp ()) in
+       let box = Seq(Box(z, M.find x !mixed), Yield [Loc z]) in
+       Join([(y,false)], If([(Is_raw o, box)], Yield [o]), k (Loc y))
+    | _                         -> k o
+
+  (* Names of the registers for a variable [x] of this kind, which is given as [conv]
+     says, and what is after in the code, where we can use [x]. *)
+  and receive conv kind x = match ((conv : Repr.kind), (kind : Repr.kind)) with
+    | (Word , Word)  -> ([(x, false)], fun k -> k ())
+    | (Word , _)     -> let y = temp () in ([(y, false)], fun k -> open_ kind x (Loc y) k)
+    | (Raw  , _)     -> let r = temp () in ([(r, true)], fun k -> box x r k)
+    | (Mixed, Word)  -> ([(x, false); (temp (), true)], fun k -> k ())
+    | (Mixed, Raw)   ->
+       let r = temp () in ([(temp (), false); (r, true)], fun k -> box x r k)
+    | (Mixed, Mixed) ->
+       let r = temp () in
+       ([(x, false); (r, true)], fun k -> mixed := M.add x (Loc r) !mixed; k ())
+
+  (* The variable [x] is the value [o], where the integers are in blocks. *)
+  and open_ kind x o k = match (kind : Repr.kind) with
+    | Word  -> Seq(Move(x,o), k ())
+    | Raw   -> let r = temp () in Seq(Unbox(r,o,0), box x r k)
+    | Mixed ->
+       let r = temp () in
+       mixed := M.add x (Loc r) !mixed; Seq(Open(x,r,o), k ())
+
+  (* The variable [x] is a field. *)
+  and read ?(atomic=false) kind x o p k = match (p : Repr.position) with
+    | At_value i  when kind = Repr.Word && atomic -> assert (i = 0); Seq(Arg(x,o), k ())
+    | At_value i  when kind = Repr.Word           -> Seq(Load(x,o,i), k ())
+    | At_value i  -> let y = temp () in Seq(Load(y,o,i), open_ kind x (Loc y) k)
+    | At_raw i    ->
+       let r = temp () in
+       Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box x r k)
+    | At_mixed(i,b) ->
+       let r = temp () in
+       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,atomic), k ())
+
   (* A value for a raw integer that has just been read. *)
-  and box k x r =
-    boxed := M.add x (Loc r) !boxed;
-    Seq(Box(x, Loc r), k (Loc x))
+  and box x r k = boxed := M.add x (Loc r) !boxed; Seq(Box(x, Loc r), k ())
 
   and values vs k = match vs with
     | []    -> k []
     | v::vs -> valu v (fun o -> values vs (fun os -> k (o::os)))
 
+  (* Positions of the free variables in the closure, and its size. *)
+  and captured l =
+    let start = if l.laz <> NoLz then 3 else 1 in
+    let kinds = List.map (fun y -> (y, repr.var y)) (fvs_lam l []) in
+    let (mixeds, others) = List.partition (fun (_,k) -> k = Repr.Mixed) kinds in
+    let (raws, vars) = List.partition (fun (_,k) -> k = Repr.Raw) others in
+    let late = List.filteri (fun i _ -> i >= Repr.max_mixed) mixeds in
+    let mixeds = List.filteri (fun i _ -> i < Repr.max_mixed) mixeds in
+    let vars = List.map fst (vars @ late) in
+    let nb = start + List.length vars in
+    let nm = List.length mixeds in
+    let at_mixed i (y,_) = (y, Repr.At_mixed(nb + i, i)) in
+    (List.mapi (fun i y -> (y, Repr.At_value(start + i))) vars
+     @ List.mapi at_mixed mixeds
+     @ List.mapi (fun i (y,_) -> (y, Repr.At_raw(nb + nm + i))) raws,
+     (nb - 1, 1 + nm + List.length raws))
+
   and closure x n l k =
     func n l;
     if closed l then k (const (clos_expr l)) else
-      let (raws, vars) = List.partition repr.var (fvs_lam l []) in
-      let ops = List.map (fun y -> Loc (vname y)) in
+      let (vars, size) = captured l in
       let slots = if l.laz <> NoLz then [Cst CUnit; Cst CUnit] else [] in
-      let fs = Cst (CCode (code_name l)) :: slots @ ops vars in
-      let nb = List.length fs in
-      let size = (nb - 1, List.length raws + 1) in
-      let fs = List.mapi (fun i o -> (i,o)) fs in
-      numbers (ops raws) (fun raws ->
+      let start = List.mapi (fun i o -> (i,o)) (Cst (CCode (code_name l)) :: slots) in
+      fields (List.map (fun (y,p) -> (p, Var y)) vars) (fun vals others ->
         let c = k (Loc x) in
         let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
-        let c = fill x (List.mapi (fun i o -> (nb + i, o)) raws) c in
-        Seq(Alloc(x, size, (if l.laz = NoLz then Closure_block else Lazy_block), fs), c))
+        Seq(Alloc(x, size, (if l.laz = NoLz then Closure_block else Lazy_block), start @ vals)
+           , fill x others c))
 
   (* Low level code of a function with [n] arguments. *)
   and func n l =
@@ -1143,43 +1319,39 @@ let print : info -> out_channel -> unit = fun info ch ->
           | _                 -> assert false
         in
         let (ls, last) = args n l [] in
-        let (t, raw) = (last.body, repr.result last.node) in
-        let (raw_args, xs) = split_raws (fun l -> repr.arg l.node) ls in
-        let xs = List.map (fun l -> vname l.arg) xs in
-        let raw_args = List.map (fun l -> (vname l.arg, temp ())) raw_args in
+        let kinds = limit_raws (List.map (fun l -> repr.arg l.node) ls) in
+        let args = List.map2 (fun l kind -> receive kind (repr.var l.arg) (vname l.arg)) ls kinds in
+        let params = List.concat_map fst args in
+        let res = repr.result last.node in
         let where = match l.node with
           | Flow.Lam p when p <> ("",0,0) ->
              let (fn, pos) = position p in
              Printf.sprintf "%s, %s:%s" l.fun_name fn pos
           | _                             -> l.fun_name
         in
-        let start = if l.laz <> NoLz then 3 else 1 in
-        let old = !boxed in
-        let (raws, vars) = List.partition repr.var (fvs_lam l []) in
-        let raws = List.map (fun y -> (vname y, temp ())) raws in
-        boxed := List.fold_left (fun m (y,r) -> M.add y (Loc r) m) M.empty (raw_args @ raws);
-        let body =
-          if l.laz = NoLz then term (Return raw) t else
+        let old = (!boxed, !mixed) in
+        boxed := M.empty; mixed := M.empty;
+        let body () =
+          if l.laz = NoLz then term (Return res) last.body else
             Seq(Start "env",
-            Join("r", false, term (Result false) t, Seq(Lazy("env", Loc "r"), Ret (Loc "r"))))
+            Join([("r",false)], term (Result Word) last.body,
+              Seq(Lazy("env", Loc "r"), Ret [Loc "r"])))
         in
-        boxed := old;
-        let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
-        let (i, code) = List.fold_left fn (start, body) vars in
-        let fn (i, c) (y,r) = (i+1, Seq(Unbox(r, Loc "env", i), Seq(Box(y, Loc r), c))) in
-        let (_, code) = List.fold_left fn (i, code) raws in
-        let fn code (y,r) = Seq(Box(y, Loc r), code) in
-        let code = List.fold_left fn code raw_args in
+        let load (y,p) k () = read (repr.var y) (vname y) (Loc "env") p k in
+        let body = List.fold_right load (fst (captured l)) body in
+        let code = List.fold_right (fun (_,f) k () -> f k) args body () in
+        boxed := fst old; mixed := snd old;
         let code =
-          let get = let x = temp () in Seq(Value(x, Loc "env"), Ret (Loc x)) in
+          let get = let x = temp () in Seq(Value(x, Loc "env"), Ret [Loc x]) in
           let done_ = (Done (Loc "env"), get) in
           if l.laz = NoLz then code else
-            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; raw = false
+            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; res = Repr.Word
                        ; alloc = `Yes } in
             If([done_; (Taken (Loc "env"), Tail wait)], code)
         in
         let closed = if closed l then Some (clos_expr l) else None in
-        funs := { name = code_name l; params = xs; raws = List.map snd raw_args; raw
+        let names raw = List.map fst (List.filter (fun (_,r) -> r = raw) params) in
+        funs := { name = code_name l; params = names false; raws = names true; res
                 ; where; code
                 ; env = not (direct l); closed; lazy_ = l.laz } :: !funs
       end
@@ -1204,24 +1376,27 @@ let print : info -> out_channel -> unit = fun info ch ->
            begin
              (match o with
               | Loc z when M.mem z !boxed -> boxed := M.add x (M.find z !boxed) !boxed
+              | Loc z when M.mem z !mixed -> mixed := M.add x (M.find z !mixed) !mixed
+              | Cst (CNum _)              -> boxed := M.add x o !boxed
               | _                         -> ());
              Seq(Move(x,o), u ())
            end
          in
          term (Bind(Some x, repr.var y, fn)) t
-       else term (Bind(None, false, fun _ -> u ())) t
+       else term (Bind(None, Word, fun _ -> u ())) t
     | Save l       -> closure (temp ()) 1 l (fun o -> call k "save" l o)
     | Delm l       -> closure (temp ()) 1 l (fun o -> call k "delim" l o)
-    | Rest(x,t)    -> term (Bind(None, false, fun o -> Throw(vname x, o))) t
+    | Rest(x,t)    -> term (Bind(None, Mixed, fun o -> close o (fun o -> Throw(vname x, o)))) t
     | Proj(p,v,l)  ->
        valu v (fun o ->
          let x = name k in
+         let kind = repr.field p l and k () = return k (Loc x) in
          match blocks.read p with
-         | (false, Some i)     -> Seq(Load(x, o, i), return k (Loc x))
-         | (false, None)       -> Seq(Dyn(x, o, blocks.index l false), return k (Loc x))
-         | (true , Some i)     -> let r = temp () in Seq(Unbox(r, o, i), box (return k) x r)
-         | (true , None)       ->
-            let r = temp () in Seq(Dyn_raw(r, o, blocks.index l true), box (return k) x r)
+         | At p                -> read kind x o p k
+         | Dyn_values i        ->
+            let y = temp () in Seq(Dyn(y, o, i), open_ kind x (Loc y) k)
+         | Dyn_raws i          ->
+            let r = temp () in Seq(Dyn_raw(r, o, i), box x r k)
          | exception Not_found -> Abort "unknown record")
     | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
     | Prnt s       -> Seq(Print s, return k (Cst CUnit))
@@ -1241,13 +1416,13 @@ let print : info -> out_channel -> unit = fun info ch ->
                 Seq(Prim(x, o, ns, res), return k (Loc x)))
            | None       ->
               let r = temp () in
-              Seq(Prim(r, o, ns, None), box (return k) x r)))
+              Seq(Prim(r, o, ns, None), box x r (fun () -> return k (Loc x)))))
     | Nat(v,z,s)   ->
        let f = "to_nat" in
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
        values [v; z] (fun os ->
          numbers [List.hd os] (fun raws ->
-           result k { fn = Direct f; args = List.tl os; raws; raw = false; alloc = `Yes }))
+           result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; alloc = `Yes }))
     | Fail s       -> Abort s
 
   (* Read the raw integers. *)
@@ -1258,6 +1433,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        match o with
        | Cst (CNum _)                     -> k o
        | Loc x when M.mem x !boxed        -> k (M.find x !boxed)
+       | Loc x when M.mem x !mixed        -> k (M.find x !mixed)
        | _     -> let x = temp () in Seq(Unbox(x, o, 0), k (Loc x))
 
   (* The successor is computed as many times as the machine integer says. *)
@@ -1268,23 +1444,24 @@ let print : info -> out_channel -> unit = fun info ch ->
     let one = Cst (CNum 1L) in
     let loop = valu s (fun s ->
       Seq(Prim(m, Prim.Sub, [Loc n; one], None),
-      Tail { fn = Direct f; args = [s]; raws = [Loc m]; raw = false; alloc = `Yes }))
+      Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; alloc = `Yes }))
     in
-    let code = If([(Zero (Loc n), Ret (Loc (vname y)))], loop) in
-    funs := { name = f; params = [vname y]; raws = [n]; raw = false; env = false; where = f; code
+    let code = If([(Zero (Loc n), Ret [Loc (vname y)])], loop) in
+    funs := { name = f; params = [vname y]; raws = [n]; res = Word; env = false; where = f; code
             ; closed = None; lazy_ = NoLz } :: !funs
 
   and call k fn l o =
-    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; raw = false
+    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; res = Repr.Word
             ; alloc = `Yes } in
-    result k c
+    result k (repr.inner l) c
 
-  and result k c = match k with
-    | Return raw when raw = c.raw -> Tail c
-    | _ when c.raw                ->
-       let r = temp () in Seq(Call(Some r, c), box (return k) (name k) r)
-    | _                           ->
-       let x = name k in Seq(Call(Some x, c), return k (Loc x))
+  (* The result of a call, which may be of this kind. *)
+  and result k kind c = match k with
+    | Return kind when kind = c.res -> Tail c
+    | _                             ->
+       let x = name k in
+       let (l, next) = receive c.res kind x in
+       Seq(Call(List.map fst l, c), next (fun () -> return k (Loc x)))
 
   (* The value of a constant is already known, but not the code of functions. *)
   and constant t = match t with
@@ -1305,24 +1482,22 @@ let print : info -> out_channel -> unit = fun info ch ->
       | Con(c,n,Some (Rec(r,fs)))
            when constrs.merged c (match c with Flow.Con(_,s) -> s | _ -> "") ->
          (n, blocks.sizes r, List.map (fun (i,v) -> (blocks.position r i, v)) fs)
-      | Con(c,n,Some w)  ->
-         let raw = match c with Flow.Con(_,s) -> repr.field c s | _ -> false in
-         if raw then (n, (0,1), [(Repr.Raw 0,w)]) else (n, (1,0), [(Repr.Value 0,w)])
+      | Con(c,n,Some w)  -> let (size, p) = single_field (con_kind c) in (n, size, [(p,w)])
       | Rec(r,fs)        ->
          (0, blocks.sizes r, List.map (fun (i,v) -> (blocks.position r i, v)) fs)
       | _                -> (0, (0,0), [])
     in
     if size = (0,0) then valu v (return k) else
-    let rec fill fs = match fs with
+    let rec fill_all fs = match fs with
       | []        -> filling := false; return k (Loc x)
       | (p,v)::fs ->
          filling := true;
          valu v (fun o -> match p with
-           | Repr.Value i -> Seq(Store(x, i, o), fill fs)
-           | Repr.Raw i   ->
-              numbers [o] (fun os -> Seq(Fill(x, i, List.hd os), fill fs)))
+           | Repr.At_value i -> close o (fun o -> Seq(Store(x, i, o), fill_all fs))
+           | _               ->
+              give (kind_at p) o (fun l -> fill x [(p,l)] (fill_all fs)))
     in
-    Seq(Alloc(x, size, Values index, holes size []), fill fs)
+    Seq(Alloc(x, size, Values index, holes size []), fill_all fs)
 
   (* The arguments are evaluated from right to left, then the function. *)
   and apply k t args =
@@ -1337,15 +1512,14 @@ let print : info -> out_channel -> unit = fun info ch ->
       | n'                  ->
       let now = List.filteri (fun i _ -> i < n') args in
       let later = List.filteri (fun i _ -> i >= n') args in
-      let raw = repr.result (fst (List.nth now (List.length now - 1))) in
-      let (raws, args) = split_raws (fun (k,_) -> repr.arg k) now in
-      let (raws, args) = (List.map snd raws, List.map snd args) in
-      numbers raws (fun raws ->
-      let call fn args alloc = { fn; args; raws; raw; alloc } in
+      let last = fst (List.nth now (List.length now - 1)) in
+      let kinds = limit_raws (List.map (fun (k,_) -> repr.arg k) now) in
+      operands (List.combine kinds (List.map snd now)) (fun args raws ->
+      let call fn args alloc = { fn; args; raws; res = repr.result last; alloc } in
       let next c =
-        if later = [] then result k c else
+        if later = [] then result k (repr.value last) c else
           let x = temp () in
-          Seq(Call(Some x, c), fn (fun k -> k (Loc x)) (Valu Unit) later)
+          Seq(Call([x], c), fn (fun k -> k (Loc x)) (Valu Unit) later)
       in
       match known n with
       | Some l when direct l ->
@@ -1362,15 +1536,24 @@ let print : info -> out_channel -> unit = fun info ch ->
       | None                 ->
          head (fun h -> next (call (Closure h) (args @ [h]) `Yes)))
     in
-    eval (List.rev args) [] (fun args -> fn (fun k -> term (Bind(None,false,k)) t) t args)
+    eval (List.rev args) [] (fun args -> fn (fun k -> term (Bind(None,Word,k)) t) t args)
+
+  (* The values and the raw integers for the arguments with these kinds. *)
+  and operands l k = match l with
+    | []           -> k [] []
+    | (kind, o)::l ->
+       give kind o (fun os ->
+         operands l (fun args raws ->
+           let raw r = List.filteri (fun i _ -> List.nth (parts kind) i = r) os in
+           k (raw false @ args) (raw true @ raws)))
 
   and case k c o bs =
     match (k, bs) with
-    | (Bind(x,raw,f), _::_::_) ->
+    | (Bind(x,kind,f), _::_::_) ->
        let x = match x with Some x -> x | None -> temp () in
-       if raw then
-         let r = temp () in Join(r, true, case (Result true) c o bs, box f x r)
-       else Join(x, false, case (Result false) c o bs, f (Loc x))
+       let c = case (Result kind) c o bs in
+       let (xs, next) = receive kind kind x in
+       Join(xs, c, next (fun () -> f (Loc x)))
     | _                    ->
     let bs = List.map (fun (s,y,t) -> (s, y, t, constrs.shape c s)) bs in
     let tagged = constrs.tagged c in
@@ -1381,12 +1564,10 @@ let print : info -> out_channel -> unit = fun info ch ->
         match shape with
         | Atoms                        -> Seq(Move(y, Cst CUnit), t ())
         | _ when constrs.merged c s    -> Seq(Move(y, o), t ())
-        | _ when repr.field c s        ->
-           let r = temp () in
-           let read = if shape = Both then Arg_raw(r, o) else Unbox(r, o, 0) in
-           Seq(read, box (fun _ -> t ()) y r)
-        | Blocks                       -> Seq(Load(y, o, 0), t ())
-        | Both                         -> Seq(Arg(y, o), t ())
+        | _                            ->
+           let kind = repr.field c s in
+           let (_, p) = single_field kind in
+           read ~atomic:(shape = Both) kind y o p t
     in
     let tag bs =
       let all s = List.for_all (fun (_,_,_,r) -> r = s) bs in
@@ -1421,10 +1602,10 @@ let print : info -> out_channel -> unit = fun info ch ->
   let do_file (f, defs) =
     let set g =
       let (_, pos) = position (g.gfile, g.gpos, 0) in
-      let code = term (Return false) g.gterm in
+      let code = term (Return Word) g.gterm in
       let name = Printf.sprintf "init_%s" g.gname in
       let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
-      funs := { name; params = []; raws = []; raw = false; env = false; where; code; closed = None
+      funs := { name; params = []; raws = []; res = Repr.Word; env = false; where; code; closed = None
               ; lazy_ = NoLz } :: !funs;
       main := (glob_expr g, name) :: !main
     in

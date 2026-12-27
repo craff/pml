@@ -37,6 +37,7 @@ let immediate_nobox : v_node -> bool = function
   | VN_Cons _
   | VN_Reco _
   | VN_Defi _
+  | VN_Numb _
   | VN_Scis   -> true (* Check VN_Scis *)
   | VN_VWit _
   | VN_UWit _
@@ -129,6 +130,7 @@ let eq_v_nodes : pool -> v_node -> v_node -> bool =
     | (VN_Reco(m1)   , VN_Reco(m2)   ) -> A.equal (eq_vptr po) m1 m2
     | (VN_Defi(v1)   , VN_Defi(v2)   ) -> v1 == v2
     | (VN_Scis       , VN_Scis       ) -> true
+    | (VN_Numb(k1,n1), VN_Numb(k2,n2)) -> k1 = k2 && n1 = n2
     | (VN_VWit(w1)   , VN_VWit(w2)   ) -> w1.valu == w2.valu
     | (VN_UWit(w1)   , VN_UWit(w2)   ) -> w1.valu == w2.valu
     | (VN_EWit(w1)   , VN_EWit(w2)   ) -> w1.valu == w2.valu
@@ -155,6 +157,8 @@ let eq_t_nodes : pool -> t_node -> t_node -> bool =
                                               && A.equal (eq_cl po V) m1 m2
     | (TN_FixY(b1,_)   , TN_FixY(b2,_)   ) -> eq_cl po Sorts.T b1 b2
     | (TN_Prnt(s1)     , TN_Prnt(s2)     ) -> s1 = s2
+    | (TN_Oper(k1,o1,l1), TN_Oper(k2,o2,l2)) ->
+       k1 = k2 && o1 = o2 && List.for_all2 (eq_vptr po) l1 l2
     | (TN_UWit(w1)     , TN_UWit(w2)     ) -> w1.valu == w2.valu
     | (TN_EWit(w1)     , TN_EWit(w2)     ) -> w1.valu == w2.valu
     | (TN_ESch(i1,w1)  , TN_ESch(i2,w2)  ) -> i1 = i2 && w1.valu == w2.valu
@@ -404,6 +408,7 @@ let rec add_term :  bool -> bool -> pool -> term
     | Hint(h,t)   -> (match h.elt with
                       | Close _
                       | LSet  _
+                      | Axiom
                       | Sugar   -> add_term po t
                       | Eval    ->
                          try
@@ -437,6 +442,11 @@ let rec add_term :  bool -> bool -> pool -> term
     | Vari(s,x)   -> insert (TN_Vari(x)) po
     | Clck(v)     -> let (pv, po) = add_valu po v in
                      insert (TN_Clck(pv)) po
+    | Oper(k,o,l) -> let fn v (l, po) =
+                       let (pv, po) = add_valu po v in (pv::l, po)
+                     in
+                     let (l, po) = List.fold_right fn l ([], po) in
+                     insert (TN_Oper(k,o,l)) po
     | TPtr(pt)    -> if free then normalise pt po else (find pt po, po)
     | ITag(_,n)   -> invalid_arg "itag in terms forbidden"
     | FixM(_)     -> invalid_arg "mu in terms forbidden"
@@ -483,6 +493,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
                      test_cyclic po pv;
                      r
     | Scis        -> insert_v_node VN_Scis po
+    | Numb(k,n)   -> insert_v_node (VN_Numb(k,n)) po
     | VDef(d)     -> begin
                        let cl = Timed.get po.time d.value_clos in
                        if cl then
@@ -748,6 +759,27 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
                         let po = union tp po in
                         (tp, po)
          end
+      | TN_Oper(k,o,l) ->
+         begin
+           let fn pv = match find_v_node (find_valu pv po) po with
+             | VN_Numb(_,n) -> n
+             | _            -> raise Not_found
+           in
+           match Prim.eval k o (List.map fn l) with
+           | exception Not_found
+           | None   -> insert node po
+           | Some r ->
+              let v = match r with
+                | Numb n -> none (Numb(k,n))
+                | Bool b ->
+                   let c = if b then "true" else "false" in
+                   none (Cons(none c, none (Reco A.empty)))
+              in
+              let po = set_ns po in
+              let (pv, po) = add_valu false po v in
+              let po = union (Ptr.V_ptr pv) po in
+              (Ptr.V_ptr pv, po)
+         end
       | TN_Prnt(_)
       | TN_UWit(_)
       | TN_EWit(_)
@@ -915,7 +947,11 @@ and union : ?no_rec:bool -> Ptr.t -> Ptr.t -> pool -> pool =
            | (VN_Reco(_)     , VN_LAbs(_)     )
            | (VN_Reco(_)     , VN_Cons(_,_)   )
            | (VN_Cons(_,_)   , VN_Reco(_)     )
-           | (VN_Cons(_,_)   , VN_LAbs(_)     ) -> bottom ()
+           | (VN_Cons(_,_)   , VN_LAbs(_)     )
+           | (VN_Numb(_)     , (VN_LAbs _|VN_Reco _|VN_Cons _))
+           | ((VN_LAbs _|VN_Reco _|VN_Cons _), VN_Numb(_)     ) -> bottom ()
+         | (VN_Numb(k1,n1) , VN_Numb(k2,n2) ) ->
+            if k1 <> k2 || n1 <> n2 then bottom (); age_join p1 p2 po
          (* Constructors. *)
          | (VN_Cons(c1,vp1), VN_Cons(c2,vp2)) ->
             if c1.elt <> c2.elt then bottom ();
@@ -932,9 +968,11 @@ and union : ?no_rec:bool -> Ptr.t -> Ptr.t -> pool -> pool =
          (* Prefer real values as equivalence class representatives. *)
          | (VN_LAbs(_)     , VN_LAbs(_)     ) -> age_join p1 p2 po
          | (VN_LAbs(_)     , _              )     (* FIXME #22 *)
+         | (VN_Numb(_)     , _              )
          | (VN_Reco(_)     , _              )
          | (VN_Cons(_,_)   , _              ) -> join p2 p1 po
          | (_              , VN_LAbs(_)     )
+         | (_              , VN_Numb(_)     )
          | (_              , VN_Reco(_)     )
          | (_              , VN_Cons(_,_)   ) -> join p1 p2 po
          (* nobox or age_join otherwise. *)
@@ -1001,6 +1039,11 @@ and canonical_term : bool -> TPtr.t -> pool -> term * pool
         | TN_Goal(t)     -> (t, po)
         | TN_Clck(pv)    -> let (v,po) = cv pv po in
                             (none (Clck v), po)
+        | TN_Oper(k,o,l) -> let fn pv (l, po) =
+                              let (v, po) = cv pv po in (v::l, po)
+                            in
+                            let (l, po) = List.fold_right fn l ([], po) in
+                            (none (Oper(k,o,l)), po)
       end
   | Ptr.V_ptr(p) ->
       let (v, po) = cv p po in
@@ -1027,6 +1070,7 @@ and     canonical_valu : bool -> VPtr.t -> pool -> valu * pool
                       (none (Reco(m)), po)
   | VN_Defi(v)     -> (none (VDef(v)), po)
   | VN_Scis        -> (none Scis, po)
+  | VN_Numb(k,n)   -> (none (Numb(k,n)), po)
   | VN_VWit(w)     -> (none (VWit(w)), po)
   | VN_UWit(w)     -> (none (UWit(w)), po)
   | VN_EWit(w)     -> (none (EWit(w)), po)
@@ -1212,6 +1256,8 @@ and unif_v_nodes : pool -> VPtr.t -> v_node -> VPtr.t -> v_node -> pool =
        if A.length m1 <> A.length m2 then raise NoUnif;
        A.fold2 unif_vptr po m1 m2
     | (VN_Scis       , VN_Scis       ) -> po
+    | (VN_Numb(k1,n1), VN_Numb(k2,n2)) ->
+       if k1 <> k2 || n1 <> n2 then raise NoUnif; po
     | (VN_VWit(w1)   , VN_VWit(w2)   ) ->
        if !(w1.valu) == !(w2.valu) then po
        else if !(w1.vars) = [] && !(w2.vars) = [] then raise NoUnif
@@ -1294,6 +1340,9 @@ and unif_t_nodes : pool -> TPtr.t -> t_node -> TPtr.t -> t_node -> pool =
        unif_cl po T b1 b2
     | (TN_Prnt(s1)     , TN_Prnt(s2)     ) ->
        if s1 <> s2 then raise NoUnif; po
+    | (TN_Oper(k1,o1,l1), TN_Oper(k2,o2,l2)) ->
+       if k1 <> k2 || o1 <> o2 then raise NoUnif;
+       List.fold_left2 unif_vptr po l1 l2
     | (TN_UWit(w1)     , TN_UWit(w2)     ) ->
        if !(w1.valu) == !(w2.valu) then po
        else if !(w1.vars) = [] && !(w2.vars) = [] then raise NoUnif
@@ -1498,7 +1547,7 @@ let find_sum : pool -> valu -> (string * valu * pool) option = fun po v ->
     match n with
     | VN_Cons(c,pt) ->
        Some (c.elt, none (VPtr pt), po)
-    | VN_LAbs _ | VN_Reco _ -> raise Contradiction
+    | VN_LAbs _ | VN_Reco _ | VN_Numb _ -> raise Contradiction
     | _ -> raise Not_found
   with Not_found -> None
 
@@ -1509,7 +1558,7 @@ let find_labs : pool -> valu -> unit = fun po v ->
     let vp = find_valu vp po in
     let n = find_v_node vp po in
     match n with
-    | VN_Cons _ | VN_Reco _ -> raise Contradiction
+    | VN_Cons _ | VN_Reco _ | VN_Numb _ -> raise Contradiction
     | _ -> ()
   with Not_found -> ()
 
@@ -1529,6 +1578,7 @@ let is_nobox_value : term -> (valu * bool) option = fun t ->
     | Cons(_,v) -> fn v
     | Reco(l)   -> A.for_all (fun _ (_,v) -> fn v) l
     | Scis      -> true
+    | Numb _    -> true
     | HDef(_,d) -> fn d.expr_def
     | _         -> false
   in

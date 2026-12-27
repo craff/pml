@@ -56,6 +56,7 @@ let print_set_param ch = function
 let hint fn ch = function
   | Eval            -> fprintf ch "eval"
   | Sugar           -> fprintf ch "sugar"
+  | Axiom           -> fprintf ch "axiom"
   | Close(true,ls)  -> fprintf ch "close %t;"
                          (fun ch -> List.iter fn ls)
   | Close(false,ls) -> fprintf ch "open %t;"
@@ -478,6 +479,10 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
                      fprintf ch "%s = %a" l ext a in
                    fprintf ch "{%a}" (print_map pelt ", ") m
   | Scis        -> output_string ch "✂"
+  | Mach(k)     -> output_string ch (Prim.kind_name k)
+  | Numb(k,n)   -> Prim.print_numb ch k n
+  | Oper(k,o,vs)-> fprintf ch "primitive %s" (Prim.op_name k o);
+                   List.iter (fprintf ch " %a" ext) vs
   | VDef({value_name = {elt = "zero"}}) -> output_string ch "0"
   | VDef(d)     -> output_string ch d.value_name.elt
   | Valu(v)     -> ex ctxt pr ch v

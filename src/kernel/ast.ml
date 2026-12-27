@@ -28,6 +28,7 @@ type 'a hint_elt =
                        if the term is not closed, proceed as usual. *)
           | Sugar (** indicate terms of the form "use t" or "show t"
                       where the term can be replaced by unit *)
+          | Axiom (** the equations in the type of the term are not proved *)
           | Close of bool * 'a list (** close or open a definition locally *)
           | LSet of set_param (** local setting of a parameter *)
 
@@ -86,6 +87,9 @@ type _ ex =
   | Impl : rel * p ex loc                            -> p  ex
   (** Conditional implication. *)
 
+  | Mach : Prim.kind                                 -> p  ex
+  (** Machine integers. *)
+
   (* Value constructors. *)
 
   | LAbs : p ex loc option * (v, t) bndr * laz       -> v  ex
@@ -96,6 +100,8 @@ type _ ex =
   (** Record. *)
   | Scis :                                              v  ex
   (** PML scisors. *)
+  | Numb : Prim.kind * int64                         -> v  ex
+  (** Constant machine integer. *)
   | VDef : value                                     -> v  ex
   (** Definition of a value. *)
   | VPtr : v_ptr                                     -> v  ex
@@ -120,6 +126,8 @@ type _ ex =
   (** Case analysis. *)
   | Prnt : string                                    -> t  ex
   (** Printing instruction. *)
+  | Oper : Prim.kind * Prim.op * v ex loc list       -> t  ex
+  (** Operation on machine integers. *)
   | TPtr : ptr                                       -> t  ex
   (** Pointer in the pool. *)
   | Repl : t ex loc * t ex loc                       -> t  ex
@@ -311,6 +319,7 @@ and e_valu =
   | VReco of Flow.t * e_valu A.t
   | VVdef of value
   | VScis
+  | VNumb of int64
 and  e_term =
   | TVari of e_term Bindlib.var
   | TValu of e_valu
@@ -324,6 +333,7 @@ and  e_term =
   | TDelm of e_term
   | TPrnt of string
   | TClck of e_valu
+  | TOper of Prim.kind * Prim.op * e_valu list * Flow.loc
 and  e_stac =
   | SVari of e_stac Bindlib.var
   | SEpsi
@@ -456,6 +466,15 @@ let hint : pos -> value hint -> tbox -> tbox =
 
 let clck : pos -> vbox -> tbox =
   fun p -> box_apply (fun v -> Pos.in_pos p (Clck v))
+
+let oper : pos -> Prim.kind -> Prim.op -> vbox list -> tbox =
+  fun p k o vs -> box_apply (fun vs -> Pos.in_pos p (Oper(k,o,vs))) (box_list vs)
+
+let numb : pos -> Prim.kind -> int64 -> vbox =
+  fun p k n -> box (Pos.in_pos p (Numb(k,n)))
+
+let mach : pos -> Prim.kind -> pbox =
+  fun p k -> box (Pos.in_pos p (Mach k))
 
 let cpsi : pos -> (v -> v) ex loc box =
   fun p -> box (Pos.in_pos p CPsi)
@@ -803,12 +822,14 @@ let rec sort : type a. a ex loc -> a sort * a ex loc = fun e ->
   | Memb _          -> (P,e)
   | Rest _          -> (P,e)
   | Impl _          -> (P,e)
+  | Mach _          -> (P,e)
 
   | VWit _          -> (V,e)
   | LAbs _          -> (V,e)
   | Cons _          -> (V,e)
   | Reco _          -> (V,e)
   | Scis            -> (V,e)
+  | Numb _          -> (V,e)
   | VDef _          -> (V,e)
   | Coer(VoT_V,_,_) -> (V,e)
   | Such(VoT_V,_,_) -> (V,e)
@@ -832,6 +853,7 @@ let rec sort : type a. a ex loc -> a sort * a ex loc = fun e ->
   | Delm _          -> (T,e)
   | Hint _          -> (T,e)
   | Clck _          -> (T,e)
+  | Oper _          -> (T,e)
 
   | SWit _          -> (S,e)
 

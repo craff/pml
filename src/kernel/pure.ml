@@ -61,6 +61,9 @@ let pure : type a. a ex loc -> bool =
     | Cons(_,v)   -> iter v
     | Reco(m)     -> A.iter (fun _ (_,a) -> iter a) m
     | Scis        -> ()
+    | Mach(_)     -> ()
+    | Numb(_)     -> ()
+    | Oper(_,_,l) -> List.iter iter l
     | VDef(d)     -> () (* no type in value def *)
     | Valu(v)     -> iter v
     | Appl(t,u,_) -> iter t; iter u

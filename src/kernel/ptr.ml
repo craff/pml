@@ -22,12 +22,14 @@ type par_key =
   | KT_FixY of int
   | KT_HApp of int
   | KT_Clck
+  | KT_Oper of Prim.kind * Prim.op * int (* position of the argument *)
 
 let is_head = function
   | KT_Appl _
   | KT_Proj _
   | KT_Case None
   | KT_FixY _
+  | KT_Oper _
   | KT_Name      -> true
   | _            -> false
 

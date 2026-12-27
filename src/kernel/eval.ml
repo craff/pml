@@ -41,6 +41,9 @@ let vreco : Flow.t -> e_vbox A.t -> e_vbox =
 let vscis : e_vbox =
   box VScis
 
+let vnumb : int64 -> e_vbox =
+  fun n -> box (VNumb n)
+
 let vvdef : value -> e_vbox =
   fun v -> box (VVdef v)
 
@@ -87,6 +90,9 @@ let tprnt : string -> e_tbox =
 let tclck : e_vbox -> e_tbox =
   fun v -> box_apply (fun v -> TClck v) v
 
+let toper : Prim.kind -> Prim.op -> e_vbox list -> Flow.loc -> e_tbox =
+  fun k o l p -> box_apply (fun l -> TOper(k,o,l,p)) (box_list l)
+
 (* Smart constructors for stacks. *)
 let sepsi : e_sbox =
   box SEpsi
@@ -120,7 +126,25 @@ let read_clock =
 let rec node : e_valu -> Flow.t = function
   | VLAbs(k,_) | VLazy(k,_,_) | VCons(k,_,_) | VReco(k,_) -> k
   | VVdef(d)           -> node (Lazy.force d.value_eval)
-  | VVari(_) | VScis   -> Flow.Non
+  | VVari(_) | VScis | VNumb _ -> Flow.Non
+
+(* Operation on machine integers. *)
+let compute k o l p =
+  let rec numb v = match v with
+    | VNumb n  -> n
+    | VVdef(d) -> numb (Lazy.force d.value_eval)
+    | _        -> runtime_error "not a machine integer"
+  in
+  let rec unary n acc = if n = 0L then acc else unary (Int64.pred n) (succ acc) in
+  match (o, List.map numb l) with
+  | (Prim.To_nat, [n]) -> unary n zero
+  | (_          , l  ) ->
+     match Prim.eval k o l with
+     | Some (Numb n) -> VNumb n
+     | Some (Bool b) ->
+        let c = if b then "true" else "false" in
+        VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))
+     | None          -> runtime_error "invalid operation"
 
 let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TValu(v)          , SEpsi      ) -> v
@@ -159,6 +183,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
         | b                   -> eval (subst b v) pi
         | exception Not_found -> runtime_error "Unknown constructor"
       end
+  | (TOper(k,o,l,p)    , pi         ) -> eval (TValu(compute k o l p)) pi
   | (TPrnt(s)          , pi         ) ->
      begin
        let open Output in

@@ -234,6 +234,9 @@ and raw_ex' =
   | EConv
   | ESucc of raw_ex * int
   | EClck of raw_ex
+  | EMach of string (** primitive type *)
+  | EOper of string (** primitive operation, as a function *)
+  | ENumb of Prim.kind * int64
   | ECPsi
 
   | EGoal of string
@@ -292,6 +295,9 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EDelm(u)      -> fprintf ch "EDelm(%a)" print u
     | EHint(h,u)    -> fprintf ch "EHint(%a,%a)" Print.lhint h.elt print u
     | EClck(v)      -> fprintf ch "EClck(%a)" print v
+    | EMach(s)      -> fprintf ch "EMach(%s)" s
+    | EOper(s)      -> fprintf ch "EOper(%s)" s
+    | ENumb(k,n)    -> fprintf ch "ENumb(%a)" (fun ch -> Prim.print_numb ch k) n
     | ECPsi         -> fprintf ch "ECPsi"
     | ECoer(_,t,a)  -> fprintf ch "ECoer(%a,%a)" print t print a
     | ESuch(_,v,j,u)-> let x = Option.default (none "_") (fst j) in
@@ -574,10 +580,12 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
         let s = List.fold_left fn _sv l in
         sort_uvar_set r s
     | (EReco(_)     , _        ) -> sort_clash e s
-    | (EScis        , SV _     )
-    | (EScis        , ST       ) -> ()
-    | (EScis        , SUni(r)  ) -> sort_uvar_set r _sv; infer vars e s
-    | (EScis        , _        ) -> sort_clash e s
+    | ((EScis|EOper _|ENumb _), (SV _|ST)) -> ()
+    | ((EScis|EOper _|ENumb _), SUni(r)  ) -> sort_uvar_set r _sv; infer vars e s
+    | ((EScis|EOper _|ENumb _), _        ) -> sort_clash e s
+    | (EMach(_)     , SP       ) -> ()
+    | (EMach(_)     , SUni(r)  ) -> sort_uvar_set r _sp
+    | (EMach(_)     , _        ) -> sort_clash e s
     | (EClck(v)     , ST       ) -> infer vars v _sv
     | (EClck(v)     , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
     | (EClck(v)     , _        ) -> sort_clash e s
@@ -837,6 +845,9 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
         let a = unsugar env vars a s in
         let b = unsugar env vars b s in
         Box(P, subt e.pos (to_prop a) (to_prop b))
+    | (EMach(s)     , SP       ) ->
+       let k = try List.assoc s Prim.kinds with Not_found -> unbound_var (in_pos e.pos s) in
+       Box(P, mach e.pos k)
     | (EUnit        , SP       ) -> Box(P, strict_prod e.pos Flow.Non A.empty)
     | (EUnit        , SV _     ) -> Box(V, reco e.pos A.empty)
     | (EUnit        , ST       ) -> Box(T, valu e.pos (reco e.pos A.empty))
@@ -981,6 +992,18 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
         let m = List.fold_left gn A.empty (List.map fn l) in
         Box(V, reco e.pos m)
     | (EScis        , SV _     ) -> Box(V, scis e.pos)
+    | (ENumb(k,n)   , SV _     ) -> Box(V, numb e.pos k n)
+    | (EOper(s)     , SV _     ) ->
+       let (k,o) = try Prim.find_op s with Not_found -> unbound_var (in_pos e.pos s) in
+       let nb = Prim.arity o in
+       (* the position of a variable identifies its function in the flow graph *)
+       let pos i = { e.pos with offset_start = e.pos.offset_start + i } in
+       let rec fn i l =
+         labs e.pos NoLz None (in_pos (pos i) (Printf.sprintf "x%d" i)) (fun x ->
+           let l = vari (pos i) x :: l in
+           if i+1 = nb then oper e.pos k o (List.rev l) else valu e.pos (fn (i+1) l))
+       in
+       Box(V, fn 0 [])
     (* Values as terms. *)
     | (ECons(_)     , ST       )
     | (EReco(_)     , ST       ) ->
@@ -988,7 +1011,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
         let v = to_valu (unsugar env vars e (_sv_store l)) in
         Box(T, redexes !l (valu e.pos v))
     | (ELAbs(_,_,_) , ST       )
-    | (EScis        , ST       ) ->
+    | ((EScis|EOper _|ENumb _), ST) ->
         begin
           match unsugar env vars e _sv with
           | Box(V,v) -> Box(T, valu e.pos v)
@@ -1087,6 +1110,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
         let h = in_pos h.pos (match h.elt with
           | Eval          -> Eval
           | Sugar         -> Sugar
+          | Axiom         -> Axiom
           | LSet(l)       -> LSet(l)
           | Close(b,lids) ->
              let fn x = try find_value x.elt with Not_found ->
@@ -1322,6 +1346,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
            List.iter fn l
          end
       | EClck(v)   -> fn v stack bounded
+      | EMach _ | EOper _ | ENumb _ -> ()
       | ECPsi      -> ()
       | EFixY(a,v) ->
          if a.elt<>id then fn v stack (a.elt :: bounded)

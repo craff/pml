@@ -68,6 +68,9 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | Cons(c,v)     -> khash2 `Cons (hash c.elt) (hash_expr v)
     | Reco(m)       -> khash1 `Reco (A.hash (fun (_,e) -> hash_expr e) m)
     | Scis          -> hash `Scis
+    | Mach(k)       -> khash1 `Mach (hash k)
+    | Numb(k,n)     -> khash2 `Numb (hash k) (hash n)
+    | Oper(k,o,vs)  -> khash2 `Oper (hash (k,o)) (hash (List.map hash_expr vs))
     | Appl(t,u,_)   -> khash2 `Appl (hash_expr t) (hash_expr u)
     (* NOTE type annotation ignored. *)
     | MAbs(b)       -> khash1 `MAbs (hash_bndr S b)

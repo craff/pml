@@ -100,7 +100,8 @@ let rec valu info env v : valu = match v with
      if f <> g.gfile && not (List.mem g.gfile (Hashtbl.find_all info.deps f)) then
        Hashtbl.add info.deps f g.gfile;
      Glob g
-  | VScis        -> Unit
+  | VScis
+  | VNumb _      -> Unit
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -171,6 +172,7 @@ and term info env t : term = match t with
        | _                                        -> Case(k, valu info env v, bs)
      end
   | TPrnt(s)      -> Prnt s
+  | TOper _       -> Fail "the machine integers are not implemented"
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
 (* The arguments are evaluated from right to left, then the function. *)

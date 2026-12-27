@@ -26,7 +26,7 @@ let is_unit = function VReco(_,m) -> A.length m = 0 | _ -> false
 let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
   let erasable = erasable pure in
   match t with
-  | TValu _ | TProj _            -> true
+  | TValu _ | TProj _ | TOper _  -> true
   | TAppl(_,TValu(VLAbs(_,b)),u) -> erasable u && erasable (snd (unbind b))
   | TAppl(k,t,u)                 -> pure k && erasable t && erasable u
   | TFrce(k,t)                   -> pure k && erasable t
@@ -46,7 +46,7 @@ let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> 
   let bad = Hashtbl.create 101 in    (* functions that print *)
   let defs = Hashtbl.create 101 in
   let rec valu fs v = match v with
-    | VVari _ | VScis -> ()
+    | VVari _ | VScis | VNumb _ -> ()
     | VLAbs(k,b)      -> func k; term [k] (snd (unbind b))
     | VLazy(k,_,r)    ->
        func k; (match !r with Frz t -> term [k] t | Val v -> valu [k] v)
@@ -58,7 +58,7 @@ let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> 
   and func k = List.iter (fun u -> Hashtbl.add funs u k) (users k)
   and call fs k = List.iter (fun f -> Hashtbl.add calls k f) fs
   and term fs t = match t with
-    | TVari _ | TClck _ -> ()
+    | TVari _ | TClck _ | TOper _ -> ()
     | TValu v           -> valu fs v
     (* the body of a redex is a part of the function around it *)
     | TAppl(k,TValu(VLAbs(l,b)),u) ->
@@ -234,7 +234,8 @@ let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_t
            Hashtbl.add res.defs id ();
            term [] (def d)
          end
-    | VScis         -> ()
+    | VScis
+    | VNumb _       -> ()
   and term : Flow.t list -> e_term -> unit = fun fs t ->
     match t with
     | TVari(_)      -> ()
@@ -268,6 +269,11 @@ let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_t
          | _       -> test ()
        end
     | TPrnt(_)      -> ()
+    | TOper(_,Prim.To_nat,l,_) -> valu fs (succ zero); List.iter (valu fs) l;
+       son (Flow.clock "S") "S" (succ zero)
+    | TOper(_,_,l,p) ->
+       List.iter (valu fs) l;
+       make (Flow.Con(p,"true")) ignore; make (Flow.Con(p,"false")) ignore
     | TClck(v)      ->
        valu fs v; (* two values must not have the same number *)
        valu fs (succ zero);

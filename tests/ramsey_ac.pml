@@ -344,8 +344,8 @@ val meet : ∀a b:ι, a∈part → b∈part → large⟨a⟩ → large⟨b⟩ �
   } else {
     use leq_total n1 n2;
     {num = n1, b = b1, good = v.good, sub = fun y q {
-      let _ = w.sub y (inter_sub b2 b1 n2 n1 w.good v.good {} q);
       let _ = v.sub y q;
+      let _ = w.sub y (inter_sub b2 b1 n2 n1 w.good v.good {} q);
       qed
     }}
   }

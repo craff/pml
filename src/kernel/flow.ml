@@ -73,8 +73,8 @@ let add_effects : t -> Eff.t -> unit = fun f e ->
   UTimed.(effects := (f,e) :: !effects)
 
 let end_effects : unit -> unit = fun () ->
-  let effect e = has Loop e || has CallCC e in
-  let bad = List.filter_map (fun (f,e) -> if effect e then Some f else None) !effects in
+  let impure e = has Loop e || has CallCC e in
+  let bad = List.filter_map (fun (f,e) -> if impure e then Some f else None) !effects in
   List.iter (fun (f,_) -> if not (List.mem f bad) then sub f Pure) !effects;
   effects := []
 

@@ -71,7 +71,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     | Var x           -> I.find x.id env
     | Glob g          -> glob g
     | Unit            -> VUnit
-    | Num n           -> VNum n
+    | Num(_,n)        -> VNum n
     | Lam l           ->
        if l.laz = NoLz then VFun(l, ref env) else VLaz(l, ref env, ref None)
     | Con(k,_,w)      ->

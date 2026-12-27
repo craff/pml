@@ -32,10 +32,12 @@ From the lowest bit, the header contains:
     10 bits  number of values
     6 bits   number of other words, for instance machine integers
     8 bits   mask: which ones of the first other words are values
-    32 bits  index of the constructor
+    32 bits  for the program: index of the constructor, if it is needed, and small fields
 
 The values come first, and then the other words. The mask is for the fields of polymorphic
-blocks that contain a value or a raw integer: their position does not depend on it. The other *kinds* are the closures and the
+blocks that contain a value or a raw integer: their position does not depend on it. The small
+fields are the integers and the constructors without argument that need few bits. The GC
+only copies them, so they may be anywhere in the last 32 bits: see `Repr.small_fields`. The other *kinds* are the closures and the
 lazy values, that start with the address of their code, the static blocks, which are not
 visited, and the continuations, with a size of 56 bits. So the GC does not need to know
 the types: the blocks of a polymorphic function like `fold_left` describe themselves.

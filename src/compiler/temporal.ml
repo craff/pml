@@ -16,10 +16,13 @@ module S = Set.Make(String)
 module M = Map.Make(String)
 module I = Map.Make(Int)
 
-(** A block for a record: its size, and the constructor written in the same block. *)
+(** A block for a record: its size, does it have a header, and the index of the
+    constructor written in the same block. *)
+type block = { size : int; header : bool; index : int option }
+
 type shape =
   | Nothing
-  | Block of int * string option
+  | Block of block
   | Other
 
 let join a b = match (a, b) with
@@ -34,6 +37,7 @@ type why = Flow.loc * Flow.loc
 type point =
   { mutable uses   : use list    (** in the function that binds the variable *)
   ; mutable next   : point list  (** where a field or a result goes *)
+  ; mutable inside : point list  (** fields of the blocks built here *)
   ; mutable born   : int
   ; mutable origin : origin option (** field of a variable of the same function *)
   ; mutable shape  : shape
@@ -83,7 +87,8 @@ and fn =
 type construction =
   { value  : valu
   ; node   : Flow.t
-  ; con    : string option
+  ; con    : string option (** the constructor that contains it *)
+  ; block  : block
   ; fields : (int * valu) list
   ; time   : int
   ; path   : (int * int) list
@@ -104,15 +109,19 @@ let compatible p q = not (List.exists (fun (c,b) ->
 
 let write = "="
 
+(** Instead of a field, for a value that the GC of another thread may visit. *)
+let thread = "|"
+
 (** {5 Points and uses of a program} *)
 
-let collect : info -> calls -> point list * construction list = fun info calls ->
+let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> block)
+              -> point list * construction list = fun info calls block ->
   let points = ref [] in
   let constructions = ref [] in
   let clock = ref 0 in
   let tick () = incr clock; !clock in
   let point () =
-    let p = { uses = []; next = []; born = tick (); origin = None; shape = Nothing
+    let p = { uses = []; next = []; inside = []; born = tick (); origin = None; shape = Nothing
             ; now = S.empty; later = S.empty; kept = S.empty
             ; late = M.empty; others = S.empty; shared = None } in
     points := p :: !points; p
@@ -164,15 +173,19 @@ let collect : info -> calls -> point list * construction list = fun info calls -
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
     | Unit            -> dest.shape <- Other
     | Con(_,_,None)   -> dest.shape <- Other
-    | Con(k,_,Some v) ->
+    | Con(k,n,Some v) ->
        let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
        dest.shape <- Other;
-       valu ~con:c fn env branch loc at (slot k 0) v
+       dest.inside <- slot k 0 :: dest.inside;
+       valu ~con:(k,n,c) fn env branch loc at (slot k 0) v
     | Rec(k,fields)   ->
        let loc = match k with Flow.Rec l -> l | _ -> loc in
        List.iter (fun (i,v) -> valu fn env branch loc at (slot k i) v) fields;
-       dest.shape <- join dest.shape (Block(Hashtbl.find info.layout.sizes k, con));
-       constructions := { value = v; node = k; con; fields; time = at; path = branch
+       let block = block k con in
+       dest.shape <- join dest.shape (Block block);
+       dest.inside <- List.map (fun (i,_) -> slot k i) fields @ dest.inside;
+       let con = Option.map (fun (_,_,c) -> c) con in
+       constructions := { value = v; node = k; con; block; fields; time = at; path = branch
                         ; env; fn; dest } :: !constructions
     | Lam l           ->
        dest.shape <- Other;
@@ -300,6 +313,9 @@ let collect : info -> calls -> point list * construction list = fun info calls -
     if not f.saves && List.exists saves f.events then (f.saves <- true; changed := true)
   in
   while !changed do changed := false; Hashtbl.iter fn functions done;
+  (* what several threads can reach *)
+  if Hashtbl.fold (fun _ l b -> b || l.laz = Parallel) info.lams false then
+    List.iter (fun p -> if p.shared <> None then p.later <- S.add thread p.later) !points;
   (!points, !constructions)
 
 (** {5 Propagation} *)
@@ -382,7 +398,11 @@ let propagate : point list -> unit = fun points ->
     let later = List.fold_left (fun s q -> S.union (any q) s) later p.next in
     let kept = List.fold_left (fun s u -> S.union (read_kept u) s) p.kept p.uses in
     if not (S.equal now p.now && S.equal later p.later && S.equal kept p.kept) then
-      (p.now <- now; p.later <- later; p.kept <- kept; changed := true)
+      (p.now <- now; p.later <- later; p.kept <- kept; changed := true);
+    if S.mem thread (any p) then
+      List.iter (fun q ->
+        if not (S.mem thread q.later) then
+          (q.later <- S.add thread q.later; changed := true)) p.inside
   in
   while !changed do changed := false; List.iter backward points done;
   let give q late others shared shape =
@@ -429,12 +449,15 @@ let propagate : point list -> unit = fun points ->
 
 (** {5 Choice of the old records} *)
 
-let analyse : info -> calls -> (construction * result) list = fun info calls ->
-  let (points, constructions) = collect info calls in
+(** Without [all], only for the records with an old one given by the user. *)
+let analyse : all:bool -> info -> calls
+              -> (Flow.t -> (Flow.t * int * string) option -> block)
+              -> (construction * result) list = fun ~all info calls block ->
+  let (points, constructions) = collect info calls block in
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
-    l <> write && l.[String.length l - 1] <> ']'
+    l <> write && l <> thread && l.[String.length l - 1] <> ']'
     && List.mem (Layout.field info.layout c.node l) changes
   in
   let use c p changes =
@@ -460,12 +483,11 @@ let analyse : info -> calls -> (construction * result) list = fun info calls ->
        Refused("a continuation is saved before", None)
     | None                                  ->
        let late = fst (elsewhere p u) in
-       let bad l _ = l = write || changed c changes l in
+       let bad l _ = l = write || l = thread || changed c changes l in
        match M.choose_opt (M.filter bad late) with
        | Some (l,w) -> Refused(l, Some w)
        | None       -> Nothing_to_reuse
   in
-  let size c = Block(Hashtbl.find info.layout.sizes c.node, c.con) in
   let names = Hashtbl.create 101 in
   let rec valu v = match v with
     | Lam l           -> Hashtbl.replace names l.arg.id l.arg; term l.body
@@ -486,10 +508,32 @@ let analyse : info -> calls -> (construction * result) list = fun info calls ->
   List.iter (fun g -> term g.gterm) !(info.defs);
   (* first choose the old record with the smallest number of changes, then test it with
      the other constructions that write in a block *)
+  let accept c id p changes =
+    let u = use c p changes in
+    p.uses <- u :: p.uses;
+    (c, Reuse { old = Hashtbl.find names id; changes }, Some (p,u))
+  in
+  let given c x =
+    let is_old id p = match (I.find_opt x.id c.env, p.origin, c.con) with
+      | (Some q, _     , _     ) when p == q -> id = x.id && q.shape <> Other
+      (* argument of the constructor in a branch of a case analysis of [x] *)
+      | (Some q, Some o, Some s)             -> o.parent == q && o.field = s ^ "[]"
+      | _                                    -> false
+    in
+    match I.choose_opt (I.filter is_old c.env) with
+    | None                                 -> (c, Refused("no old record", None), None)
+    | Some (_,p) when p.shape <> Block c.block && p.shared = None ->
+       (c, Refused("the old record has another shape", None), None)
+    | Some (id,p)                          ->
+       let changes = changes c p in
+       match test c p (use c p changes) changes with
+       | Nothing_to_reuse -> accept c id p changes
+       | r                -> (c, r, None)
+  in
   let choose c =
     let fn id p acc =
       let read = List.exists (fun u -> u.reads <> [] && u.at < c.time) p.uses in
-      if p.shape <> size c || not read then acc else
+      if p.shape <> Block c.block || not read then acc else
         let changes = changes c p in
         (id, p, changes, test c p (use c p changes) changes) :: acc
     in
@@ -500,13 +544,13 @@ let analyse : info -> calls -> (construction * result) list = fun info calls ->
     in
     match List.sort order all with
     | []                -> (c, Nothing_to_reuse, None)
-    | (id,p,l,Nothing_to_reuse)::_ ->
-       let u = use c p l in
-       p.uses <- u :: p.uses;
-       (c, Reuse { old = Hashtbl.find names id; changes = l }, Some (p,u))
+    | (id,p,l,Nothing_to_reuse)::_ -> accept c id p l
     | (_,_,_,r)::_      -> (c, r, None)
   in
-  let chosen = List.map choose constructions in
+  let find c = List.assq_opt c.value !(info.updates) in
+  let (updates, others) = List.partition (fun c -> find c <> None) constructions in
+  let chosen = List.map (fun c -> given c (Option.get (find c))) updates in
+  let chosen = chosen @ if all then List.map choose others else [] in
   propagate points;
   let check (c, r, u) = match (r, u) with
     | (Reuse { changes; _ }, Some (p,u)) ->

@@ -315,8 +315,18 @@ other ones do not start new copies, so it does not wait for long. A thread never
 when it copies, so there is no deadlock. A thread that reads a result in a copy which may
 be in progress waits too. A private collection has nothing to do with these copies.
 
-**Lazy values** are the only blocks that change. A block and its copy must have the same
-result, even if a thread writes while another one copies:
+**Updates.** `update r t` writes the record `t` in the block of `r`. The compiler checks
+that the old fields are not read any more, and that only one thread can reach the block.
+The block may have been copied with an older one that contains it, so the program always
+writes in the copy. If the block is in the major heap, and the new field in a minor heap:
+
+- with one thread, the block and the position are added to the list `fields`, which is
+  visited by the next collection;
+- with several threads, the new field is promoted, as the results of the tasks.
+
+**Lazy values** are the only blocks that change while several threads can reach them. A
+block and its copy must have the same result, even if a thread writes while another one
+copies:
 
 - the thread that writes does it in the block, and then reads `W`. If there is a copy, it
   writes in the copy too;

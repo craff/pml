@@ -1572,6 +1572,10 @@ let let_binding _loc r arg t u =
       let u = in_pos u.pos (ELAbs(((x, None), []), u, NoLz)) in
       in_pos _loc (EAppl(u, t, NoLz))
 
+(** The same as [t]. The compiler finds the old record with the name of the variable. *)
+let update _loc r t =
+  let_binding _loc `Non (`LetArgVar(none Flow.update, None)) r t
+
 let pattern_matching _loc t ps =
   let fn ((c,pat), t) =
     let (pat, t) =

@@ -126,6 +126,7 @@ struct thread {
   stack todo;                 /* blocks to visit */
   stack grey;                 /* lazy values of the major heap with a young result */
   stack results;              /* their new results */
+  stack fields;               /* major blocks, and positions of their young fields */
   stack lazys;                /* constant lazy values that have been computed */
   val *tasks;                 /* circular list of tasks */
   long first, last;           /* only the thread itself changes [last] */
@@ -894,6 +895,7 @@ static void start_snapshot(void) {
 static void end_snapshot(void) {
   THREADS(t) {
     for (size_t i = 0; i < t->grey.nb; i++) mark((val)t->grey.data[i]);
+    for (size_t i = 0; i < t->fields.nb; i += 2) mark((val)t->fields.data[i]);
     for (size_t i = 0; i < t->lazys.nb; i++) mark(F(t->lazys.data[i])[2]);
   }
   for (size_t i = 0; i < gc.statics.nb; i += 2)
@@ -1017,6 +1019,11 @@ static void collect(thread *t, size_t need) {
       val *p = (val *)gc.statics.data[i];
       for (size_t j = 0; j < gc.statics.data[i + 1]; j++) p[j] = visit(t, p[j], 0);
     }
+  for (size_t i = 0; i < t->fields.nb; i += 2) {
+    val *u = (val *)t->fields.data[i];
+    size_t j = t->fields.data[i + 1];
+    u[j] = visit(t, u[j], 0);
+  }
   /* the other threads can see these results: they are changed at the end */
   size_t nb = t->grey.nb;
   self.results.nb = 0;
@@ -1040,6 +1047,15 @@ static void collect(thread *t, size_t need) {
       t->grey.data[n++] = t->grey.data[i];
   }
   t->grey.nb = n;
+  n = 0;
+  for (size_t i = 0; i < t->fields.nb; i += 2) {
+    word u = t->fields.data[i], j = t->fields.data[i + 1];
+    val r = F(u)[j];
+    if (IS_ATOMIC(r) || !r || !in_minor(r)) continue;
+    t->fields.data[n++] = u;
+    t->fields.data[n++] = j;
+  }
+  t->fields.nb = n;
   /* a heap filled by half, because of another thread, says nothing about the size */
   if (gc.dynamic && from >= t->size / 2)
     t->size = trichotomy(t, t->size,
@@ -1288,6 +1304,21 @@ static void set_lazy(val v, val r) {
   }
 }
 
+/* The program does not use the field [i] of [u] any more, and only this thread can reach
+   [u]. The blocks of the major heap do not point to minor heaps, except when they are in
+   [fields], which is only used with one thread. */
+static void write_field(val u, long i, val r) {
+  if (!IS_ATOMIC(r) && r && in_minor(r) && (!in_minor(u) || foreign(r))) {
+    if (world.nb > 1) r = promote(r);
+    else {
+      push(&self.fields, (word)u);
+      push(&self.fields, i);
+    }
+  }
+  if (!in_minor(u)) shade(LOAD(F(u) + i));
+  SET(F(u) + i, r);
+}
+
 /* The global variables are only written once, and any thread can read them. */
 static val global(val v) {
   return world.nb > 1 && !IS_ATOMIC(v) && v ? promote(v) : v;
@@ -1363,6 +1394,8 @@ val pml_result(val v) { return result(v); }
 void pml_start_lazy(val v) { start_lazy(v); }
 void pml_set_lazy(val v, val r) { set_lazy(v, r); }
 val pml_global(val v) { return global(v); }
+val pml_old(val v) { return resolve(v); }
+void pml_write(val u, long i, val r) { write_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 
 static NOINLINE _Noreturn void restore_stack(cont *k) {

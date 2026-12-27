@@ -1351,8 +1351,10 @@ let compile : Flow_abs.edges -> unit = fun edges ->
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
     let users = Flow.users (List.concat_map snd (List.filter fn edges)) in
     let live = Live.compute users def roots_t in
-    if Hashtbl.length live.defs > Hashtbl.length ids then fixpoint live.defs
-    else (users, live)
+    let news = List.filter (fun id -> not (Hashtbl.mem ids id))
+                 (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
+    List.iter (fun id -> Hashtbl.add ids id ()) news;
+    if news <> [] then fixpoint ids else (users, live)
   in
   let (users, live) = fixpoint (Hashtbl.create 11) in
   let links = Live.links users live in

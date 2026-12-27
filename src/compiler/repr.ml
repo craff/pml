@@ -13,8 +13,43 @@ type place =
   | Other  of int
 
 type t =
-  { field : Flow.t -> string -> bool (** is this field a raw integer ? *)
-  ; var   : var -> bool }
+  { field  : Flow.t -> string -> bool (** is this field a raw integer ? *)
+  ; var    : var -> bool
+  ; arg    : Flow.t -> bool
+  (** is the argument of this function, or of this application, given as a raw integer ? *)
+  ; result : Flow.t -> bool (** the same for the result, after this argument *) }
+
+(** Last calls of a term, and is the result sometimes given by the runtime ? *)
+let rec ends t = match t with
+  | Appl(_,args)    -> ([fst (List.nth args (List.length args - 1))], false)
+  | Let(_,_,t)      -> ends t
+  | Case(_,_,bs)    ->
+     let l = List.map (fun (_,_,t) -> ends t) bs in
+     (List.concat_map fst l, List.exists snd l)
+  | Save _ | Delm _ -> ([], true)
+  | _               -> ([], false)
+
+(** All the functions of an application must agree on the representation of the argument
+    and of the result. For the result, a function also agrees with the ones that it calls
+    at the end, because they use its frame. *)
+let conventions info calls raw =
+  let agree links test =
+    let repr = components links in
+    let (some, bad) = (Hashtbl.create 101, Hashtbl.create 101) in
+    let fn k l =
+      Hashtbl.replace some (repr k) ();
+      if not (test l) then Hashtbl.replace bad (repr k) ()
+    in
+    Hashtbl.iter fn info.lams;
+    fun k -> let k = repr k in Hashtbl.mem some k && not (Hashtbl.mem bad k)
+  in
+  let called = List.concat_map (fun a ->
+    List.map (fun l -> (a, l.node)) (calls.funs a)) (nodes info.apps) in
+  let last = Hashtbl.fold (fun k l links ->
+    List.map (fun a -> (k,a)) (fst (ends l.body)) @ links) info.lams [] in
+  let result l = l.laz = NoLz && raw (Result l.arg.id) && not (snd (ends l.body)) in
+  let arg l = l.laz = NoLz && raw (Var_ l.arg.id) in
+  (agree called arg, agree (last @ called) result)
 
 let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   fun info calls links ->
@@ -58,14 +93,14 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
        let arg _ (k,u) =
          let q = fresh () and r = fresh () in
          term q u;
-         List.iter (fun l -> flow q (Var_ l.arg.id); flow (Result l.arg.id) r)
+         List.iter (fun l -> flow q (Var_ (l : lam).arg.id); flow (Result l.arg.id) r)
            (calls.funs k);
          r
        in
        term (fresh ()) t;
        flow (List.fold_left arg p args) p
     | Save l       ->
-       other (Var_ l.arg.id); flow (Result l.arg.id) p; term p l.body
+       other (Var_ (l : lam).arg.id); flow (Result l.arg.id) p; term p l.body
     | Delm l       -> term p l.body
     | Rest(x,t)    -> term (Result x.id) t
     | Proj(k,v,l)  -> valu (fresh ()) v; flow (Field(k,l)) p
@@ -95,7 +130,8 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   in
   let (number, other) = (reach !numbers, reach !others) in
   let raw p = number p && not (other p) in
-  { field = (fun k l -> raw (Field(k,l))); var = (fun x -> raw (Var_ x.id)) }
+  let (arg, result) = conventions info calls raw in
+  { field = (fun k l -> raw (Field(k,l))); var = (fun x -> raw (Var_ x.id)); arg; result }
 
 (** {5 Positions in the blocks: the values, and then the raw integers} *)
 

@@ -117,7 +117,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Delm l          -> term l.body
     | Rest(x,t)       -> valu (Var x); term t
     | Case(_,v,l)     -> valu v; List.iter (fun (_,_,t) -> term t) l
-    | Oper(_,vs,_)    -> List.iter valu vs
+    | Oper(_,_,vs,_)  -> List.iter valu vs
     | Nat(v,_,_)      -> valu v
     | Prnt _
     | Clock _
@@ -182,7 +182,7 @@ type instr =
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op                       (** block with a raw integer *)
-  | Prim  of string * Prim.op * op list * (op * op) option
+  | Prim  of string * Prim.kind * Prim.op * op list * (op * op) option
   (** Operation on raw integers. For a test, the values of the result. *)
 
 (** Index of the constructor of a value. *)
@@ -301,8 +301,8 @@ let uses : string -> code -> bool = fun x c ->
     | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
     | Load_mixed(_,_,o,_,_,_) | Open(_,_,o) -> op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
-    | Prim(_,_,os,None)       -> List.exists op os
-    | Prim(_,_,os,Some(t,f))  -> List.exists op (t::f::os)
+    | Prim(_,_,_,os,None)       -> List.exists op os
+    | Prim(_,_,_,os,Some(t,f))  -> List.exists op (t::f::os)
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
     | Write(_,o,fs)           -> op o || List.exists (fun (_,o) -> op o) fs
     | Store(y,_,o) | Fill(y,_,o) | Lazy(y,o) -> y = x || op o
@@ -329,7 +329,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_,_) | Dyn_raw(x,_,_)
-         | Arg_raw(x,_) | Box(x,_) | Prim(x,_,_,_)) as i, c) ->
+         | Arg_raw(x,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
      let c = sink c in
      if not (uses x c) then c else
      let free = match i with Box _ | Prim _ -> true | _ -> false in
@@ -564,16 +564,33 @@ let llvm_const c = match c with
   | CRaw       -> Printf.sprintf "inttoptr (i64 -13 to %s)" gc
   | CGlob _    -> assert false
 
-let llvm_prim : Prim.op -> string = fun o -> match o with
-  | Add    -> "add"
-  | Sub    -> "sub"
-  | Mul    -> "mul"
-  | Div    -> "udiv"
-  | Rem    -> "urem"
-  | Lt     -> "icmp ult"
-  | Leq    -> "icmp ule"
-  | Eq     -> "icmp eq"
-  | To_nat -> assert false
+(** Print an operation with [set], which gives the name of the result. The numbers are in
+    64 bits, like in {!Prim.wrap}. *)
+let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
+  let wrap (k : Prim.kind) v =
+    if k.bits = 64 then v else
+      set (Printf.sprintf "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits
+             (set (Printf.sprintf "trunc i64 %s to i%d" v k.bits)))
+  in
+  let two s x y = set (Printf.sprintf "%s i64 %s, %s" s x y) in
+  let choose c x y = set (Printf.sprintf "select i1 %s, i64 %s, i64 %s" c x y) in
+  let signed s = (if k.signed then "s" else "u") ^ s in
+  match (o, args) with
+  | (Add   , [x;y]) -> wrap k (two "add" x y)
+  | (Sub   , [x;y]) -> wrap k (two "sub" x y)
+  | (Mul   , [x;y]) -> wrap k (two "mul" x y)
+  | ((Div | Rem), [x;y]) when k.signed && k.bits = 64 ->
+     (* the smallest number divided by -1 is an error for the processor *)
+     let c = two "icmp eq" y "-1" in
+     let z = choose c "1" y in
+     if o = Rem then two "srem" x z else choose c (two "sub" "0" x) (two "sdiv" x z)
+  | (Div   , [x;y]) -> wrap k (two (signed "div") x y)
+  | (Rem   , [x;y]) -> two (signed "rem") x y
+  | (Lt    , [x;y]) -> two ("icmp " ^ signed "lt") x y
+  | (Leq   , [x;y]) -> two ("icmp " ^ signed "le") x y
+  | (Eq    , [x;y]) -> two "icmp eq" x y
+  | (Cast k, [x])   -> wrap k x
+  | _               -> assert false
 
 (** Option of the compilers. *)
 let level = ref "-O2"
@@ -935,8 +952,8 @@ let print_llvm :
           pr "  store i64 %s, %s %s\n"
             (set "or i64 %s, %s" (set "load i64, %s %s" gc h) m) gc h;
           next env
-       | Prim(x,o,os,res) ->
-          let v = set "%s i64 %s" (llvm_prim o) (String.concat ", " (List.map (numb env) os)) in
+       | Prim(x,k,o,os,res) ->
+          let v = llvm_prim (fun s -> set "%s" s) k o (List.map (numb env) os) in
           bind x (match res with
             | None       -> v
             | Some (t,f) ->
@@ -1411,7 +1428,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        values [z; s] (function
          | [z; s] -> Seq(Tick(x, z, s), return k (Loc x))
          | _      -> assert false)
-    | Oper(o,vs,l) ->
+    | Oper(kd,o,vs,l) ->
        values vs (fun os ->
          numbers os (fun ns ->
            let x = name k in
@@ -1419,10 +1436,10 @@ let print : info -> out_channel -> unit = fun info ch ->
            | Some (t,f) ->
               values [t; f] (fun l ->
                 let res = Some (List.hd l, List.nth l 1) in
-                Seq(Prim(x, o, ns, res), return k (Loc x)))
+                Seq(Prim(x, kd, o, ns, res), return k (Loc x)))
            | None       ->
               let r = temp () in
-              Seq(Prim(r, o, ns, None), box x r (fun () -> return k (Loc x)))))
+              Seq(Prim(r, kd, o, ns, None), box x r (fun () -> return k (Loc x)))))
     | Nat(v,z,s)   ->
        let f = "to_nat" in
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
@@ -1449,7 +1466,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let s = match s with Con(c,i,Some _) -> Con(c, i, Some (Var y)) | _ -> s in
     let one = Cst (CNum 1L) in
     let loop = valu s (fun s ->
-      Seq(Prim(m, Prim.Sub, [Loc n; one], None),
+      Seq(Prim(m, Prim.u64, Prim.Sub, [Loc n; one], None),
       Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; alloc = `Yes }))
     in
     let code = If([(Zero (Loc n), Ret [Loc (vname y)])], loop) in

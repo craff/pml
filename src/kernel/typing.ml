@@ -2365,7 +2365,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Oper(k,o,vs) ->
        let mach = none (Mach k) in
        let a = match o with
-         | Prim.(Add | Sub | Mul | Div | Rem) -> mach
+         | Prim.(Add | Sub | Mul | Div | Rem | Cast _) -> none (Mach (Prim.result k o))
          | Prim.(Lt | Leq | Eq)               ->
             let p = Flow.loc t.pos in
             let cons = ["true"; "false"] in
@@ -2380,8 +2380,10 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = subtype ctx t a c in
        let divisor v =
          let tt = none (Valu(none (Cons(none "true", none (Reco A.empty))))) in
-         let pos = none (Oper(k, Prim.Lt, [none (Numb(k,0L)); v])) in
-         none (Rest(mach, Equiv(pos, true, tt)))
+         let zero = none (Numb(k,0L)) in
+         let (test, b) = if k.signed then (Oper(k, Prim.Eq, [v; zero]), false)
+                         else (Oper(k, Prim.Lt, [zero; v]), true) in
+         none (Rest(mach, Equiv(none test, b, tt)))
        in
        let types = match (o, vs) with
          | (Prim.(Div | Rem), [_;v]) -> [mach; divisor v]

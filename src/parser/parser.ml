@@ -184,7 +184,7 @@ let%parser lnum = (id::num)                => in_pos _pos id
 (* Int. *)
 let%parser int  =
   Grammar.test_after
-    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u')
+    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u' && c <> 'i')
     ((s::INT) => s)
 
 (* Bool. *)
@@ -483,10 +483,9 @@ and [@cache] term_atom  =
   (* Term (machine integers) *)
   ; _primitive_ (id::lid)
       => in_pos _pos (EOper(id.elt))
-  ; (s::RE"[0-9]+u64")
-      => (let s = String.sub s 0 (String.length s - 3) in
-          let n = try Prim.(numb U64 s) with Failure _ -> Lex.give_up () in
-          in_pos _pos (ENumb(Prim.U64, n)))
+  ; (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
+      => (let (k,n) = try Prim.numb s with Failure _ -> Lex.give_up () in
+          in_pos _pos (ENumb(k,n)))
   (* Term (equations that are not proved) *)
   ; _axiom_
       => in_pos _pos (EHint(none Ast.Axiom, in_pos _pos EUnit))

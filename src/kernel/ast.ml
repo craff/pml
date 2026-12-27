@@ -319,7 +319,7 @@ and e_valu =
   | VReco of Flow.t * e_valu A.t
   | VVdef of value
   | VScis
-  | VNumb of int64
+  | VNumb of Prim.kind * int64
 and  e_term =
   | TVari of e_term Bindlib.var
   | TValu of e_valu

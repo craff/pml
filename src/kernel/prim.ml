@@ -1,48 +1,79 @@
 (** Machine integers: they are values of the language, and their operations are computed
     by the evaluation and by the equivalence. *)
 
-type kind = U64
+type kind = { signed : bool; bits : int }
 
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
-  | To_nat (** the unary number, only for proofs *)
+  | To_nat       (** the unary number, only for proofs *)
+  | Cast of kind (** the lowest bits, or the same number in a larger type *)
 
 type result =
   | Numb of int64
   | Bool of bool
 
-let kinds = [("uint64", U64)]
+let u64 = { signed = false; bits = 64 }
+
+let kind_name k = Printf.sprintf "%sint%d" (if k.signed then "" else "u") k.bits
+
+let kinds =
+  let all signed = List.map (fun bits -> { signed; bits }) [8; 16; 32; 64] in
+  List.map (fun k -> (kind_name k, k)) (all false @ all true)
 
 let ops =
   [ ("add", Add) ; ("sub", Sub) ; ("mul", Mul) ; ("div", Div) ; ("rem", Rem)
-  ; ("lt", Lt) ; ("leq", Leq) ; ("eq", Eq) ; ("to_nat", To_nat) ]
+  ; ("lt", Lt) ; ("leq", Leq) ; ("eq", Eq) ]
 
-let name l x = fst (List.find (fun (_,y) -> x = y) l)
-let kind_name = name kinds
-let op_name k o = kind_name k ^ "_" ^ name ops o
+let ops_of k =
+  (if k = u64 then [("to_nat", To_nat)] else [])
+  @ List.filter_map (fun (s,k') ->
+      if k = k' then None else Some ("to_" ^ s, Cast k')) kinds
+  @ ops
+
+let op_name k o =
+  kind_name k ^ "_" ^ fst (List.find (fun (_,o') -> o = o') (ops_of k))
 
 (** Operations with the kind in their name, for instance [uint64_add]. *)
 let find_op : string -> kind * op = fun s ->
-  let all = List.concat_map (fun (_,k) -> List.map (fun (_,o) -> (k,o)) ops) kinds in
+  let all = List.concat_map (fun (_,k) -> List.map (fun (_,o) -> (k,o)) (ops_of k)) kinds in
   List.find (fun (k,o) -> op_name k o = s) all
 
-let arity = function To_nat -> 1 | _ -> 2
+let arity = function To_nat | Cast _ -> 1 | _ -> 2
 
-(** The numbers are given modulo 2⁶⁴. The division by zero has no result. *)
-let eval : kind -> op -> int64 list -> result option = fun U64 o l ->
-  let lt x y = Int64.unsigned_compare x y < 0 in
+(** Type of the result, if it is a machine integer. *)
+let result k o = match o with Cast k' -> k' | _ -> k
+
+(** The numbers are kept on 64 bits, extended according to their sign. *)
+let wrap k n =
+  let s = 64 - k.bits in
+  let n = Int64.shift_left n s in
+  if k.signed then Int64.shift_right n s else Int64.shift_right_logical n s
+
+(** The numbers are given modulo 2ⁿ. The division by zero has no result. *)
+let eval : kind -> op -> int64 list -> result option = fun k o l ->
+  let compare = if k.signed then Int64.compare else Int64.unsigned_compare in
+  let (div, rem) = if k.signed then Int64.(div, rem) else Int64.(unsigned_div, unsigned_rem) in
+  let numb n = Some (Numb (wrap (result k o) n)) in
   match (o, l) with
-  | (Add, [x;y]) -> Some (Numb (Int64.add x y))
-  | (Sub, [x;y]) -> Some (Numb (Int64.sub x y))
-  | (Mul, [x;y]) -> Some (Numb (Int64.mul x y))
-  | (Div, [x;y]) when y <> 0L -> Some (Numb (Int64.unsigned_div x y))
-  | (Rem, [x;y]) when y <> 0L -> Some (Numb (Int64.unsigned_rem x y))
-  | (Lt , [x;y]) -> Some (Bool (lt x y))
-  | (Leq, [x;y]) -> Some (Bool (not (lt y x)))
-  | (Eq , [x;y]) -> Some (Bool (x = y))
-  | _            -> None
+  | (Add, [x;y])              -> numb (Int64.add x y)
+  | (Sub, [x;y])              -> numb (Int64.sub x y)
+  | (Mul, [x;y])              -> numb (Int64.mul x y)
+  | (Div, [x;y]) when y <> 0L -> numb (div x y)
+  | (Rem, [x;y]) when y <> 0L -> numb (rem x y)
+  | (Cast _, [x])             -> numb x
+  | (Lt , [x;y])              -> Some (Bool (compare x y < 0))
+  | (Leq, [x;y])              -> Some (Bool (compare x y <= 0))
+  | (Eq , [x;y])              -> Some (Bool (x = y))
+  | _                         -> None
 
-let print_numb ch U64 n = Format.fprintf ch "%Luu64" n
+let print_numb ch k n =
+  if k.signed then Format.fprintf ch "%Ldi%d" n k.bits
+  else Format.fprintf ch "%Luu%d" n k.bits
 
-(** Read a number written in base 10. *)
-let numb : kind -> string -> int64 = fun U64 s ->
-  try Int64.of_string ("0u" ^ s) with Failure _ -> failwith "number too big"
+(** Read a constant, for instance [255u8] or [-1i64]. *)
+let numb : string -> kind * int64 = fun s ->
+  let i = try String.index s 'u' with Not_found -> String.index s 'i' in
+  let bits = int_of_string (String.sub s (i+1) (String.length s - i - 1)) in
+  let k = { signed = s.[i] = 'i'; bits } in
+  let s = String.sub s 0 i in
+  let n = Int64.of_string (if k.signed then s else "0u" ^ s) in
+  if wrap k n <> n then failwith "number too big"; (k, n)

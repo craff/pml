@@ -50,7 +50,7 @@ and term =
   | Case  of Flow.t * valu * (string * var * term) list
   | Prnt  of string
   | Clock of valu * valu (** zero, and its successor *)
-  | Oper  of Prim.op * valu list * (valu * valu) option
+  | Oper  of Prim.kind * Prim.op * valu list * (valu * valu) option
   (** for a test, the values of [true] and [false] *)
   | Nat   of valu * valu * valu (** machine integer, zero, and its successor *)
   | Fail  of string
@@ -106,7 +106,7 @@ let rec valu info env v : valu = match v with
        Hashtbl.add info.deps f g.gfile;
      Glob g
   | VScis        -> Unit
-  | VNumb n      -> Num n
+  | VNumb(_,n)   -> Num n
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -177,15 +177,15 @@ and term info env t : term = match t with
        | _                                        -> Case(k, valu info env v, bs)
      end
   | TPrnt(s)      -> Prnt s
-  | TOper(_,o,vs,p) ->
+  | TOper(kd,o,vs,p) ->
      let vs = List.map (valu info env) vs in
      let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
      begin
        match (o, vs) with
        | (Prim.To_nat, [v])          ->
           Nat(v, valu info env zero, valu info env (succ zero))
-       | (Prim.(Lt | Leq | Eq), _)   -> Oper(o, vs, Some (bool "true", bool "false"))
-       | _                           -> Oper(o, vs, None)
+       | (Prim.(Lt | Leq | Eq), _)   -> Oper(kd, o, vs, Some (bool "true", bool "false"))
+       | _                           -> Oper(kd, o, vs, None)
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
@@ -294,7 +294,7 @@ and fvs_term t acc = match t with
   | Case(_,v,bs)  ->
      let fn acc (_,x,t) = under [x] (fvs_term t) acc in
      List.fold_left fn (fvs_valu v acc) bs
-  | Oper(_,vs,_)  -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Oper(_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
   | Nat(v,_,_)    -> fvs_valu v acc
   | Prnt _
   | Clock _

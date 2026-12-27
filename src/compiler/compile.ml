@@ -25,7 +25,7 @@ type constrs =
   { shape  : Flow.t -> string -> shape
   (** constructors that may reach a case *)
   ; tagged : Flow.t -> bool
-  (** do the blocks contain the index of the constructor ? *)
+  (** is the index of the constructor in the header of the blocks used ? *)
   ; merged : Flow.t -> string -> bool
   (** is the argument a record written in the block of the constructor ? *) }
 
@@ -69,29 +69,6 @@ let constrs : info -> constrs = fun info ->
   { shape  = (fun u c -> try Hashtbl.find shapes (u,c) with Not_found -> Both)
   ; tagged = (fun k -> Hashtbl.mem tags (repr k))
   ; merged = (fun k c -> not (Hashtbl.mem split (repr k, c))) }
-
-(** Has a record, or the record read by a projection, a header with its size and
-    the index of its constructor ? This is the same for all the records that may
-    be used by the same projection. *)
-let headers : info -> constrs -> Flow.t -> bool = fun info constrs ->
-  let projs k =
-    List.filter (function Flow.Prj _ -> true | _ -> false) (info.users k)
-  in
-  let recs = nodes info.layout.sizes in
-  let repr = components
-               (List.concat_map (fun k -> List.map (fun u -> (k,u)) (projs k)) recs) in
-  let tbl = Hashtbl.create 101 in
-  let add k = Hashtbl.replace tbl (repr k) () in
-  (* the position of a field depends on the size *)
-  let dyn u = Hashtbl.find_opt info.layout.projs u = Some None in
-  List.iter (fun k -> if List.exists dyn (projs k) then add k) recs;
-  let fn k arg = match (k, arg) with
-    | (Flow.Con(_,c), Some(Rec(r,_))) ->
-       if constrs.tagged k && constrs.merged k c then add r
-    | _                               -> ()
-  in
-  Hashtbl.iter fn info.cons;
-  fun k -> Hashtbl.mem tbl (repr k)
 
 (** {5 Positions and variables} *)
 
@@ -168,8 +145,9 @@ type call =
 
 (** Kind of a block, for the GC. *)
 type kind =
-  | Values
-  | Skip                                       (** the first word is not a value *)
+  | Values of int                              (** index of the constructor *)
+  | Raw                                        (** no value *)
+  | Closure_block                              (** address of the code, and values *)
   | Static
   | Lazy_block
 
@@ -187,8 +165,8 @@ type instr =
   | Value of string * op                       (** get the value of a lazy block *)
   | Start of string                            (** computation of a lazy block *)
   | Spawn of string                            (** another thread may compute it *)
-  | Tick of string * op * op * int
-  (** number of the clock, zero, block of the next number and position of its field *)
+  | Tick of string * op * op
+  (** number of the clock, zero, and block of the next number *)
   | Write of string * op * (int * op) list
   (** the block of an old record, with some new fields *)
   | Unbox of string * op                       (** raw integer in a block *)
@@ -307,7 +285,7 @@ let uses : string -> code -> bool = fun x c ->
     | Store(y,_,o) | Lazy(y,o) -> y = x || op o
     | Call(_,c)               -> call c
     | Print _                 -> false
-    | Tick(_,o,p,_)           -> op o || op p
+    | Tick(_,o,p)             -> op o || op p
     | Start y | Spawn y       -> y = x
   in
   code c
@@ -374,12 +352,13 @@ attributes #0 = { nounwind }
 !0 = !{!"branch_weights", i32 1, i32 1000000} ; for the calls of the GC
 !1 = !{!"branch_weights", i32 16, i32 1}
 !2 = !{!"branch_weights", i32 1, i32 16}
+!3 = !{!"branch_weights", i32 1000000, i32 1}
 attributes #1 = { nounwind "gc-leaf-function" }
 declare ptr @llvm.frameaddress.p0(i32)
 declare ptr @pml_collect(ptr, i64)
 declare i32 @pml_full(ptr, i64)
 declare void @pml_print(ptr)
-declare ptr @pml_tick(ptr, ptr, i64)
+declare ptr @pml_tick(ptr, ptr)
 declare void @pml_abort(ptr)
 declare void @pml_restore(ptr, ptr, ptr)
 declare i32 @pml_is_done(ptr)
@@ -508,20 +487,23 @@ let get_args b names =
 
 type join = { label : string; mutable from : (string * string * string) list }
 
+(** Header of a block, see [runtime.c]. *)
 let word n kind =
-  let k = match kind with
-    | Values     -> 0
-    | Skip       -> 8
-    | Static     -> 24
-    | Lazy_block -> 32
+  let (k, values, raws, index) = match kind with
+    | Values i      -> (0 , n    , 0, i)
+    | Raw           -> (0 , 0    , n, 0)
+    | Closure_block -> (8 , n - 1, 1, 0)
+    | Static        -> (24, 0    , n, 0)
+    | Lazy_block    -> (32, n - 1, 1, 0)
   in
-  (n lsl 6) lor k lor 1
+  if values > 1023 then
+    (Output.err_msg "A block with more than 1023 values is needed."; exit 1);
+  (index lsl 24) lor (raws lsl 18) lor (values lsl 8) lor k lor 1
 
 (** Constants, except the global variables. *)
 let llvm_const c = match c with
   | CUnit      -> "null"
   | CAtom n    -> Printf.sprintf "inttoptr (i64 %d to %s)" (2 * n + 1) gc
-  | CHead(n,s) -> Printf.sprintf "inttoptr (i64 %d to %s)" ((n lsl 16) lor s) gc
   | CClos f    ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @%s_clos, i64 8) to %s)" f gc
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
@@ -575,9 +557,9 @@ let copies : low_fun -> int = fun f ->
 (** Print a function, or a copy of it, called [name]. The recursive calls which are not
     tail calls use the function [next]. *)
 let print_llvm :
-      (string -> bool) -> (string -> bool) -> (string -> string) -> Buffer.t -> low_fun ->
-      string -> string -> unit =
-  fun allocates has_hp str b f name next ->
+      (string -> bool) -> (string -> bool) -> bool -> (string -> string) -> Buffer.t ->
+      low_fun -> string -> string -> unit =
+  fun allocates has_hp parallel str b f name next ->
   let pr fmt = Printf.bprintf b fmt in
   let fresh x = Printf.sprintf "%s.%d" x (new_id ()) in
   let label () = fresh "L" in
@@ -601,7 +583,6 @@ let print_llvm :
   let of_raw p = set "call %s @val(ptr %s) #1" gc p in
   let field v i = set "getelementptr ptr, %s %s, i64 %s" gc v i in
   let load v i = set "load %s, %s %s" gc gc (field v (string_of_int i)) in
-  let header v = set "load i64, %s %s" gc v in
   let int v = set "ptrtoint %s %s to i64" gc v in
   let atomic v = set "trunc i64 %s to i1" (int v) in
   let own = has_hp f.name in
@@ -624,7 +605,16 @@ let print_llvm :
     start l2; let v2 = no () in let b2 = !block in pr "  br label %%%s\n" l3;
     start l3; phi ty [(v1,b1); (v2,b2)]
   in
-  let blocks_index v = set "ashr i64 %s, 16" (header v) in
+  let header v =
+    let p = set "getelementptr i64, %s %s, i64 -1" gc v in
+    if not parallel then set "load i64, %s %s" gc p else
+      (* it is even, and gives the new address, if another thread has moved the block *)
+      let w = set "load atomic i64, %s %s monotonic, align 8" gc p in
+      choose ~prof:", !prof !3" (set "trunc i64 %s to i1" w) "i64" (fun () -> w) (fun () ->
+        let p = set "getelementptr i64, ptr %s, i64 -1" (set "inttoptr i64 %s to ptr" w) in
+        set "load atomic i64, ptr %s monotonic, align 8" p)
+  in
+  let blocks_index v = set "lshr i64 %s, 24" (header v) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
   let tag env t o =
     let v = value env o in
@@ -771,23 +761,20 @@ let print_llvm :
        | Load(x,o,i)  -> bind x (load (value env o) i)
        | Dyn(x,o,i)   ->
           let v = value env o in
-          let size = set "and i64 %s, 65535" (header v) in
-          let i = set "urem i64 %d, %s" i size in
-          bind x (set "load %s, %s %s" gc gc (field v (set "add i64 %s, 1" i)))
+          let size = set "and i64 %s, 1023" (set "lshr i64 %s, 8" (header v)) in
+          bind x (set "load %s, %s %s" gc gc (field v (set "urem i64 %d, %s" i size)))
        | Arg(x,o)     ->
           let v = value env o in
-          bind x (choose (atomic v) gc (fun () -> "null") (fun () -> load v 1))
+          bind x (choose (atomic v) gc (fun () -> "null") (fun () -> load v 0))
        | Store(x,i,o) ->
           let v = value env o in
           let p = field (value env (Loc x)) (string_of_int i) in
           pr "  store %s %s, %s %s\n" gc v gc p; next env
        | Print s      ->
           pr "  call void @pml_print(ptr %s) #1\n" (str s); next ~reserved:false env
-       | Tick(x,z,s,i) ->
+       | Tick(x,z,s) ->
           let z = raw (value env z) in
-          let v =
-            set "call ptr @pml_tick(ptr %s, ptr %s, i64 %d) #1" z (raw (value env s)) i
-          in
+          let v = set "call ptr @pml_tick(ptr %s, ptr %s) #1" z (raw (value env s)) in
           bind ~reserved:false x (of_raw v)
        | Lazy(x,o)    ->
           let r = raw (value env o) in
@@ -813,7 +800,7 @@ let print_llvm :
           bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
-       | Box(x,o)   -> alloc x 1 Skip [(0, fun () -> "i64 " ^ numb env o)]
+       | Box(x,o)   -> alloc x 1 Raw [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o) -> bind x (set "load i64, %s %s" gc (value env o))
        | Prim(x,o,os,res) ->
           let v = set "%s i64 %s" (llvm_prim o) (String.concat ", " (List.map (numb env) os)) in
@@ -851,7 +838,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
   let print f =
     let n = copies f in
     let name i = if i = 0 || i > n then f.name else Printf.sprintf "%s.copy%d" f.name i in
-    for i = 0 to n do print_llvm allocates has_hp str b f (name i) (name (i + 1)) done;
+    for i = 0 to n do print_llvm allocates has_hp parallel str b f (name i) (name (i + 1)) done;
     if is_used f then
       let code =
         if f.env then f.name else
@@ -928,13 +915,12 @@ let position_of k =
 
 let analyse ~all info =
   let constrs = constrs info in
-  let headed = headers info constrs in
   let block k con : Temporal.block =
     let index = match con with
-      | Some (c,n,s) when constrs.merged c s -> Some n
-      | _                                    -> None
+      | Some (c,n,s) when constrs.tagged c && constrs.merged c s -> Some n
+      | _                                                        -> None
     in
-    { size = Hashtbl.find info.layout.sizes k; header = headed k; index }
+    { size = Hashtbl.find info.layout.sizes k; index }
   in
   Temporal.analyse ~all info (calls info) block
 
@@ -988,7 +974,6 @@ let print : info -> out_channel -> unit = fun info ch ->
   let { arity; known } = calls info in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
   let constrs = constrs info in
-  let headed = headers info constrs in
   (* functions already translated, and constant closures that are used *)
   let done_ = Hashtbl.create 101 in
   let funs = ref [] in
@@ -1016,40 +1001,32 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Num n           -> k (const (CNum n))
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
-       let start = if constrs.tagged c then 1 else 0 in
        (match (v, c) with
         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
            record (x ()) v r n fs k
-        | _                                 -> block (x ()) start n 1 [(0,v)] k)
+        | _                                 -> block (x ()) n 1 [(0,v)] k)
     | Rec(r,fs)       -> record (x ()) v r 0 fs k
     | Lam l           -> closure (x ()) (arity l.node) l k
 
   and record x v r index fs k =
-    let start = if headed r then 1 else 0 in
     match update v with
-    | None                  -> block x start index (Hashtbl.find info.layout.sizes r) fs k
+    | None                  -> block x index (Hashtbl.find info.layout.sizes r) fs k
     | Some { old; changes } ->
        let fs = List.filter (fun (i,_) -> List.mem i changes) fs in
        values (List.map snd fs) (fun os ->
-         let fs = List.map2 (fun (i,_) o -> (start + i, o)) fs os in
+         let fs = List.map2 (fun (i,_) o -> (i, o)) fs os in
          valu (Var old) (fun o -> Seq(Write(x, o, fs), k (Loc x))))
 
   (* The fields are computed before the allocation, except in [fix]. *)
-  and block x start index size fs k =
+  and block x index size fs k =
     values (List.map snd fs) (fun os ->
-      let fs = List.map2 (fun (i,_) o -> (start + i, o)) fs os in
-      let fs = header start index size @ holes start size fs in
-      Seq(Alloc(x, start + size, kind start, fs), k (Loc x)))
+      let fs = List.map2 (fun (i,_) o -> (i, o)) fs os in
+      Seq(Alloc(x, size, Values index, holes size fs), k (Loc x)))
 
-  and kind start = if start = 0 then Values else Skip
-
-  and header start index size =
-    if start = 0 then [] else [(0, Cst (CHead(index, size)))]
-
-  and holes start size fs =
-    let fn i = not (List.mem_assoc (start + i) fs) in
+  and holes size fs =
+    let fn i = not (List.mem_assoc i fs) in
     let hs = List.filter fn (List.init size (fun i -> i)) in
-    fs @ List.map (fun i -> (start + i, Cst CUnit)) hs
+    fs @ List.map (fun i -> (i, Cst CUnit)) hs
 
   and values vs k = match vs with
     | []    -> k []
@@ -1064,7 +1041,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let fs = List.mapi (fun i o -> (i,o)) fs in
       let c = k (Loc x) in
       let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
-      Seq(Alloc(x, List.length fs, (if l.laz = NoLz then Skip else Lazy_block), fs), c)
+      Seq(Alloc(x, List.length fs, (if l.laz = NoLz then Closure_block else Lazy_block), fs), c)
 
   (* Low level code of a function with [n] arguments. *)
   and func n l =
@@ -1130,10 +1107,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Rest(x,t)    -> term (Bind(None, fun o -> Throw(vname x, o))) t
     | Proj(p,v,l)  ->
        valu v (fun o ->
-         let start = if headed p then 1 else 0 in
          let x = name k in
          match Hashtbl.find_opt info.layout.projs p with
-         | Some (Some i) -> Seq(Load(x, o, start + i), return k (Loc x))
+         | Some (Some i) -> Seq(Load(x, o, i), return k (Loc x))
          | Some None     ->
             let i = Layout.M.find l info.layout.labels in
             Seq(Dyn(x, o, i), return k (Loc x))
@@ -1141,10 +1117,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
     | Prnt s       -> Seq(Print s, return k (Cst CUnit))
     | Clock(z,s)   ->
-       let i = match s with Con(c,_,_) when constrs.tagged c -> 1 | _ -> 0 in
        let x = name k in
        values [z; s] (function
-         | [z; s] -> Seq(Tick(x, z, s, i), return k (Loc x))
+         | [z; s] -> Seq(Tick(x, z, s), return k (Loc x))
          | _      -> assert false)
     | Oper(o,vs,l) ->
        values vs (fun os ->
@@ -1214,26 +1189,20 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The block is allocated first, because the fields contain its address. There is
      no call before the end. *)
   and fix_block k x v =
-    let start_of v = match v with
-      | Con(c,_,_) -> if constrs.tagged c then 1 else 0
-      | Rec(r,_)   -> if headed r then 1 else 0
-      | _          -> 0
-    in
-    let (start, index, size, fs) = match v with
-      | Con(c,n,Some (Rec(r,fs) as w))
+    let (index, size, fs) = match v with
+      | Con(c,n,Some (Rec(r,fs)))
            when constrs.merged c (match c with Flow.Con(_,s) -> s | _ -> "") ->
-         (start_of w, n, Hashtbl.find info.layout.sizes r, fs)
-      | Con(c,n,Some w)  -> (start_of v, n, 1, [(0,w)])
-      | Rec(r,fs)        -> (start_of v, 0, Hashtbl.find info.layout.sizes r, fs)
-      | _                -> (0, 0, 0, [])
+         (n, Hashtbl.find info.layout.sizes r, fs)
+      | Con(_,n,Some w)  -> (n, 1, [(0,w)])
+      | Rec(r,fs)        -> (0, Hashtbl.find info.layout.sizes r, fs)
+      | _                -> (0, 0, [])
     in
     if size = 0 then valu v (return k) else
     let rec fill fs = match fs with
       | []        -> filling := false; return k (Loc x)
-      | (i,v)::fs -> filling := true; valu v (fun o -> Seq(Store(x, start + i, o), fill fs))
+      | (i,v)::fs -> filling := true; valu v (fun o -> Seq(Store(x, i, o), fill fs))
     in
-    let init = header start index size @ holes start size [] in
-    Seq(Alloc(x, start + size, kind start, init), fill fs)
+    Seq(Alloc(x, size, Values index, holes size []), fill fs)
 
   (* The arguments are evaluated from right to left, then the function. *)
   and apply k t args =
@@ -1280,14 +1249,13 @@ let print : info -> out_channel -> unit = fun info ch ->
     let bs = List.map (fun (s,y,t) -> (s, y, t, constrs.shape c s)) bs in
     let tagged = constrs.tagged c in
     let branch (s,y,t,shape) =
-      let start = if tagged then 1 else 0 in
       let y = vname y and use = used y in
       let t () = term k t in
       if not use then t () else
         match shape with
         | Atoms                        -> Seq(Move(y, Cst CUnit), t ())
         | _ when constrs.merged c s    -> Seq(Move(y, o), t ())
-        | Blocks                       -> Seq(Load(y, o, start), t ())
+        | Blocks                       -> Seq(Load(y, o, 0), t ())
         | Both                         -> Seq(Arg(y, o), t ())
     in
     let tag bs =

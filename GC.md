@@ -20,21 +20,29 @@ Blocks
 ------
 
 A value is a word: an odd integer (constructor without argument), or a pointer
-to a block. A word `W` is stored just before each block. The program never reads it:
+to a block. A word `W` is stored just before each block:
 
-    W        size and kind of the block, or its new address when it has been moved
+    W        header, or new address of the block when it has been moved
     ------
-    fields   (with the index of the constructor in the first one, if needed)
+    fields
 
-The *kind* tells which fields are not values: none, the first one (index of the
-constructor, or address of the code of a closure), or the state of a lazy value. It also
-distinguishes the continuations and the static blocks. So the GC does not need to know
+From the lowest bit, the header contains:
+
+    8 bits   always 1, mark for the minor GC, colour for the major one, kind, 2 free bits
+    10 bits  number of values
+    6 bits   number of raw words, for instance machine integers
+    40 bits  for the program: index of the constructor
+
+The values come first, and then the raw words. The other *kinds* are the closures and the
+lazy values, that start with the address of their code, the static blocks, which are not
+visited, and the continuations, with a size of 56 bits. So the GC does not need to know
 the types: the blocks of a polymorphic function like `fold_left` describe themselves.
 
-`W` also contains a mark for the minor GC, and a colour for the major one. Since the new
-address is written in `W`, and not in the fields, **the old copy of a block can still be
-read** by a program that has not seen the new address. The index of the constructor must
-be in the fields for the same reason.
+Since the new address is written in `W`, and not in the fields, **the old copy of a block
+can still be read** by a program that has not seen the new address. But with several
+threads, a program that reads the header must test its lowest bit, and read the one of the
+new block if it is 0. With one thread, all the addresses are updated before the program
+continues.
 
 
 The stack

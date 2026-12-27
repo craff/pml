@@ -21,6 +21,23 @@ let value_id : value -> Flow_abs.def = fun d ->
 
 let is_unit = function VReco(_,m) -> A.length m = 0 | _ -> false
 
+(** Terms that we do not need to evaluate when their result is not used, because they
+    do not call any function. *)
+let rec erasable t = match t with
+  | TValu _ | TProj _           -> true
+  | TAppl(_,TValu(VLAbs(_,b)),u) -> erasable u && erasable (snd (unbind b))
+  | TCase(_,_,m)                 ->
+     A.for_all (fun _ b -> erasable (snd (unbind b))) m
+  | _                            -> false
+
+(** Is it the argument of [update] ? *)
+let is_update b = Bindlib.binder_name b = Flow.update
+
+(** Branches of a case analysis, without the impossible ones. *)
+let branches m =
+  List.filter (fun (_,b) -> match snd (unbind b) with TValu VScis -> false | _ -> true)
+    (A.fold (fun c b l -> (c,b) :: l) m [])
+
 type t =
   { nodes : (Flow.t, unit) Hashtbl.t (** accessible nodes *)
   ; defs  : (Flow_abs.def, unit) Hashtbl.t (** accessible definitions *)
@@ -95,6 +112,17 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
     Hashtbl.replace res.nodes x ();
     t
   in
+  (* the value of a variable is only needed if the variable is used *)
+  let needed : (Flow.t, unit) Hashtbl.t = Hashtbl.create 1001 in
+  let waiting : (Flow.t, unit -> unit) Hashtbl.t = Hashtbl.create 1001 in
+  let need x =
+    if not (Hashtbl.mem needed x) then
+      begin
+        Hashtbl.add needed x ();
+        List.iter (fun f -> f ()) (Hashtbl.find_all waiting x)
+      end
+  in
+  let when_needed x f = if Hashtbl.mem needed x then f () else Hashtbl.add waiting x f in
   let son k l v =
     let s = match v with
       | VVari(x) -> fst (Hashtbl.find vars (uid_of x))
@@ -107,7 +135,8 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
   let rec valu : Flow.t list -> e_valu -> unit = fun fs v ->
     match v with
     | VVari(x)      ->
-       let (_, gs) = Hashtbl.find vars (uid_of x) in
+       let (y, gs) = Hashtbl.find vars (uid_of x) in
+       need y;
        let rec fn fs = match fs with
          | k::fs' when fs != gs -> son k "closure" v; fn fs'
          | _                    -> ()
@@ -129,7 +158,9 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
        if is_unit v then make k ignore else
        let arg = part k c (fun () -> valu fs v) in
        son k c v;
-       make k (fun _ -> arg ())
+       make k (function
+           | Flow.Cas _ as u -> when_needed (Flow.var u c) arg
+           | _               -> ())
     | VReco(k,m)    ->
        let m = A.mapi (fun l v -> son k l v; part k l (fun () -> valu fs v)) m in
        make k (function Flow.Prj(_,l) -> A.find l m () | _ -> ())
@@ -145,7 +176,14 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
     match t with
     | TVari(_)      -> ()
     | TValu(v)      -> valu fs v
-    | TAppl(k,t,u)  -> user k ignore; term fs t; term fs u
+    | TAppl(k,t,u)  ->
+       let arg = part k "arg" (fun () -> term fs u) in
+       let update = match t with TValu(VLAbs(_,b)) -> is_update b | _ -> false in
+       if update || not (erasable u) then arg ();
+       user k (function
+           | Flow.Lam _ as f -> when_needed (Flow.var f "") arg
+           | _               -> ());
+       term fs t
     | TFrce(k,t)    -> user k ignore; term fs t
     | TDelm(t)      -> term fs t
     | TFixY(b)      -> valu fs (snd (Bindlib.unbind b))
@@ -153,14 +191,22 @@ let compute : (Flow.t -> Flow.t list) -> (value -> e_term) -> e_term list -> t =
     | TName(s,t)    -> stac fs s; term fs t
     | TProj(k,v,_)  -> user k ignore; valu fs v
     | TCase(k,v,m)  ->
-       let fn c b = part k c (fun () -> term fs (unbind fs (Flow.var k c) b)) in
-       let m = A.mapi fn m in
-       user k (function
-           | Flow.Con(_,c) -> (try A.find c m () with Not_found -> ())
-           | _             -> ());
-       valu fs v
+       let fn (c,b) = (c, part k c (fun () -> term fs (unbind fs (Flow.var k c) b))) in
+       let m = List.map fn (branches m) in
+       let test = part k "test" (fun () ->
+         user k (function
+             | Flow.Con(_,c) -> (try List.assoc c m () with Not_found -> ())
+             | _             -> ());
+         valu fs v)
+       in
+       begin
+         match m with
+         | [(c,f)] -> f (); when_needed (Flow.var k c) test (* there is nothing to test *)
+         | _       -> test ()
+       end
     | TPrnt(_)      -> ()
-    | TClck(_)      ->
+    | TClck(v)      ->
+       valu fs v; (* two values must not have the same number *)
        valu fs (succ zero);
        son (Flow.clock "S") "S" (succ zero)
   and stac : Flow.t list -> e_stac -> unit = fun fs s ->
@@ -198,7 +244,9 @@ let check : Flow_abs.edges -> unit = fun edges ->
       List.iter (fun (k,c) -> Flow.(log_flw "%a: %s is dead" print k c)) dead;
       let layout = Layout.compute (links users live) in
       Layout.log layout;
-      Layout.check layout (List.of_seq (Hashtbl.to_seq_keys Flow.uses));
+      let is_live (f,u) = Hashtbl.mem live.nodes f && Hashtbl.mem live.nodes u in
+      let uses = List.of_seq (Hashtbl.to_seq_keys Flow.uses) in
+      Layout.check layout (List.filter is_live uses);
       Flow.check_uses users (Hashtbl.mem live.nodes)
         (Hashtbl.find_all live.sons)
     end;

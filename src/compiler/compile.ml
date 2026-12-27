@@ -1355,11 +1355,12 @@ let compile : Flow_abs.edges -> unit = fun edges ->
     else (users, live)
   in
   let (users, live) = fixpoint (Hashtbl.create 11) in
-  let layout = Layout.compute (Live.links users live) in
+  let links = Live.links users live in
+  let layout = Layout.compute links in
   Layout.log layout;
   let users k = List.filter (Hashtbl.mem live.nodes) (users k) in
   let tbl () = Hashtbl.create 1001 in
-  let info = { live; layout; users; terms = def; globs = tbl (); defs = ref []
+  let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref [] } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);

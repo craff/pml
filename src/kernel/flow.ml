@@ -146,7 +146,7 @@ let check_uses : (t -> t list) -> (t -> bool) -> (t * string -> t list) -> unit 
   List.iter (fun (f,a) -> wrn_msg "flow: %a used by %a" print f print a) bad;
   let missing (f,v) () l =
     let us = v :: users v in
-    if List.exists (fun s -> List.mem s us) (sons f) then l else (f,v) :: l
+    if not (live (fst f)) || List.exists (fun s -> List.mem s us) (sons f) then l else (f,v) :: l
   in
   let bad' = List.sort compare (Hashtbl.fold missing found []) in
   let fn ((f,l),v) = wrn_msg "flow: %a found in %a (%s)" print v print f l in

@@ -1155,6 +1155,48 @@ let print : info -> out_channel -> unit = fun info ch ->
 
 (** {5 Main function} *)
 
+(** Print the records that can be written in the block of an older one, and check it. *)
+let temporal = ref false
+
+let print_temporal info =
+  let open Temporal in
+  let start = Sys.time () in
+  let results = analyse info (calls info) in
+  let time = Sys.time () -. start in
+  let pos l = let (fn, p) = position l in Printf.sprintf "%s:%s" fn p in
+  let print (c, r) =
+    let (name, loc) = match (c.con, c.node) with
+      | (Some s, Flow.Rec l) -> (s, l)
+      | (_     , Flow.Rec l) -> ("{}", l)
+      | _                    -> ("{}", ("",0,0))
+    in
+    let msg = match r with
+      | Nothing_to_reuse                      -> None
+      | Reuse {old; changes}                  ->
+         Some (Printf.sprintf "reuses %s, %d of %d fields change" old.name
+                 (List.length changes) (List.length c.fields))
+      | Refused (s, None)                     -> Some ("no: " ^ s)
+      | Refused (s, Some (_,q)) when s = write -> Some ("no: written again at " ^ pos q)
+      | Refused (s, Some (_,q))               ->
+         Some (Printf.sprintf "no: %s is read after, from %s" s (pos q))
+    in
+    Option.iter (Output.out "%s %s %s\n%!" (pos loc) name) msg
+  in
+  List.iter print results;
+  let tbl = Hashtbl.create 101 in
+  let fn (c, r) = match r with
+    | Reuse r -> Hashtbl.add tbl c.node (c.value, r)
+    | _       -> ()
+  in
+  List.iter fn results;
+  let reuse v = match v with
+    | Rec(k,_) -> List.assq_opt v (Hashtbl.find_all tbl k)
+    | _        -> None
+  in
+  let s = Simulate.run info reuse in
+  Output.out "records: %d built, %d in an old block, %d errors, analysis: %.3fs\n%!"
+    s.built s.reused s.errors time
+
 let clang = ref "clang"
 
 (** Some calls do not need an entry in the tables of the GC, and would not be tail calls
@@ -1253,6 +1295,7 @@ let compile : Flow_abs.edges -> unit = fun edges ->
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl () } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
+  if !temporal then print_temporal info else
   let to_file fn =
     let ch = open_out fn in
     print info ch; close_out ch

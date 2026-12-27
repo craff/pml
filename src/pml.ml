@@ -93,6 +93,9 @@ let files =
     ; ( "--check-flow"
       , Arg.Set Flow.check
       , " check the flow graph of values during evaluation.")
+    ; ( "--temporal"
+      , Arg.Set Compile.temporal
+      , " with -c, print the records that can reuse the block of an older one.")
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in

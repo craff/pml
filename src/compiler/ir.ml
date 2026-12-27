@@ -314,6 +314,7 @@ let rec depth l = match l.body with
 
 type calls =
   { arity : Flow.t -> int       (** number of arguments taken together *)
+  ; funs  : Flow.t -> lam list  (** all the functions of an application *)
   ; known : Flow.t -> lam option (** the function, if there is only one *) }
 
 (** Representative of the connected component of a node. *)
@@ -350,8 +351,8 @@ let calls : info -> calls = fun info ->
   in
   Hashtbl.iter (fun k l -> add k (depth l)) info.lams;
   Hashtbl.iter add info.apps;
-  let known a = match Hashtbl.find_all funs a with
-    | [k] -> (match Hashtbl.find_all info.lams k with [l] -> Some l | _ -> None)
-    | _   -> None
+  let funs a =
+    List.concat_map (Hashtbl.find_all info.lams) (Hashtbl.find_all funs a)
   in
-  { arity = (fun k -> Hashtbl.find mins (repr k)); known }
+  let known a = match funs a with [l] -> Some l | _ -> None in
+  { arity = (fun k -> Hashtbl.find mins (repr k)); funs; known }

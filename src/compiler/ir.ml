@@ -1,0 +1,357 @@
+(** Intermediate language of the compiler, and its translation from the terms. *)
+
+open Bindlib
+open Ast
+open Eval
+
+(** {5 Intermediate language} *)
+
+(** Values that are known before the execution. *)
+type const =
+  | CUnit                  (** also for dead values *)
+  | CAtom of int
+  | CHead of int * int     (** header: index of the constructor, size *)
+  | CClos of string        (** constant closure of a function *)
+  | CCode of string        (** address of a function *)
+  | CGlob of string * string (** file and name of a global variable *)
+
+type var =
+  { id            : int
+  ; name          : string
+  ; mutable const : const option }
+
+type valu =
+  | Var  of var
+  | Glob of glob
+  | Lam  of lam
+  | Con  of Flow.t * int * valu option
+  | Rec  of Flow.t * (int * valu) list (** live fields with their positions *)
+  | Unit                               (** or dead value *)
+
+and lam =
+  { node        : Flow.t
+  ; arg         : var
+  ; body        : term
+  ; laz         : laz
+  ; mutable fun_name : string (** name of its definition *)
+  ; mutable fvs : var list option }
+
+and term =
+  | Valu  of valu
+  | Appl  of term * (Flow.t * term) list (** first argument first *)
+  | Let   of var * term * term
+  | Fix   of var * valu
+  | Save  of lam
+  | Rest  of var * term
+  | Delm  of lam
+  | Proj  of Flow.t * valu * string
+  | Case  of Flow.t * valu * (string * var * term) list
+  | Prnt  of string
+  | Fail  of string
+
+and glob =
+  { gname          : string
+  ; gfile          : string
+  ; gpos           : int
+  ; gterm          : term
+  ; mutable gconst : const option }
+
+let new_id = let c = ref 0 in fun () -> incr c; !c
+
+let ascii s =
+  let fn c = match c with 'a'..'z' | 'A'..'Z' | '0'..'9' -> c | _ -> '_' in
+  String.map fn s
+
+let new_var name = { id = new_id (); name; const = None }
+let vname x = Printf.sprintf "%s_%d" (ascii x.name) x.id
+
+let lam fun_name node arg body =
+  { node; arg; body; laz = NoLz; fun_name; fvs = None }
+
+(** {5 Translation} *)
+
+type info =
+  { live   : Live.t
+  ; layout : Layout.t
+  ; users  : Flow.t -> Flow.t list
+  ; terms  : value -> e_term
+  ; globs  : (string * Flow.loc, glob) Hashtbl.t
+  ; defs   : glob list ref (** definitions used by the program *)
+  ; file   : string ref    (** file of the current definition *)
+  ; name   : string ref    (** name of the current definition *)
+  ; deps   : (string, string) Hashtbl.t (** files used by a file *)
+  ; lams   : (Flow.t, lam) Hashtbl.t (** functions that are not in a redex *)
+  ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
+  ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *) }
+
+let alive info k p =
+  try Hashtbl.find info.live.parts (k,p) with Not_found -> false
+
+let index info c = try Layout.M.find c info.layout.constrs with Not_found -> 0
+
+let rec valu info env v : valu = match v with
+  | VVari(x)     -> Var(List.assoc (uid_of x) env)
+  | VVdef(d)     ->
+     let g = glob info d in
+     let f = !(info.file) in
+     if f <> g.gfile && not (List.mem g.gfile (Hashtbl.find_all info.deps f)) then
+       Hashtbl.add info.deps f g.gfile;
+     Glob g
+  | VScis        -> Unit
+  | VLAbs(k,b)   ->
+     if alive info k "body" then add_lam info (func info env k b) else Unit
+  | VLazy(k,z,r) ->
+     begin
+       match !r with
+       | Frz t when alive info k "body" ->
+          let l = lam !(info.name) k (new_var "_") (term info env t) in
+          add_lam info { l with laz = z }
+       | _ -> Unit
+     end
+  | VCons(k,c,v) ->
+     let arg = if alive info k c then Some (valu info env v) else None in
+     Hashtbl.add info.cons k arg;
+     Con(k, index info c, arg)
+  | VReco(k,m)   ->
+     let fn l v fs =
+       if alive info k l then
+         (Layout.field info.layout k l, valu info env v) :: fs
+       else fs
+     in
+     match A.fold fn m [] with
+     | [] -> Unit
+     | fs -> Rec(k,fs)
+
+and add_lam info l = Hashtbl.add info.lams l.node l; Lam l
+
+and func info env k b =
+  let (x, t) = unbind b in
+  let y = new_var (name_of x) in
+  lam !(info.name) k y (term info ((uid_of x, y) :: env) t)
+
+and term info env t : term = match t with
+  | TVari(x)      -> Valu(Var(List.assoc (uid_of x) env))
+  | TValu(v)      -> Valu(valu info env v)
+  | TAppl _
+  | TFrce _       -> appl info env [] t
+  | TFixY(b)      ->
+     let (x, v) = unbind b in
+     let y = new_var (name_of x) in
+     let v = valu info ((uid_of x, y) :: env) v in
+     (match v with Lam l -> l.fun_name <- y.name | _ -> ());
+     Fix(y, v)
+  | TMAbs(b)      ->
+     let (x, t) = unbind b in
+     let y = new_var (name_of x) in
+     Save(lam "save" Flow.Non y (term info ((uid_of x, y) :: env) t))
+  | TName(s,t)    ->
+     begin
+       match s with
+       | SVari(x) -> Rest(List.assoc (uid_of x) env, term info env t)
+       | _        -> assert false
+     end
+  | TDelm(t)      -> Delm(lam "delim" Flow.Non (new_var "_") (term info env t))
+  | TProj(k,v,l)  -> Proj(k, valu info env v, l)
+  | TCase(k,v,m)  ->
+     let v = valu info env v in
+     let fn c b l =
+       if alive info k c then
+         let (x, t) = unbind b in
+         let y = new_var (name_of x) in
+         (c, y, term info ((uid_of x, y) :: env) t) :: l
+       else l
+     in
+     Case(k, v, A.fold fn m [])
+  | TPrnt(s)      -> Prnt s
+  | TClck(_)      -> Fail "the clock is not implemented"
+
+(* The arguments are evaluated from right to left, then the function. *)
+and appl info env args t = match t with
+  | TAppl(k,t,u) -> appl info env ((k, term info env u) :: args) t
+  | TFrce(k,t)   -> appl info env ((k, Valu Unit) :: args) t
+  | _            ->
+     let rec redex env lets args t = match (t, args) with
+       | (TValu(VLAbs(_,b)), (_,u)::args) ->
+          let (x, t) = unbind b in
+          let y = new_var (name_of x) in
+          redex ((uid_of x, y) :: env) ((y,u) :: lets) args t
+       | _                                ->
+          let n = List.length args in
+          List.iteri (fun i (k,_) -> Hashtbl.add info.apps k (n - i)) args;
+          let t = term info env t in
+          (* the last argument is evaluated first *)
+          let t = List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets) in
+          if args = [] then t else Appl(t, args)
+     in
+     redex env [] args t
+
+and glob info d =
+  let (name, (gfile, gpos, _)) as id = Live.value_id d in
+  try Hashtbl.find info.globs id with Not_found ->
+    let (file, def) = (!(info.file), !(info.name)) in
+    info.file := gfile; info.name := name;
+    let gterm = term info [] (info.terms d) in
+    info.file := file; info.name := def;
+    let gname = Printf.sprintf "%s_%d" (ascii name) (new_id ()) in
+    let g = { gname; gfile; gpos; gterm; gconst = None } in
+    Hashtbl.add info.globs id g;
+    info.defs := g :: !(info.defs); g
+
+(** The files with their definitions, after the files that they use. *)
+let files : info -> (string * glob list) list = fun info ->
+  let res = ref [] in
+  let rec add f =
+    if not (List.mem_assoc f !res) then
+      begin
+        List.iter add (Hashtbl.find_all info.deps f);
+        let defs = List.filter (fun g -> g.gfile = f) !(info.defs) in
+        let defs = List.sort (fun g h -> compare g.gpos h.gpos) defs in
+        res := (f, defs) :: !res
+      end
+  in
+  List.iter (fun g -> add g.gfile) !(info.defs);
+  List.rev !res
+
+(** {5 Free variables, constants excluded} *)
+
+let rec fvs_valu v acc = match v with
+  | Var x        -> if x.const <> None || List.memq x acc then acc else x :: acc
+  | Lam l        -> fvs_lam l acc
+  | Con(_,_,Some v) -> fvs_valu v acc
+  | Rec(_,fs)    -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc fs
+  | Con(_,_,None)
+  | Glob _
+  | Unit         -> acc
+
+(* The result is kept, and the variables that became constants are removed. *)
+and fvs_lam l acc =
+  let xs = match l.fvs with
+    | Some xs -> xs
+    | None    -> let xs = remove [l.arg] (fvs_term l.body []) in
+                 l.fvs <- Some xs; xs
+  in
+  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc xs
+
+and remove ys xs = List.filter (fun x -> not (List.memq x ys)) xs
+
+and under ys f acc =
+  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc (remove ys (f []))
+
+and fvs_term t acc = match t with
+  | Valu v        -> fvs_valu v acc
+  | Appl(t,l)     ->
+     List.fold_left (fun acc (_,u) -> fvs_term u acc) (fvs_term t acc) l
+  | Let(x,t,u)    -> fvs_term t (under [x] (fvs_term u) acc)
+  | Fix(x,v)      -> under [x] (fvs_valu v) acc
+  | Save l
+  | Delm l        -> fvs_lam l acc
+  | Rest(x,t)     -> fvs_valu (Var x) (fvs_term t acc)
+  | Proj(_,v,_)   -> fvs_valu v acc
+  | Case(_,v,bs)  ->
+     let fn acc (_,x,t) = under [x] (fvs_term t) acc in
+     List.fold_left fn (fvs_valu v acc) bs
+  | Prnt _
+  | Fail _        -> acc
+
+let closed l = fvs_lam l [] = []
+
+(** {5 Constants} *)
+
+let code_name l = Printf.sprintf "%s_%d" (ascii l.fun_name) l.arg.id
+let clos_expr l = CClos (code_name l)
+let glob_expr g = match g.gconst with
+  | Some c -> c
+  | None   -> CGlob (ascii g.gfile, g.gname)
+
+let constant : valu -> const option = fun v -> match v with
+  | Var x           -> x.const
+  | Glob g          -> Some (glob_expr g)
+  | Lam l           -> if closed l then Some (clos_expr l) else None
+  | Con(_,n,None)   -> Some (CAtom n)
+  | Unit            -> Some CUnit
+  | Con(_,_,Some _)
+  | Rec _           -> None
+
+(** Find the variables which are constants. The outer binders come first. *)
+let rec find_const : term -> const option = fun t -> match t with
+  | Valu v      -> let c = constant v in find_const_valu v; c
+  | Fix(x,v)    ->
+     begin
+       match v with
+       | Lam l when remove [x] (fvs_lam l []) = [] -> x.const <- Some (clos_expr l)
+       | _                                         -> ()
+     end;
+     find_const_valu v; x.const
+  | Let(x,t,u)  -> x.const <- find_const t; ignore (find_const u); None
+  | Appl(t,l)   ->
+     ignore (find_const t);
+     List.iter (fun (_,u) -> ignore (find_const u)) l; None
+  | Save l
+  | Delm l      -> find_const_valu (Lam l); None
+  | Rest(_,t)   -> ignore (find_const t); None
+  | Proj(_,v,_) -> find_const_valu v; None
+  | Case(_,v,l) ->
+     find_const_valu v;
+     List.iter (fun (_,_,t) -> ignore (find_const t)) l; None
+  | Prnt _
+  | Fail _      -> None
+
+and find_const_valu v = match v with
+  | Lam l         -> ignore (find_const l.body)
+  | Con(_,_,Some v) -> find_const_valu v
+  | Rec(_,fs)     -> List.iter (fun (_,v) -> find_const_valu v) fs
+  | Var _
+  | Glob _
+  | Con(_,_,None)
+  | Unit          -> ()
+
+(** {5 Arity of functions} *)
+
+(** Number of successive abstractions. *)
+let rec depth l = match l.body with
+  | Valu(Lam l') when l.laz = NoLz && l'.laz = NoLz -> 1 + depth l'
+  | _                                         -> 1
+
+type calls =
+  { arity : Flow.t -> int       (** number of arguments taken together *)
+  ; known : Flow.t -> lam option (** the function, if there is only one *) }
+
+(** Representative of the connected component of a node. *)
+let components : (Flow.t * Flow.t) list -> Flow.t -> Flow.t = fun links ->
+  let parent = Hashtbl.create 1001 in
+  let rec repr k = match Hashtbl.find_opt parent k with
+    | None   -> k
+    | Some p -> let r = repr p in Hashtbl.replace parent k r; r
+  in
+  let fn (k,a) =
+    let (p, q) = (repr k, repr a) in
+    if p <> q then Hashtbl.replace parent p q
+  in
+  List.iter fn links; repr
+
+let nodes tbl = List.sort_uniq compare (List.of_seq (Hashtbl.to_seq_keys tbl))
+
+(** Functions that may be used by the same application must take the same number
+    of arguments, and all the applications must give them: this is the minimum
+    for each connected component of the graph. *)
+let calls : info -> calls = fun info ->
+  let funs = Hashtbl.create 1001 in
+  let fn k =
+    let us = List.filter (Hashtbl.mem info.apps) (info.users k) in
+    List.map (fun a -> Hashtbl.add funs a k; (k,a)) us
+  in
+  let repr = components (List.concat_map fn (nodes info.lams)) in
+  let mins = Hashtbl.create 1001 in
+  let add k n =
+    let k = repr k in
+    match Hashtbl.find_opt mins k with
+    | Some m when m <= n -> ()
+    | _                  -> Hashtbl.replace mins k n
+  in
+  Hashtbl.iter (fun k l -> add k (depth l)) info.lams;
+  Hashtbl.iter add info.apps;
+  let known a = match Hashtbl.find_all funs a with
+    | [k] -> (match Hashtbl.find_all info.lams k with [l] -> Some l | _ -> None)
+    | _   -> None
+  in
+  { arity = (fun k -> Hashtbl.find mins (repr k)); known }

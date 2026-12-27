@@ -133,14 +133,16 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TProj(VVdef(d),l) , pi         ) -> eval (TProj(d.value_eval,l)) pi
   | (TProj(VReco(m),l) , pi         ) ->
        begin
-        try eval (TValu(A.find l m)) pi
-        with Not_found -> runtime_error "Unknown record field"
+        match A.find l m with
+        | v                   -> eval (TValu v) pi
+        | exception Not_found -> runtime_error "Unknown record field"
       end
   | (TCase(VVdef(d),m)  , pi        ) -> eval (TCase(d.value_eval,m)) pi
   | (TCase(VCons(c,v),m), pi        ) ->
       begin
-        try eval (subst (A.find c m) v) pi
-        with Not_found -> runtime_error "Unknown constructor"
+        match A.find c m with
+        | b                   -> eval (subst b v) pi
+        | exception Not_found -> runtime_error "Unknown constructor"
       end
   | (TPrnt(s)          , pi         ) ->
      begin

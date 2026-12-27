@@ -81,22 +81,22 @@ val rec search : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩
     ∀k1∈nat^o1, ∀k2∈nat^o2, ∀l1 l2∈list⟨nat⟩, ∀a m:ι, a∈part → m∈nat → u⟨a,m⟩ →
       compat⟨f, true, l1, a, m⟩ → compat⟨f, false, l2, a, m⟩
       → homog f true l1 ≡ true → homog f false l2 ≡ true
-      → k1 + length l1 ≡ n1 → k2 + length l2 ≡ n2
+      → S[k1] + length l1 ≡ n1 → S[k2] + length l2 ≡ n2
       → none⟨f, true, n1⟩ → none⟨f, false, n2⟩ → bot =
   fun f u k1 k2 l1 l2 a m ua p1 p2 h1 h2 e1 e2 x1 x2 {
     let u0:ι→ι→ο such that u : filter⟨u0⟩;
+    let r : next⟨u0,a,m⟩ = u.next a m ua;
+    let y = r.hd;
+    let _ = r.le;
+    let _ = r.ok;
+    use p1 y {} {};
+    use p2 y {} {};
     case k1 {
-      0     → use compare_refl (length l1); x1 (l1, {})
+      0     → use compare_refl (length l1); x1 (y::l1, {})
       S[k1] →
         case k2 {
-          0     → use compare_refl (length l2); x2 (l2, {})
+          0     → use compare_refl (length l2); x2 (y::l2, {})
           S[k2] →
-            let r : next⟨u0,a,m⟩ = u.next a m ua;
-            let y = r.hd;
-            let _ = r.le;
-            let _ = r.ok;
-            use p1 y {} {};
-            use p2 y {} {};
             let c : part = f y;
             use add_n_succ k1 (length l1);
             use add_n_succ k2 (length l2);
@@ -129,11 +129,12 @@ val ramsey_filter : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u
                       either⟨clique⟨f,true⟩, clique⟨f,false⟩⟩ =
   fun f u {
     save r {
-      InL[fun n1 { save s1 { restore r InR[fun n2 { save s2 {
-        search f u n1 n2 [] [] full 0 u.all (fun z h i { qed }) (fun z h i { qed }) {} {}
-          (add_n_zero n1) (add_n_zero n2)
-          (fun l { restore s1 l }) (fun l { restore s2 l })
-      }}]}}]
+      InL[fun n1 { case n1 { 0 → ([], {}) | S[k1] → save s1 {
+        restore r InR[fun n2 { case n2 { 0 → ([], {}) | S[k2] → save s2 {
+          search f u k1 k2 [] [] full 0 u.all (fun z h i { qed }) (fun z h i { qed }) {} {}
+            (add_n_zero S[k1]) (add_n_zero S[k2])
+            (fun l { restore s1 l }) (fun l { restore s2 l })
+        }}}]}}}]
     }
   }
 

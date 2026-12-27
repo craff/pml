@@ -331,20 +331,21 @@ val dec : ∀a b:ι, a∈part → b∈part → large⟨b⟩ → either⟨large�
   }
 }
 
+// If an element is refused by both parts, we change the most recent choice.
 val meet : ∀a b:ι, a∈part → b∈part → large⟨a⟩ → large⟨b⟩ → large⟨cap⟨a,b⟩⟩ = fun a b v w {
   let n1 = v.num; let b1 = v.b;
   let n2 = w.num; let b2 = w.b;
   if leq n1 n2 {
     {num = n2, b = b2, good = w.good, sub = fun y q {
-      let _ = v.sub y (inter_sub b1 b2 n1 n2 v.good w.good {} q);
       let _ = w.sub y q;
+      let _ = v.sub y (inter_sub b1 b2 n1 n2 v.good w.good {} q);
       qed
     }}
   } else {
     use leq_total n1 n2;
     {num = n1, b = b1, good = v.good, sub = fun y q {
-      let _ = v.sub y q;
       let _ = w.sub y (inter_sub b2 b1 n2 n1 w.good v.good {} q);
+      let _ = v.sub y q;
       qed
     }}
   }

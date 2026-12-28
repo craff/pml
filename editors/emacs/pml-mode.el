@@ -34,7 +34,7 @@
                          "include" "know" "lazy" "let" "of" "open" "print"
                          "qed" "rec" "restore" "save" "set" "show" "showing"
                          "sort" "such" "suppose" "take" "that" "true"
-                         "try_eval" "type" "use" "using" "val" "close"))
+                         "try_eval" "type" "use" "using" "val" "warning" "close"))
                       "\\>")
               'font-lock-keyword-face)
         (cons (concat "\\<"

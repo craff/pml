@@ -279,13 +279,14 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Arr(_,_,o,vs,k) ->
        let loc = match k with Flow.App(l,_) -> l | _ -> loc in
        (match o with
-        | Get                     -> share dest "element of an array"
+        | Get | Get_part          -> share dest "element of an array"
         | Min | Max | In          -> dest.shape <- Other
-        | Make | Init | New | Set | Map | Left | Right | Join ->
+        | Make | Init | New | Set | Set_part | Map | Left | Right | Join | Whole ->
            dest.shape <- join dest.shape (Block array));
        let (arrays, others) = match (o, vs) with
          | (Map, [f;t])       -> ([t], [f])
-         | (Join, _)          -> (vs, [])
+         | (Join, t::u::_)    -> ([t;u], [])
+         | (Whole, t::_)      -> ([t], [])
          | ((Make | Init), _) -> ([], vs)
          | _                  -> ([List.hd vs], List.tl vs)
        in
@@ -301,11 +302,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
             use (I.find x.id env) { (flow fn (tick ()) branch loc) with
                                     targets = [dest]; part = Some { left = o = Left; cut } }
          (* the result may be in the same block *)
-         | (Join, Var x)           ->
+         | ((Join | Whole), Var x) ->
             use (I.find x.id env) { (flow fn (tick ()) branch loc) with
                                     reads = [(elements, [], point ())]; targets = [dest] }
-         | ((Left | Right | Join), _) -> valu fn env branch loc (tick ()) dest t
-         | (Set, Var _) when List.mem_assq t !(info.updates) ->
+         | ((Left | Right | Join | Whole), _) -> valu fn env branch loc (tick ()) dest t
+         | ((Set | Set_part), Var _) when List.mem_assq t !(info.updates) ->
             constructions := { value = t; node = k; con = None; block = array; fields = []
                              ; time = tick (); path = branch; env; fn; dest } :: !constructions
          | ((Min | Max | In | New), Var _)                   -> ()

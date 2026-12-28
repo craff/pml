@@ -1414,8 +1414,11 @@ static void write_field(val u, long i, val r) {
       push(&self.fields, i);
     }
   }
-  if (!in_minor(u)) shade(LOAD(F(u) + i));
-  SET(F(u) + i, r);
+  if (in_minor(u)) F(u)[i] = r;
+  else {                      /* the major GC may read it at the same time */
+    shade(LOAD(F(u) + i));
+    SET(F(u) + i, r);
+  }
 }
 
 /* The global variables are only written once, and any thread can read them. */

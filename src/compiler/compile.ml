@@ -2677,8 +2677,12 @@ let link src exe =
   let passes = first_line (Printf.sprintf
     "opt -passes='internalize,default<%s>' -print-pipeline-passes -disable-output \
      /dev/null | sed 's/deadargelim,//g'" (String.sub !level 1 (String.length !level - 1))) in
+  (* the bounds of the arrays only leave the loops after the first vectorisation *)
+  let passes =
+    if !level = "-O0" || !level = "-O1" then passes else
+      passes ^ ",function(loop-vectorize,instcombine,simplifycfg)" in
   run "opt -passes=%s -internalize-public-api-list=main \
-       -vectorize-slp=false -vectorize-loops=false -S %s -o %s"
+       -vectorize-slp=false -S %s -o %s"
     (q passes) (q (file "1.bc")) (q (file "2.ll"));
   prepare_gc (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"

@@ -384,6 +384,18 @@ This is the same for `update t (array_set t i x)`: all the elements are consider
 field, and the bounds do not change. If the representation of the array does not accept the
 new element, the result is a new array.
 
+**Parts of an array.** Where the parts given by `array_left` and `array_right` may go, all the
+arrays are *views*: a small block with the address of the array, a number of elements and the
+first index. These arrays are always in the major heap, so they do not move, and two threads
+can write in two parts. Their elements have at least 8 bits, and always the same
+representation. `array_join` only allocates a view if the two parts are next to each other.
+The analysis of the updates considers the two parts for the same cut as two different fields.
+
+**Updates in a task.** `parallel t` can write in the block of a variable of `t`, if the rest of
+the program does not use the variable after the creation of the task. The task may copy the
+block at any time, so the other threads do not write in it either. The result may also be
+updated, if the task is only forced once.
+
 **Lazy values** are the only blocks that change while several threads can reach them. A
 block and its copy must have the same result, even if a thread writes while another one
 copies:

@@ -428,10 +428,8 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
          in
          infer_args es ss;
          leq sx s
-    | (EInfx(t,_)   , ST       )
     | (EInfx(t,_)   , SP       ) -> infer vars t _st
-    | (EInfx _      , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
-    | (EInfx _      , _        ) -> sort_clash e s
+    | (EInfx(t,_)   , _        ) -> infer vars t s
     | (EHOFn(x,k,f) , SFun(a,b)) -> leq a k;
                                     let vars = M.add x.elt (x.pos, k) vars in
                                     infer vars f b
@@ -850,10 +848,10 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
           sort_filter sb (unsugar env vars f b)
         in
         Box(F(sa,sb), hfun e.pos sa sb x fn)
-    | (EInfx(t,_)   , ST       ) -> unsugar env vars t _st
     | (EInfx(t,_)   , SP       ) ->
        let t = to_term (unsugar env vars t _st) in
        Box(P, eq_true e.pos t)
+    | (EInfx(t,_)   , _        ) -> unsugar env vars t s
     (* Propositions. *)
     | (EFunc(t,a,b,l), SP      ) ->
         let a = unsugar env vars a s in
@@ -1302,7 +1300,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
       | EHOAp(e,sx,es) ->
          List.iter (fun e -> fn e [] bounded) es;
          fn e (es @ stack) bounded
-      | EInfx _ -> ()
+      | EInfx(t,_) -> fn t stack bounded
       | EHOFn(x,k,f) -> if x.elt <> id then fn f stack (x.elt::bounded)
       | EFunc(_,a,b,_) -> fn a stack bounded; fn b stack bounded
       | ESubt(a,b) -> fn a stack bounded; fn b stack bounded

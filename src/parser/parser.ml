@@ -323,6 +323,12 @@ let (<<=) = fun p1 p2 ->
   | Ord p1, Ord p2 -> p1 <= p2
   | _     , _      -> false
 
+(* Can this term be a proposition, which means that it is true? *)
+let is_boolean t = match t.elt with
+  | EVari _ | EHOAp _ | EUnit -> false
+  | _                         -> true
+let no_infix t = match t.elt with EInfx(t,_) -> t | _ -> t
+
 (* Parser for expressions. *)
 let%parser rec expr (m : mode) =
   (* Any (higher-order function) *)
@@ -381,7 +387,12 @@ and [@cache] expr_var =
 
 and [@cache] expr_par m =
     '(' (e::(expr (reset m))) ')'
-      => (match e.elt  with EInfx(e,_) -> e | _ -> e)
+      => (match e.elt  with
+          | EInfx(e,_) -> e
+          (* a term used as a proposition: the parentheses are the ones of the term *)
+          | ERest(None,EEquiv(t,true,{elt = ECons(_,None); pos}))
+               when not (has_pos pos) && is_boolean (no_infix t) -> Lex.give_up ()
+          | _          -> e)
 
 and [@cache] prop_atom =
   (* Proposition (boolean type) *)
@@ -686,11 +697,9 @@ and [@cache] cond opt any =
                in EEquiv(t,true,u))
   ; (opt = false && any = false) (t::expr (Trm I)) =>
       begin
-         match t.elt with
-            | EVari _ | EHOAp _ | EUnit -> Lex.give_up ()
-            | _                         ->
-               let u = none (ECons(none "true", None)) in
-               EEquiv(t,true,u)
+         if not (is_boolean t) then Lex.give_up ();
+         let u = none (ECons(none "true", None)) in
+         EEquiv(t,true,u)
       end
 
   ; (t::expr (Trm I)) (b::eq) (u::expr (Trm I))

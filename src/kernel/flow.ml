@@ -50,7 +50,9 @@ let var f c = match f with
   | _             -> Non
 
 (** There is only one graph for the whole program. Edges are removed when typing
-    backtracks. *)
+    backtracks, as the values of the unification variables. We do not use [Timed]: it
+    goes back in time for each branch of a case analysis, and the edges of the other
+    branches must be kept. *)
 let edges : (t * t) list ref = ref []
 
 let sub : t -> t -> unit = fun f g ->

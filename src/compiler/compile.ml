@@ -201,16 +201,13 @@ type instr =
   | New_array of string * Repr.array * index_type * op * op * contents
   (** Number of elements, first index, and possibly an element that all the array contains.
       Without it, an array with several representations is empty. *)
-  | Copy_array of string * op
+  | Copy_array of string * Repr.array * op
+  | Copy_part of string * Repr.array * op list
+  (** a part and its bounds, or two parts and the first and last indexes, as in [Prim]:
+      there is only a copy if they are not already in an array with these bounds *)
   | Length of string * op
   | Index_mark of string * op                  (** type of the indexes, as a mark *)
   | First of string * op                       (** if it is in the array *)
-  | View  of string * op * int
-  (** Part of a view: the array, the number of elements, or the index of the first one. *)
-  | Cut   of string * Prim.kind * op * op * op
-  (** number of elements before an index, from the number and the first index *)
-  | Copy_view of string * Repr.array * op list (** array, from the parts of a view *)
-  | Join_views of string * Repr.array * op list (** the same for two views *)
   | Get_elem of string list * Repr.array * op * op
   | Put_elem of op * Repr.array * op * op list
   | Fit of string * string * op * op * op
@@ -350,9 +347,8 @@ let uses : string -> code -> bool = fun x c ->
     | New_array(_,_,k,a,b,l)  ->
        let l = match l with Element l -> l | Like t -> [t] | Nothing -> [] in
        List.exists op (a::b::l) || (match k with Same_index t -> op t | Index _ -> false)
-    | Copy_array(_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) | View(_,o,_) -> op o
-    | Cut(_,_,a,b,c)          -> op a || op b || op c
-    | Copy_view(_,_,l) | Join_views(_,_,l) -> List.exists op l
+    | Copy_array(_,_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) -> op o
+    | Copy_part(_,_,l)        -> List.exists op l
     | Get_elem(_,_,a,b)       -> op a || op b
     | Put_elem(a,_,b,l)       -> List.exists op (a::b::l)
     | Fit(_,_,a,b,c)          -> op a || op b || op c
@@ -429,7 +425,7 @@ module S = Set.Make(String)
 let may_move : (string -> bool) -> instr -> bool = fun moves i -> match i with
   | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _
   | Load_mixed _ | Load_packed _ | Open _ | Load_small _ | Size _ | Length _ | Index_mark _
-  | First _ | View _ | Cut _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) -> false
+  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) -> false
   | Put_elem(_,a,_,_)           ->
      (match a.elements with Numbers _ | Small _ -> false | Values | Dynamic -> true)
   | Call(_, { fn = Direct f; _ }) -> moves f
@@ -514,7 +510,7 @@ let add_last : (low_fun -> bool) -> low_fun list -> low_fun list = fun is_used f
             (before, Call(x,c), if is_last then x else [])
          | Move(x,o) when last env o -> Hashtbl.replace same x o; ((fun c -> c), i, [x])
          | Fit(x,_,o,_,_) when last env o -> ((fun c -> c), i, [x])
-         | Alloc(x,_,_,_) | New_array(x,_,_,_,_,_) | Copy_array(x,_) | Last(x,_) ->
+         | Alloc(x,_,_,_) | New_array(x,_,_,_,_,_) | Copy_array(x,_,_) | Copy_part(x,_,_) | Last(x,_) ->
             ((fun c -> c), i, [x])
          | _             -> ((fun c -> c), i, [])
        in
@@ -593,8 +589,8 @@ declare void @pml_put(ptr, i64, ptr, i64)
 declare void @pml_fill(ptr, i64, i64, i64, i64)
 declare i64 @pml_copy_size(ptr)
 declare ptr @pml_copy(ptr, ptr)
-declare ptr @pml_copy_view(ptr, i64, i64, i64)
-declare ptr @pml_join(ptr, i64, i64, ptr, i64, i64, i64)
+declare ptr @pml_whole(ptr, i64, i64, i64, i64)
+declare ptr @pml_join(ptr, ptr, i64, i64, i64, i64, i64)
 declare i64 @pml_fit_size(ptr, ptr)
 declare void @pml_fit(ptr, ptr, ptr, i64)
 declare ptr @pml_fit_array()
@@ -1336,9 +1332,8 @@ let print_llvm :
           in
           let size = set "call i64 @pml_array_size(i64 %s, i64 %s, i64 %d) #1"
                        n bits (first_elem a) in
-          let (at, next_hp) =
-            if a.view then ("null", hp) else
-              room hp (set "call i64 @pml_minor_size(i64 %s) #1" size) in
+          let (at, next_hp) = if a.major then ("null", hp) else
+            room hp (set "call i64 @pml_minor_size(i64 %s) #1" size) in
           let flags = set "or i64 %s, %d" (set "shl i64 %s, 12" repr)
                         (if a.first then 512 else 0) in
           let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 8" values) in
@@ -1357,36 +1352,29 @@ let print_llvm :
            | Like _
            | Nothing  -> ());
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
-       | Copy_array(x,o) ->
+       | Copy_array(x,a,o) ->
           let nb = set "call i64 @pml_copy_size(ptr %s) #1" (raw (value env o)) in
-          let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
-          let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
+          let (at, next_hp) = if a.major then ("null", hp) else
+            room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
+          let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" at (raw (value env o)) in
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
+       | Copy_part(x,a,l) ->
+          let (parts, bounds) = match l with
+            | [t;u;lo;m;hi] -> ([t;u], [lo;m;hi])
+            | [t;lo;hi]     -> ([t], [lo;hi])
+            | _             -> assert false
+          in
+          let args = List.map (fun t -> "ptr " ^ raw (value env t)) parts
+                     @ List.map (fun n -> "i64 " ^ numb env n) bounds in
+          bind x (of_raw (set "call ptr @pml_%s(%s, i64 %d, i64 %d) #1"
+                            (if parts = [List.hd l] then "whole" else "join")
+                            (String.concat ", " args) (bits a) (first_elem a)))
        | Length(x,o)    -> bind x (set "load i64, %s %s, !tbaa !7" gc (value env o))
        | Index_mark(x,o) ->
           next (M.add x (of_raw (set "call ptr @pml_index_mark(ptr %s) #1"
                                    (raw (value env o)))) env)
        | First(x,o)     ->
           bind x (set "load i64, %s %s, !tbaa !7" gc (field (value env o) "1"))
-       | View(x,o,i)    ->
-          let ty = if i = 0 then gc else "i64" in
-          bind x (set "load %s, %s %s, !tbaa !7" ty gc (field (value env o) (string_of_int i)))
-       | Cut(x,k,n,first,m) ->
-          let (n, first, m) = (numb env n, numb env first, numb env m) in
-          let c = set "sub i64 %s, %s" m first in
-          let c = set "select i1 %s, i64 %s, i64 %s" (set "icmp ult i64 %s, %s" c n) c n in
-          let before = set "icmp %s i64 %s, %s" (if k.signed then "sle" else "ule") m first in
-          bind x (set "select i1 %s, i64 0, i64 %s" before c)
-       | Copy_view(x,a,l) | Join_views(x,a,l) ->
-          let rec args l = match l with
-            | t::n::first::l ->
-               Printf.sprintf "ptr %s, i64 %s, i64 %s" (raw (value env t)) (numb env n)
-                 (numb env first) :: args l
-            | _              -> [Printf.sprintf "i64 %d" (bits a)]
-          in
-          let fn = match i with Copy_view _ -> "copy_view" | _ -> "join" in
-          let t = set "call ptr @pml_%s(%s) #1" fn (String.concat ", " (args l)) in
-          bind x (of_raw t)
        | Get_elem(xs,a,t,i) ->
           let t = value env t and i = numb env i in
           let data = field t (string_of_int (first_elem a)) in
@@ -2027,33 +2015,15 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The kind of an element that has just been read: it may be a block with an integer. *)
   and read_kind (a : Repr.array) : Repr.kind = if a.boxed then Mixed else elem_kind a
 
-  (* The array of a view, or the array itself. *)
-  and data (a : Repr.array) t k =
-    if not a.view then k t else let d = temp () in Seq(View(d,t,0), k (Loc d))
-
-  (* Number of elements, and first index. *)
-  and bounds (a : Repr.array) t k =
-    let (n, f) = (temp (), temp ()) in
-    if a.view then Seq(View(n,t,1), Seq(View(f,t,2), k (Loc n) (Loc f)))
-    else Seq(Length(n,t), if a.first then Seq(First(f,t), k (Loc n) (Loc f))
-                          else k (Loc n) (Cst (CNum(Prim.u64,0L))))
-
-  (* The array [x], from a new array in the variable that is given to [f]. *)
-  and view (a : Repr.array) x n first f c =
-    if not a.view then Seq(f x, c) else
-      let d = temp () in Seq(f d, new_view x (Loc d) n first c)
-  and new_view x d n first c =
-    Seq(Alloc(x, (1,2), Values 0, [(0,d)]), Seq(Fill(x,1,n), Seq(Fill(x,2,first), c)))
-
   and literal x a kd first l k =
     if !filling then (Output.err_msg "An array cannot be in a recursive value."; exit 1);
     let numb n = Cst (CNum(kd,n)) in
     let n = Int64.of_int (List.length l) in
-    let rec put x i l k = match l with
+    let rec put i l k = match l with
       | []    -> k ()
       | o::os ->
          give (elem_kind a) o (fun l ->
-           Seq(Put_elem(Loc x, a, numb (Int64.of_int i), l), put x (i+1) os k))
+           Seq(Put_elem(Loc x, a, numb (Int64.of_int i), l), put (i+1) os k))
     in
     values l (fun os -> match (a.elements, os) with
       | (Dynamic, o::_) ->
@@ -2061,9 +2031,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          give Mixed o (fun l -> Seq(New_array(x, a, Index kd, numb n, numb first, Element l),
                                     put_all x a 0 os k))
       | _               ->
-         let y = if a.view then temp () else x in
-         Seq(New_array(y, a, Index kd, numb n, numb first, Nothing), put y 0 os (fun () ->
-           if a.view then new_view x (Loc y) (numb n) (numb first) (k (Loc x)) else k (Loc x))))
+         Seq(New_array(x, a, Index kd, numb n, numb first, Nothing), put 0 os (fun () -> k (Loc x))))
 
   (* Put elements in an array which may change its representation. *)
   and put_all x a i os k = match os with
@@ -2096,30 +2064,20 @@ let print : info -> out_channel -> unit = fun info ch ->
     let prim o l k = let y = temp () in Seq(Prim(y, Prim.u64, o, l, None), k (Loc y)) in
     values vs (fun os -> match ((o : Prim.array_op), os) with
       | (Get, [t;j])            ->
-         data a t (fun t -> numbers [j] (fun l ->
+         numbers [j] (fun l ->
            position_of_index a t (List.hd l) (fun j ->
              let (xs, next) = receive (elem_kind a) (read_kind a) x in
-             Seq(Get_elem(List.map fst xs, a, t, j), next return))))
-      | (Set, [t;j;v]) when a.view ->
-         numbers [j] (fun l ->
-           give (elem_kind a) v (fun v -> data a t (fun d -> match update (List.hd vs) with
-             | Some _ ->
-                position_of_index a d (List.hd l) (fun j ->
-                  Seq(Put_elem(d, a, j, v), Seq(Move(x, t), return ())))
-             | None   ->
-                bounds a t (fun n first ->
-                  prim Prim.Sub [List.hd l; first] (fun j ->
-                    let y = temp () in
-                    Seq(Copy_view(y, a, [d; n; first]),
-                    Seq(Put_elem(Loc y, a, j, v),
-                    new_view x (Loc y) n first (return ()))))))))
-      | (Set, [t;j;v])          ->
+             Seq(Get_elem(List.map fst xs, a, t, j), next return)))
+      | ((Set | Set_part), [t;j;v]) ->
          numbers [j] (fun l ->
            position_of_index a t (List.hd l) (fun j ->
              give (elem_kind a) v (fun l ->
                let set t l =
                  let copy = match update (List.hd vs) with
-                   | None   -> Copy_array(x, t)
+                   | None when o = Set_part ->
+                      Output.err_msg "%s: a part of an array can only be updated in place."
+                        (position_of node); exit 1
+                   | None   -> Copy_array(x, a, t)
                    | Some _ -> Write(x, t, [])
                  in
                  Seq(copy, Seq(Put_elem(Loc x, a, j, l), return ())) in
@@ -2133,49 +2091,44 @@ let print : info -> out_channel -> unit = fun info ch ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
            Seq(Size(n, kd, lo, hi),
              give (elem_kind a) v (fun l ->
-               view a x (Loc n) lo (fun x -> New_array(x, a, Index kd, Loc n, lo, Element l))
-                 (return ()))))
+               Seq(New_array(x, a, Index kd, Loc n, lo, Element l), return ()))))
       | (New, [t;lo;hi])        ->
          numbers [lo; hi] (fun l ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
            Seq(Size(n, kd, lo, hi),
-             view a x (Loc n) lo (fun x -> New_array(x, a, Index kd, Loc n, lo, Like t))
-               (return ())))
-      | ((Left | Right), [t;m]) ->
-         numbers [m] (fun l ->
-           data a t (fun d -> bounds a t (fun n first ->
-             let c = temp () in
-             Seq(Cut(c, kd, n, first, List.hd l),
-               if o = Left then new_view x d (Loc c) first (return ()) else
-                 prim Prim.Sub [n; Loc c] (fun n ->
-                   prim Prim.Add [first; Loc c] (fun first ->
-                     new_view x d n first (return ())))))))
-      | (Join, [t;u])           ->
-         data a t (fun d -> bounds a t (fun n first ->
-           data a u (fun e -> bounds a u (fun m next ->
-             let (y, f) = (temp (), temp ()) in
-             Seq(Join_views(y, a, [d; n; first; e; m; next]),
-             Join([(f,true)], If([(Zero n, Yield [next])], Yield [first]),
-             prim Prim.Add [n; m] (fun n -> new_view x (Loc y) n (Loc f) (return ()))))))))
+           Seq(New_array(x, a, Index kd, Loc n, lo, Like t), return ())))
+      (* the same block *)
+      | ((Left | Right), [t;_]) -> Seq(Move(x, t), return ())
+      | (Join, t::u::l)         ->
+         numbers l (fun l -> Seq(Copy_part(x, a, t::u::l), return ()))
+      | (Whole, t::l)           -> numbers l (fun l -> Seq(Copy_part(x, a, t::l), return ()))
       | ((Min | Max) , [t])     ->
          (* an empty array has the bounds 1 and 0 *)
+         let n = temp () in
+         let first k =
+           if not a.first then k zero else
+             let f = temp () in Seq(First(f, t), k (Loc f))
+         in
          let r = temp () in
-         bounds a t (fun n f ->
+         let empty = Seq(Length(n, t),
            Join([(r,true)],
-             If([(Zero n, Yield [if o = Min then one else zero])],
-               if o = Min then Yield [f] else
-                 prim Prim.Sub [n; one] (fun m ->
-                   prim Prim.Add [f; m] (fun m -> Yield [m]))),
+             If([(Zero (Loc n), Yield [if o = Min then one else zero])],
+               first (fun f ->
+                 if o = Min then Yield [f] else
+                   prim Prim.Sub [Loc n; one] (fun m ->
+                     prim Prim.Add [f; m] (fun m -> Yield [m])))),
              match a.index with
              | Some kd -> box kd x r return
              | None    ->
-                data a t (fun d ->
-                  mixed := M.add x (Loc r) !mixed; Seq(Index_mark(x, d), return ()))))
+                mixed := M.add x (Loc r) !mixed; Seq(Index_mark(x, t), return ())))
+         in
+         empty
       | (In, [t;j;yes;no])      ->
          numbers [j] (fun l ->
-           bounds a t (fun n first ->
-             let test j = Seq(Prim(x, Prim.u64, Prim.Lt, [j; n], Some (yes, no)), return ()) in
-             if a.first then prim Prim.Sub [List.hd l; first] test else test (List.hd l)))
+           position_of_index a t (List.hd l) (fun j ->
+             let n = temp () in
+             Seq(Length(n, t),
+             Seq(Prim(x, Prim.u64, Prim.Lt, [j; Loc n], Some (yes, no)), return ()))))
       | (Init, [lo;hi;f])       ->
          numbers [lo; hi] (fun l ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
@@ -2199,11 +2152,11 @@ let print : info -> out_channel -> unit = fun info ch ->
                ; res = Word; alloc = `Yes })))
       | (Map, [f;t])            ->
          let b = repr.array (-i) in
+         let n = temp () in
          let first t k =
            if not a.first then k zero else
              let f = temp () in Seq(First(f, t), k (Loc f))
          in
-         let start d f k = if a.view then position_of_index a d f k else k zero in
          let index t = match a.index with Some k -> Index k | None -> Same_index t in
          let element t j k =
            let y = new_var "x" in
@@ -2212,26 +2165,21 @@ let print : info -> out_channel -> unit = fun info ch ->
          in
          let g = loop i (fun g arr f ->
            let (src, j, m) = (temp (), temp (), temp ()) in
-           (* the positions are the same, except in a view *)
-           let s = if a.view then temp () else j in
-           let next_src k = if a.view then prim Prim.Add [Loc s; one] (fun s -> k [s]) else k [] in
-           let body = element (Loc src) (Loc s) (fun y ->
+           let body = element (Loc src) (Loc j) (fun y ->
              apply_elem b node f y (fun o ->
                put_first arr b (index (Loc src)) j m (first (Loc src)) o (fun arr ->
                  prim Prim.Add [Loc j; one] (fun j ->
                    prim Prim.Sub [Loc m; one] (fun m ->
-                     next_src (fun s ->
-                       Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
-                            ; raws = [j; m] @ s; res = Word; alloc = `Yes }))))))
+                     Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
+                          ; raws = [j; m]; res = Word; alloc = `Yes })))))
            in
-           ([arr; vname f; src], [j; m] @ (if a.view then [s] else [])
-           , If([(Zero (Loc m), Ret [Loc arr])], body)))
+           ([arr; vname f; src], [j; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
          in
-         data a t (fun t' -> bounds a t (fun n lo -> start t' lo (fun s ->
-           build k b (index t') n lo (fun arr ->
-             { fn = Direct g; args = [arr; f; t']
-             ; raws = [zero; n] @ (if a.view then [s] else [])
-             ; res = Word; alloc = `Yes }))))
+         first t (fun lo ->
+           Seq(Length(n, t),
+             build k b (index t) (Loc n) lo (fun arr ->
+               { fn = Direct g; args = [arr; f; t]; raws = [zero; Loc n]
+               ; res = Word; alloc = `Yes })))
       | _                       -> assert false)
 
   (* Build an array with a loop. If the representation is not known, the loop allocates
@@ -2239,10 +2187,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   and build k (a : Repr.array) index n lo call =
     let arr = temp () in
     let n = if a.elements = Dynamic then Cst (CNum(Prim.u64,0L)) else n in
-    let next = if not a.view then k else
-                 Bind(None, Word, fun d -> let x = name k in new_view x d n lo (return k (Loc x)))
-    in
-    Seq(New_array(arr, a, index, n, lo, Nothing), result next Word (call (Loc arr)))
+    Seq(New_array(arr, a, index, n, lo, Nothing), result k Word (call (Loc arr)))
 
   (* Put the element number [j]. There are [m] elements from this one, and [first] gives
      the first index. *)

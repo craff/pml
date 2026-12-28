@@ -36,9 +36,9 @@ type elements =
 type array =
   { elements : elements
   ; first    : bool  (** is the first index in the block ? Otherwise this is 0 *)
-  ; view     : bool
-  (** The value is a view: a block that contains the array, a number of elements and the
-      index of the first one. Then the arrays are in the major heap, so they do not move. *)
+  ; major    : bool
+  (** Is it always in the major heap? Several threads may write in its parts, so it must not
+      move. *)
   ; boxed    : bool  (** are there integers in blocks, among the values ? *)
   ; index    : Prim.kind option
   (** Type of the indexes, if we know it. This is always in the header. *) }
@@ -123,7 +123,7 @@ let rec compute info calls links arrays =
   List.iter (fun (i,j) -> same (Elem i) (Elem j); same (Index i) (Index j)) arrays;
   (* where each array is built and used *)
   let built = ref [] and used = ref [] in
-  let firsts = ref [] and maps = ref [] and cuts = ref [] in
+  let firsts = ref [] and maps = ref [] and cuts = ref [] and writes = ref [] in
   let labels = Hashtbl.create 101 in
   let add (k,l) live = match k with
     | Flow.Rec _ when live -> Hashtbl.add labels (k, Layout.field info.layout k l) l
@@ -154,7 +154,7 @@ let rec compute info calls links arrays =
       List.iter (fun (l : lam) -> arg (Var_ l.arg.id); flow (Result l.arg.id) res)
         (calls.funs k)
     in
-    if Prim.(List.mem o [Make; Init; New; Left; Right]) then number (Index i) kd;
+    if Prim.(List.mem o [Make; Init; New; Left; Right; Join]) then number (Index i) kd;
     match ((o : Prim.array_op), vs) with
     | (Make, [lo;_;x])  ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
@@ -165,10 +165,16 @@ let rec compute info calls links arrays =
     | (New, [t;lo;_])   ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts; use t; build ()
     | ((Min | Max), [t]) -> use t; flow (Index i) p; nonzero := p :: !nonzero
-    | (Get, t::_)       -> use t; flow (Elem i) p
+    | ((Get | Get_part), t::_) -> use t; flow (Elem i) p
     | ((Left | Right), t::_) -> cuts := i :: !cuts; use t; build ()
-    | (Join, [t;u])     -> cuts := i :: !cuts; use t; use u; build ()
-    | (Set, [t;_;x])    -> build (); use t; valu (Elem i) x
+    | (Join, [t;u;lo;_;_]) ->
+       let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
+       cuts := i :: !cuts; use t; use u; build ()
+    | (Whole, [t;lo;_]) ->
+       let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
+       cuts := i :: !cuts; use t; build ()
+    | ((Set | Set_part), [t;_;x]) ->
+       if o = Set_part then writes := i :: !writes; build (); use t; valu (Elem i) x
     | (Map, [f;t])      ->
        (* the numbers of the new array are the opposite *)
        other p; built := (-i,p) :: !built; maps := (i,-i) :: !maps;
@@ -260,24 +266,24 @@ let rec compute info calls links arrays =
   let array =
     let nonzero = reach !nonzero in
     let index = components (!maps @ arrays) in
-    let cuts = List.map index !cuts in
+    let cuts = List.map index !cuts and writes = List.map index !writes in
     let first = List.filter_map (fun (i,q) -> if nonzero q then Some (index i) else None)
                   !firsts in
     fun i ->
-      let view = List.mem (index i) cuts in
+      let cut = List.mem (index i) cuts in
       let elements =
         match (kind (Elem i), keys numbers (Elem i), keys atoms (Elem i)) with
         | (Some (Raw k), _, _)                          -> Numbers k
-        | (Some Mixed, _, _) when not view               -> Dynamic
+        | (Some Mixed, _, _) when not cut               -> Dynamic
         | (Some Mixed, _, _)                             -> Values
         | (_, _, (_::_ as ns)) when not (block (Elem i)) ->
-           (* two threads may write next elements in two views *)
-           let n = width (List.fold_left max 0 ns) in Small (if view then max 8 n else n)
+           Small (width (List.fold_left max 0 ns))
         | _                                             -> Values
       in
       let index_kind = match kind (Index i) with Some (Raw k) -> Some k | _ -> None in
-      { elements; first = view || List.mem (index i) first; view
-      ; boxed = view && kind (Elem i) = Some Mixed; index = index_kind }
+      { elements; first = List.mem (index i) first
+      ; major = cut && List.mem (index i) writes
+      ; boxed = cut && kind (Elem i) = Some Mixed; index = index_kind }
   in
   let (arg, result) = conventions info calls kind in
   let inner (l : lam) = kind (Result l.arg.id) in

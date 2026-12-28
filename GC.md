@@ -206,6 +206,9 @@ The greatest size is 8 megabytes. With several threads, it is reduced so that al
 minor heaps fit in the last cache, which they share: otherwise a program that allocates a
 lot is limited by the memory.
 
+An array of more than 32 kilobytes is allocated in the major heap: it is never copied, and
+does not change the size of the minor heaps.
+
 The options `size`, `min` and `max` give the initial size and the limits in
 kilobytes, `threshold` is the threshold in thousandths, and `dynamic=0` keeps the
 initial size.

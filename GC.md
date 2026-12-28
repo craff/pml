@@ -202,6 +202,10 @@ one. The size is chosen after each collection:
   the last three collections. If two costs are similar, the smaller size is better:
   a program that really needs all its blocks gains nothing with a bigger heap.
 
+The greatest size is 8 megabytes. With several threads, it is reduced so that all their
+minor heaps fit in the last cache, which they share: otherwise a program that allocates a
+lot is limited by the memory.
+
 The options `size`, `min` and `max` give the initial size and the limits in
 kilobytes, `threshold` is the threshold in thousandths, and `dynamic=0` keeps the
 initial size.

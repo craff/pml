@@ -1799,6 +1799,18 @@ static long option(const char *name, long def) {
   return def;
 }
 
+/* Greatest size of a minor heap, in kilobytes. All the minor heaps of several threads
+   must fit in the last cache, which they share. */
+static long max_heap(int threads) {
+  long max = 8 << 10;
+#ifdef _SC_LEVEL3_CACHE_SIZE
+  long cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
+  if (threads > 1 && cache > 0 && cache / (threads * gc.nb) < max)
+    max = cache / (threads * gc.nb);
+#endif
+  return max;
+}
+
 /* Recursive functions may need a lot of stack. */
 static void pml_init(char **argv) {
   const rlim_t want = STACK;
@@ -1816,7 +1828,6 @@ static void pml_init(char **argv) {
   gc.dynamic = option("dynamic", 1);
   gc.threshold = option("threshold", 30) * 1e-3;
   gc.min = option("min", 256) << 10;
-  gc.max = option("max", 8 << 10) << 10;
   gc.max_waiting = option("waiting", 4);
   if (gc.max_waiting < 1) gc.max_waiting = 1;
   if (gc.max_waiting > MAX_WAITING) gc.max_waiting = MAX_WAITING;
@@ -1827,6 +1838,8 @@ static void pml_init(char **argv) {
   if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
+  gc.max = option("max", max_heap(threads)) << 10;
+  if (gc.max < gc.min) gc.max = gc.min;
   init_sites();
   heaps.total = threads * SLOTS * REGION;
   heaps.base = reserve(heaps.total);

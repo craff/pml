@@ -83,10 +83,20 @@ let print : Format.formatter -> t -> unit = fun ch f ->
 
 (** {5 Verification of the graph by evaluation}
 
-    [users] computes what the graph allows: all the nodes that may use a value. With it,
-    [Live] computes what is accessible in the program, and the sons of each node.
-    [uses] and [found] contain what a real evaluation did, only with [--check-flow].
-    [check_uses] tests that the evaluation did nothing more than what was computed. *)
+    There are two sides, which are compared at the end.
+
+    - What the graph allows, computed without any evaluation: [users f] gives all the
+      nodes that may use the value [f], by following the edges. With it, [Live] computes
+      what is accessible from the program, and which values are in the fields of the
+      other ones ([sons]).
+
+    - What really happened: with [--check-flow], the evaluation records each use in
+      [uses], and each value found in a field in [found].
+
+    [check_uses] tests that the second side is included in the first one: each recorded
+    use must be in [users], between two accessible nodes, and each value that was found
+    must be in [sons]. The compiler only needs the first side: the second one is only a
+    test. *)
 
 let check = ref false
 

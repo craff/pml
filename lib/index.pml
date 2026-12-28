@@ -148,23 +148,69 @@ val shift_i64 : ∀x y∈int64, ∀d∈uint64,
     use leq_trans64 l a (a + d) {} {}; use leq_trans64 (a + d) b h {} {}; qed
   }
 
+val inj_i64 : ∀x y∈int64, i64_to_u64 x + half64 ≡ i64_to_u64 y + half64 ⇒ x ≡ y =
+  fun x y h {
+    use add_sub (i64_to_u64 x) half64; use add_sub (i64_to_u64 y) half64;
+    use i64_of_to x; use i64_of_to y; qed }
+
+val inj_i8 : ∀x y∈int8,
+    i64_to_u64 (i8_to_i64 x) + half64 ≡ i64_to_u64 (i8_to_i64 y) + half64 ⇒ x ≡ y =
+  fun x y h {
+    use inj_i64 (i8_to_i64 x) (i8_to_i64 y) {}; use i8_of_to x; use i8_of_to y; qed }
+val move_i8 : ∀x y∈int8, ∀d∈uint64,
+    i64_to_u64 (i8_to_i64 x) + half64 ≤ i64_to_u64 (i8_to_i64 y) + half64 ⇒
+    d ≤ (i64_to_u64 (i8_to_i64 y) + half64) - (i64_to_u64 (i8_to_i64 x) + half64) ⇒
+    i64_to_u64 (i8_to_i64 (i8_of_i64 (i64_of_u64 (i64_to_u64 (i8_to_i64 x) + d)))) + half64
+      ≡ (i64_to_u64 (i8_to_i64 x) + half64) + d =
+  fun x y d h1 h2 {
+    let x' = i8_to_i64 x; let y' = i8_to_i64 y;
+    use i8_min x; use i8_max y;
+    use shift_i64 x' y' d {} {} -128i64 127i64 {} {};
+    let z = i64_of_u64 (i64_to_u64 x' + d);
+    use i8_to_of z {} {};
+    use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+val inj_i16 : ∀x y∈int16,
+    i64_to_u64 (i16_to_i64 x) + half64 ≡ i64_to_u64 (i16_to_i64 y) + half64 ⇒ x ≡ y =
+  fun x y h {
+    use inj_i64 (i16_to_i64 x) (i16_to_i64 y) {}; use i16_of_to x; use i16_of_to y; qed }
+val move_i16 : ∀x y∈int16, ∀d∈uint64,
+    i64_to_u64 (i16_to_i64 x) + half64 ≤ i64_to_u64 (i16_to_i64 y) + half64 ⇒
+    d ≤ (i64_to_u64 (i16_to_i64 y) + half64) - (i64_to_u64 (i16_to_i64 x) + half64) ⇒
+    i64_to_u64 (i16_to_i64 (i16_of_i64 (i64_of_u64 (i64_to_u64 (i16_to_i64 x) + d)))) + half64
+      ≡ (i64_to_u64 (i16_to_i64 x) + half64) + d =
+  fun x y d h1 h2 {
+    let x' = i16_to_i64 x; let y' = i16_to_i64 y;
+    use i16_min x; use i16_max y;
+    use shift_i64 x' y' d {} {} -32768i64 32767i64 {} {};
+    let z = i64_of_u64 (i64_to_u64 x' + d);
+    use i16_to_of z {} {};
+    use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+val inj_i32 : ∀x y∈int32,
+    i64_to_u64 (i32_to_i64 x) + half64 ≡ i64_to_u64 (i32_to_i64 y) + half64 ⇒ x ≡ y =
+  fun x y h {
+    use inj_i64 (i32_to_i64 x) (i32_to_i64 y) {}; use i32_of_to x; use i32_of_to y; qed }
+val move_i32 : ∀x y∈int32, ∀d∈uint64,
+    i64_to_u64 (i32_to_i64 x) + half64 ≤ i64_to_u64 (i32_to_i64 y) + half64 ⇒
+    d ≤ (i64_to_u64 (i32_to_i64 y) + half64) - (i64_to_u64 (i32_to_i64 x) + half64) ⇒
+    i64_to_u64 (i32_to_i64 (i32_of_i64 (i64_of_u64 (i64_to_u64 (i32_to_i64 x) + d)))) + half64
+      ≡ (i64_to_u64 (i32_to_i64 x) + half64) + d =
+  fun x y d h1 h2 {
+    let x' = i32_to_i64 x; let y' = i32_to_i64 y;
+    use i32_min x; use i32_max y;
+    use shift_i64 x' y' d {} {} -2147483648i64 2147483647i64 {} {};
+    let z = i64_of_u64 (i64_to_u64 x' + d);
+    use i32_to_of z {} {};
+    use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+
 val index_i8 : indexes⟨int8⟩ =
   { code  = fun x { i64_to_u64 (i8_to_i64 x) + half64 }
   , leq   = fun x y { x ≤ᵢ₈ y }
   , dist  = fun x y { i64_to_u64 (i8_to_i64 y) - i64_to_u64 (i8_to_i64 x) }
   , shift = fun x d { i8_of_i64 (i64_of_u64 (i64_to_u64 (i8_to_i64 x) + d)) }
-  , inj   = fun x y h { 
-      let x' = i8_to_i64 x; let y' = i8_to_i64 y;
-      use index_i64.inj x' y' {}; use i8_of_to x; use i8_of_to y; qed }
+  , inj   = fun x y h { inj_i8 x y {} }
   , order = fun x y { use i8_leq_law x y; use i64_leq_law (i8_to_i64 x) (i8_to_i64 y); qed }
   , diff  = fun x y h { use sub_half (i64_to_u64 (i8_to_i64 x)) (i64_to_u64 (i8_to_i64 y)); qed }
-  , move  = fun x y d h1 h2 { 
-      let x' = i8_to_i64 x; let y' = i8_to_i64 y;
-      use i8_min x; use i8_max y;
-      use shift_i64 x' y' d {} {} -128i64 127i64 {} {};
-      let z = i64_of_u64 (i64_to_u64 x' + d);
-      use i8_to_of z {} {};
-      use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+  , move  = fun x y d h1 h2 { move_i8 x y d {} {} }
   , bounds = fun t k { axiom }
   , init  = primitive int8_array_init
   , inside_init = fun lo hi f k { axiom }
@@ -175,18 +221,10 @@ val index_i16 : indexes⟨int16⟩ =
   , leq   = fun x y { x ≤ᵢ₁₆ y }
   , dist  = fun x y { i64_to_u64 (i16_to_i64 y) - i64_to_u64 (i16_to_i64 x) }
   , shift = fun x d { i16_of_i64 (i64_of_u64 (i64_to_u64 (i16_to_i64 x) + d)) }
-  , inj   = fun x y h { 
-      let x' = i16_to_i64 x; let y' = i16_to_i64 y;
-      use index_i64.inj x' y' {}; use i16_of_to x; use i16_of_to y; qed }
+  , inj   = fun x y h { inj_i16 x y {} }
   , order = fun x y { use i16_leq_law x y; use i64_leq_law (i16_to_i64 x) (i16_to_i64 y); qed }
   , diff  = fun x y h { use sub_half (i64_to_u64 (i16_to_i64 x)) (i64_to_u64 (i16_to_i64 y)); qed }
-  , move  = fun x y d h1 h2 { 
-      let x' = i16_to_i64 x; let y' = i16_to_i64 y;
-      use i16_min x; use i16_max y;
-      use shift_i64 x' y' d {} {} -32768i64 32767i64 {} {};
-      let z = i64_of_u64 (i64_to_u64 x' + d);
-      use i16_to_of z {} {};
-      use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+  , move  = fun x y d h1 h2 { move_i16 x y d {} {} }
   , bounds = fun t k { axiom }
   , init  = primitive int16_array_init
   , inside_init = fun lo hi f k { axiom }
@@ -197,18 +235,10 @@ val index_i32 : indexes⟨int32⟩ =
   , leq   = fun x y { x ≤ᵢ₃₂ y }
   , dist  = fun x y { i64_to_u64 (i32_to_i64 y) - i64_to_u64 (i32_to_i64 x) }
   , shift = fun x d { i32_of_i64 (i64_of_u64 (i64_to_u64 (i32_to_i64 x) + d)) }
-  , inj   = fun x y h { 
-      let x' = i32_to_i64 x; let y' = i32_to_i64 y;
-      use index_i64.inj x' y' {}; use i32_of_to x; use i32_of_to y; qed }
+  , inj   = fun x y h { inj_i32 x y {} }
   , order = fun x y { use i32_leq_law x y; use i64_leq_law (i32_to_i64 x) (i32_to_i64 y); qed }
   , diff  = fun x y h { use sub_half (i64_to_u64 (i32_to_i64 x)) (i64_to_u64 (i32_to_i64 y)); qed }
-  , move  = fun x y d h1 h2 { 
-      let x' = i32_to_i64 x; let y' = i32_to_i64 y;
-      use i32_min x; use i32_max y;
-      use shift_i64 x' y' d {} {} -2147483648i64 2147483647i64 {} {};
-      let z = i64_of_u64 (i64_to_u64 x' + d);
-      use i32_to_of z {} {};
-      use i64_to_of (i64_to_u64 x' + d); use add_half (i64_to_u64 x') d; qed }
+  , move  = fun x y d h1 h2 { move_i32 x y d {} {} }
   , bounds = fun t k { axiom }
   , init  = primitive int32_array_init
   , inside_init = fun lo hi f k { axiom }

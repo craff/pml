@@ -449,7 +449,9 @@ and [@cache] prop_full =
   ; _primitive_ langle (id::lid) rangle
       => in_pos _pos (EMach(id.elt))
   ; _primitive_ langle (id::lid) ',' (i::prop) ',' (a::prop) rangle
-      => (if id.elt <> "array" then Lex.give_up (); in_pos _pos (EArra(i,a)))
+      => (match List.assoc_opt id.elt Prim.shapes with
+          | Some s -> in_pos _pos (EArra(s,i,a))
+          | None   -> Lex.give_up ())
   ; _parallel_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC;Loop] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))

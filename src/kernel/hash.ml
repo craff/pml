@@ -69,7 +69,7 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | Reco(m)       -> khash1 `Reco (A.hash (fun (_,e) -> hash_expr e) m)
     | Scis          -> hash `Scis
     | Mach(k)       -> khash1 `Mach (hash k)
-    | Arra(i,a)     -> khash2 `Arra (hash_expr i) (hash_expr a)
+    | Arra(s,i,a)   -> khash3 `Arra (hash s) (hash_expr i) (hash_expr a)
     | Arry(k,n,vs)  -> khash2 `Arry (hash (k,n)) (hash (List.map hash_expr vs))
     | Numb(k,n)     -> khash2 `Numb (hash k) (hash n)
     | Oper(k,o,vs)  -> khash2 `Oper (hash (k,o)) (hash (List.map hash_expr vs))

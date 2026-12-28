@@ -9,7 +9,7 @@ include lib.list_count
 
 // Implementation of insertion sort.
 
-val rec insert : ∀a, total_order⟨a⟩ ⇒ a ⇒ list⟨a⟩ ⇒ list⟨a⟩ =
+val rec insert : ∀a, total_preorder⟨a⟩ ⇒ a ⇒ list⟨a⟩ ⇒ list⟨a⟩ =
   fun o e l {
     case l {
       []     → e :: []
@@ -17,7 +17,7 @@ val rec insert : ∀a, total_order⟨a⟩ ⇒ a ⇒ list⟨a⟩ ⇒ list⟨a⟩ 
     }
   }
 
-val rec isort : ∀a, total_order⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ =
+val rec isort : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ =
   fun o l {
     case l {
       []     → []
@@ -47,7 +47,7 @@ val u9 : nat = succ u8
 
 // Prove that the produced list is sorted.
 
-val rec insert_sorted : ∀a, ∀o∈total_order⟨a⟩, ∀e∈a, ∀l∈slist⟨a,o⟩,
+val rec insert_sorted : ∀a, ∀o∈total_preorder⟨a⟩, ∀e∈a, ∀l∈slist⟨a,o⟩,
     sorted o (insert o e l) =
   fun o e l {
     case l {
@@ -79,7 +79,7 @@ val rec insert_sorted : ∀a, ∀o∈total_order⟨a⟩, ∀e∈a, ∀l∈slist�
     }
   }
 
-val rec isort_sorts : ∀a, ∀o∈total_order⟨a⟩, ∀l∈list⟨a⟩,
+val rec isort_sorts : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩,
     sorted o (isort o l) =
   fun o l {
     case l {
@@ -98,7 +98,7 @@ val rec isort_sorts : ∀a, ∀o∈total_order⟨a⟩, ∀l∈list⟨a⟩,
 
 // We can redifine the sorting function to get a more precise type.
 
-val other_isort : ∀a, ∀o∈total_order⟨a⟩, list⟨a⟩ ⇒ slist⟨a,o⟩ =
+val other_isort : ∀a, ∀o∈total_preorder⟨a⟩, list⟨a⟩ ⇒ slist⟨a,o⟩ =
   fun o l {
     use isort_sorts o l;
     isort o l
@@ -107,7 +107,7 @@ val other_isort : ∀a, ∀o∈total_order⟨a⟩, list⟨a⟩ ⇒ slist⟨a,o�
 // Prove that the elements are preserved (we could add the hypothesis that
 // the list we insert into is sorted. However, this is more general.
 
-val rec insert_count_eq : ∀a, ∀o∈total_order⟨a⟩, ∀x∈a, ∀e∈a, ∀l∈list⟨a⟩,
+val rec insert_count_eq : ∀a, ∀o∈total_preorder⟨a⟩, ∀x∈a, ∀e∈a, ∀l∈list⟨a⟩,
     o.cmp x e && o.cmp e x ⇒ S[count o x l] ≡ count o x (insert o e l) =
   fun o x e l _ {
     case l {
@@ -137,7 +137,7 @@ val rec insert_count_eq : ∀a, ∀o∈total_order⟨a⟩, ∀x∈a, ∀e∈a, �
     }
   }
 
-val rec insert_count_ne : ∀a, ∀o∈total_order⟨a⟩, ∀x∈a, ∀e∈a, ∀l∈list⟨a⟩,
+val rec insert_count_ne : ∀a, ∀o∈total_preorder⟨a⟩, ∀x∈a, ∀e∈a, ∀l∈list⟨a⟩,
     (o.cmp x e && o.cmp e x ⇒ ∀x,x) ⇒
     count o x l ≡ count o x (insert o e l) =
   fun o x e l absurd {
@@ -175,7 +175,7 @@ val rec insert_count_ne : ∀a, ∀o∈total_order⟨a⟩, ∀x∈a, ∀e∈a, �
     }
   }
 
-val rec isort_count : ∀a, ∀o∈total_order⟨a⟩, ∀e∈a, ∀l∈list⟨a⟩,
+val rec isort_count : ∀a, ∀o∈total_preorder⟨a⟩, ∀e∈a, ∀l∈list⟨a⟩,
     count o e l ≡ count o e (isort o l) =
   fun o e l {
     case l {

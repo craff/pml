@@ -7,9 +7,9 @@ include lib.list_count
 
 type sorting_algorithm =
   ∃sort_fun,
-    { sort_fun   : sort_fun ∈ (∀a, total_order⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩)
-    ; sort_sorts : ∀a, ∀o∈total_order⟨a⟩, ∀l∈list⟨a⟩, sorted o (sort_fun o l)
-    ; sort_count : ∀a, ∀o∈total_order⟨a⟩, ∀e∈a, ∀l∈list⟨a⟩,
+    { sort_fun   : sort_fun ∈ (∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩)
+    ; sort_sorts : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, sorted o (sort_fun o l)
+    ; sort_count : ∀a, ∀o∈total_preorder⟨a⟩, ∀e∈a, ∀l∈list⟨a⟩,
                      count o e l ≡ count o e (sort_fun o l) }
 
 // Insertion sort.

@@ -241,6 +241,15 @@ val nat_leq_lt_trans : ∀m n p∈nat, m ≤ₙ n ⇒ n <ₙ p ⇒ m <ₙ p =
                             | Gr → ✂ }
       Eq → ✂ | Gr → ✂ }
   }
+val nat_lt_leq_trans : ∀m n p∈nat, m <ₙ n ⇒ n ≤ₙ p ⇒ m <ₙ p =
+  fun m n p h1 h2 {
+    use compare_trans m n p;
+    case compare m n {
+      Ls → case compare n p { Ls → case compare m p { Ls → qed | Eq → ✂ | Gr → ✂ }
+                            | Eq → case compare m p { Ls → qed | Eq → ✂ | Gr → ✂ }
+                            | Gr → ✂ }
+      Eq → ✂ | Gr → ✂ }
+  }
 val leq_lt_trans64 : ∀x y z∈uint64, x ≤ y ⇒ y < z ⇒ x < z =
   fun x y z h1 h2 {
     use leq_nat x y; use lt_nat y z; use lt_nat x z;

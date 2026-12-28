@@ -112,6 +112,11 @@ finds it again when it visits the stack.
 This is not possible if the processor checks the return addresses (*shadow stack* of
 some x86 processors), which must not be enabled for these programs.
 
+**Addresses inside the blocks.** The tables only contain the addresses of the blocks. LLVM
+may want to keep the address of a field during a call, when it is used before and after. So
+these addresses are computed again just before each use, after the optimisations and before
+the statepoints are added (see `sink_addresses` in `compile.ml`).
+
 **What LLVM may do.** Before the statepoints are added, LLVM does not know that a call
 moves the blocks. It must never move an address after a call in another form than a value
 of the address space 1: an integer, a C pointer, or a field of a structure. The

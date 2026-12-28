@@ -2239,29 +2239,81 @@ let print_temporal info =
 
 let clang = ref "clang"
 
+let contains l s =
+  let n = String.length s in
+  let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
+  fn 0
+
+(** Replace the names of the variables of a line of LLVM code. *)
+let map_names f l =
+  let n = String.length l in
+  let b = Buffer.create (2 * n) in
+  let is_name c = match c with
+    | 'a'..'z' | 'A'..'Z' | '0'..'9' | '-' | '_' | '.' | '$' -> true
+    | _                                                      -> false
+  in
+  let rec fn i =
+    if i < n then
+      if l.[i] <> '%' then (Buffer.add_char b l.[i]; fn (i+1)) else
+        let j = ref (i+1) in
+        while !j < n && is_name l.[!j] do incr j done;
+        Buffer.add_string b (f (String.sub l i (!j - i))); fn !j
+  in
+  fn 0; Buffer.contents b
+
+(** The addresses inside the blocks are computed again just before each use. Otherwise
+    LLVM may keep one of them during a call, and give its position to the GC, which only
+    knows the addresses of the blocks. *)
+let sink_addresses : string list -> string list = fun lines ->
+  let addresses = Hashtbl.create 101 in
+  let find l = match String.split_on_char ' ' (String.trim l) with
+    | x :: "=" :: "getelementptr" :: _ when contains l ", ptr addrspace(1) %" ->
+       let i = String.index l '=' in
+       Hashtbl.replace addresses x (String.sub l i (String.length l - i))
+    | _ -> ()
+  in
+  List.iter find lines;
+  let copies = ref [] in
+  let rec copy x = match Hashtbl.find_opt addresses x with
+    | None   -> x
+    | Some e ->
+       let e = map_names copy e in
+       let y = Printf.sprintf "%%address.%d" (new_id ()) in
+       copies := Printf.sprintf "  %s %s" y e :: !copies; y
+  in
+  let line l =
+    let is_address = match String.split_on_char ' ' (String.trim l) with
+      | x :: "=" :: _ -> Hashtbl.mem addresses x
+      | _             -> false
+    in
+    if is_address || contains l " = phi " then [l] else
+      (copies := []; let l = map_names copy l in List.rev (l :: !copies))
+  in
+  if Hashtbl.length addresses = 0 then lines else List.concat_map line lines
+
 (** Some calls do not need an entry in the tables of the GC, and would not be tail calls
     with one. This can only be said after the optimisations, because these calls may be
     inlined. *)
-let mark_leaves src dst =
+let mark_leaf l =
+  if contains l " musttail call " then
+    let i = String.rindex l ')' + 1 in
+    String.sub l 0 i ^ " \"gc-leaf-function\"" ^ String.sub l i (String.length l - i)
+  else l
+
+(** Changes in the optimised code, before the tables of the GC are built. *)
+let prepare_gc src dst =
   let ic = open_in src in
   let ch = open_out dst in
-  let contains l s =
-    let n = String.length s in
-    let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
-    fn 0
-  in
+  let print l = output_string ch l; output_char ch '\n' in
+  let func = ref [] in
   begin
     try while true do
-      let l = input_line ic in
-      let l =
-        if contains l " musttail call " then
-          let i = String.rindex l ')' + 1 in
-          String.sub l 0 i ^ " \"gc-leaf-function\""
-          ^ String.sub l i (String.length l - i)
-        else l
-      in
-      output_string ch l; output_char ch '\n'
-    done with End_of_file -> close_in ic; close_out ch
+      let l = mark_leaf (input_line ic) in
+      if l = "}" then
+        (List.iter print (sink_addresses (List.rev !func)); print l; func := [])
+      else func := l :: !func
+    done with End_of_file ->
+      List.iter print (List.rev !func); close_in ic; close_out ch
   end
 
 (** Compile and link the program [src]. *)
@@ -2299,7 +2351,7 @@ let link src exe =
   run "opt -passes=%s -internalize-public-api-list=main \
        -vectorize-slp=false -vectorize-loops=false -S %s -o %s"
     (q passes) (q (file "1.bc")) (q (file "2.ll"));
-  mark_leaves (file "2.ll") (file "3.ll");
+  prepare_gc (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));
   (* the GC needs the frame pointer to find the return addresses *)

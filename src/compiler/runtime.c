@@ -124,6 +124,7 @@ typedef struct fiber {
   word real;
   char *seen_fp;
   int stride;
+  stack codes;                /* functions of its tasks, for [trace] */
 } fiber;
 
 /* State of a thread. */
@@ -181,34 +182,37 @@ static struct {
   int snapshot;               /* the collection finds the roots of the major GC */
   long stops;
   double max_pause, wait_time;
+  long max_waiting;           /* greatest number of fibers that wait in a thread. Another
+                                 thread cannot help it to continue them, so it must not
+                                 start too many tasks */
 } gc;
 
-/* Events, written in the file PML_TRACE at the end: see bench/parallel.py. */
+/* Events, written in the file PML_TRACE at the end: see bench/trace.py. */
 #define EVENTS (1 << 22)
-static struct event { double time; int id; char kind; } *events;
+static struct event { double time; int id; char kind; word code; } *events;
 static long nb_events;
 
 static double now(void);
-static void trace(int id, char kind) {
+static void trace_code(int id, char kind, word code) {
   if (LIKELY(!events)) return;
   long i = __atomic_fetch_add(&nb_events, 1, __ATOMIC_RELAXED);
-  if (i < EVENTS) events[i] = (struct event){ now(), id, kind };
+  if (i < EVENTS) events[i] = (struct event){ now(), id, kind, code };
 }
+static void trace(int id, char kind) { trace_code(id, kind, 0); }
 
 static void write_trace(void) {
   FILE *f = fopen(getenv("PML_TRACE"), "w");
   trace(0, 't');
   if (!f) return;
   for (long i = 0; i < nb_events && i < EVENTS; i++)
-    fprintf(f, "%.7f %d %c\n", events[i].time, events[i].id, events[i].kind);
+    if (events[i].kind == 'C')
+      fprintf(f, "%.7f %d C %lx\n", events[i].time, events[i].id, (long)events[i].code);
+    else fprintf(f, "%.7f %d %c\n", events[i].time, events[i].id, events[i].kind);
   fclose(f);
 }
 
 #define TASKS 1024            /* a power of 2 */
 #define MAX_THREADS 256
-/* Greatest number of fibers that wait in a thread. Another thread cannot help it to
-   continue them, so it must not start too many tasks. */
-#define MAX_WAITING 4
 
 static struct {
   thread *threads[MAX_THREADS];
@@ -423,6 +427,33 @@ typedef struct {
   frame last_frame;
   char data[];
 } cont;
+
+/* The code of the parallel values. The other lazy values are not in the trace: there may
+   be one for each cell of a stream. */
+static word parallel_codes[64];
+
+static int is_parallel(word code, int add) {
+  for (int i = 0; i < 64; i++) {
+    word c = LOAD(parallel_codes + i);
+    if (!c && !add) return 0;
+    if (!c && CAS(parallel_codes + i, &c, code)) return 1;
+    if (c == code) return 1;
+  }
+  return 0;
+}
+
+/* The current task of this thread, given by the address of its code, or 0. */
+static NOINLINE void trace_task(void) {
+  stack *s = &self.run->codes;
+  trace_code(self.id, 'C', s->nb ? s->data[s->nb - 1] : 0);
+}
+static NOINLINE void start_task(word code) {
+  if (is_parallel(code, 0)) { push(&self.run->codes, code); trace_task(); }
+}
+static NOINLINE void end_task(word code) {
+  stack *s = &self.run->codes;
+  if (s->nb && s->data[s->nb - 1] == code) { s->nb--; trace_task(); }
+}
 
 /* {5 Lazy values} */
 
@@ -1435,7 +1466,12 @@ val pml_restored(void) { return self.restored; }
 int pml_is_done(val v) { return is_done(v); }
 val pml_result(val v) { return result(v); }
 void pml_start_lazy(val v) { start_lazy(v); }
-void pml_set_lazy(val v, val r) { set_lazy(v, r); }
+void pml_set_lazy(val v, val r) {
+#ifdef PARALLEL
+  if (events) end_task((word)F(v)[0]);
+#endif
+  set_lazy(v, r);
+}
 val pml_global(val v) { return global(v); }
 val pml_old(val v) { return resolve(v); }
 void pml_write(val u, long i, val r) { write_field(u, i, r); }
@@ -1480,6 +1516,7 @@ char *pml_run(char *hp, val code, val env);
 /* A new task, that any thread can take. */
 static inline void spawn(val v) {
   if (world.nb == 1) return;
+  if (events) is_parallel((word)F(v)[0], 1);
   long n = self.last;
   if (n - __atomic_load_n(&self.first, __ATOMIC_ACQUIRE) >= TASKS) return;
   self.tasks[n & (TASKS - 1)] = v;
@@ -1508,6 +1545,7 @@ static inline int take_task(val v) {
     FENCE();
   } while (resolve(v) != u);
   self.stolen = UNIT;
+  if (events) start_task((word)F(u)[0]);
   long n = self.last - 1;
   if (self.tasks[n & (TASKS - 1)] == v && n >= LOAD(&self.first)) SET(&self.last, n);
   return 1;
@@ -1605,7 +1643,7 @@ static void schedule(void) {
     /* before the search: see [spawn] */
     self.sleeping = 1;
     __atomic_add_fetch(&world.hungry, 1, __ATOMIC_SEQ_CST);
-    if (self.waiting < MAX_WAITING && (self.stolen = find_task())) {
+    if (self.waiting < gc.max_waiting && (self.stolen = find_task())) {
       world.started++;
       g = f->runner ? free_fiber() : f;
       break;
@@ -1623,6 +1661,7 @@ static void schedule(void) {
     self.unused = f;
   }
   self.run = g;
+  if (events) trace_task();
   pml_switch(&f->sp, g->sp);
 }
 
@@ -1777,6 +1816,7 @@ static void pml_init(char **argv) {
   gc.threshold = option("threshold", 30) * 1e-3;
   gc.min = option("min", 256) << 10;
   gc.max = option("max", 8 << 10) << 10;
+  gc.max_waiting = option("waiting", 4);
   int threads = 1;
 #ifdef PARALLEL
   const char *workers = getenv("PML_WORKERS");

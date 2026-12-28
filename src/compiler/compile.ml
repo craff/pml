@@ -367,6 +367,49 @@ let uses : string -> code -> bool = fun x c ->
   in
   code c
 
+(** Remove the useless parameters of the functions that are always called directly, for
+    instance the proofs: they are not used, except to give them to other useless ones. *)
+let remove_params : (low_fun -> bool) -> low_fun list -> low_fun list = fun direct funs ->
+  let useless = Hashtbl.create 101 in
+  let filter g l = match Hashtbl.find_opt useless g with
+    | Some (ps,_) -> List.concat (List.map2 (fun b o -> if b then [] else [o]) ps l)
+    | None        -> l
+  and filter_raws g l = match Hashtbl.find_opt useless g with
+    | Some (_,rs) -> List.concat (List.map2 (fun b o -> if b then [] else [o]) rs l)
+    | None        -> l
+  in
+  let call c = match c.fn with
+    | Direct g -> { c with args = filter g c.args; raws = filter_raws g c.raws }
+    | _        -> c
+  in
+  let rec code c = match c with
+    | Tail c              -> Tail (call c)
+    | Seq(Call(xs,c0),c)  -> Seq(Call(xs, call c0), code c)
+    | Seq(i,c)            -> Seq(i, code c)
+    | Join(xs,c,d)        -> Join(xs, code c, code d)
+    | If _ | Switch _     -> map_branches code c
+    | Ret _ | Yield _ | Abort _ | Throw _ -> c
+  in
+  let all = List.map (fun _ -> true) in
+  List.iter (fun f -> if direct f then
+                        Hashtbl.replace useless f.name (all f.params, all f.raws)) funs;
+  let rec fix () =
+    let changed = ref false in
+    let test f = match Hashtbl.find_opt useless f.name with
+      | None         -> ()
+      | Some (ps,rs) ->
+         let c = code f.code in
+         let still = List.map2 (fun b x -> b && not (uses x c)) in
+         let (ps', rs') = (still ps f.params, still rs f.raws) in
+         if ps <> ps' || rs <> rs' then
+           (Hashtbl.replace useless f.name (ps',rs'); changed := true)
+    in
+    List.iter test funs; if !changed then fix ()
+  in
+  fix ();
+  List.map (fun f -> { f with params = filter f.name f.params; raws = filter_raws f.name f.raws
+                            ; code = code f.code }) funs
+
 (** Number of words allocated without any call. *)
 let rec run c = match c with
   | Seq(Box _,c)                          -> 2 + run c
@@ -2399,7 +2442,12 @@ let print : info -> out_channel -> unit = fun info ch ->
     List.iter (fun g -> if g.gconst <> None then constant g.gterm else set g) defs
   in
   List.iter do_file files;
-  let funs = List.rev !funs in
+  let is_used f = match f.closed with
+    | Some c -> Hashtbl.mem closures c
+    | None   -> false
+  in
+  let direct f = not (is_used f || f.env || f.lazy_ <> NoLz) in
+  let funs = remove_params direct (List.rev !funs) in
   (* fewer functions allocate without the useless instructions *)
   let sink_all funs =
     let allocates = allocating funs in
@@ -2409,10 +2457,6 @@ let print : info -> out_channel -> unit = fun info ch ->
   let allocates = allocating funs in
   let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in
-  let is_used f = match f.closed with
-    | Some c -> Hashtbl.mem closures c
-    | None   -> false
-  in
   let has_hp f = allocates f || is_env f in
   let nums = Hashtbl.fold (fun c () l -> match c with
     | CNum(_,n) when not (List.mem n l) -> n::l

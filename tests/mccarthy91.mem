@@ -1,0 +1,17 @@
+PML memo 1
+V mccarthy91
+- a - c - . 1 false w . - . 
+V mccarthy91_easy
+- . 
+V hard_lemma
+- . 
+P f1455be648440a7d 102 1 c w 0 2 Zero zero . S s c x 0 2 Zero zero . S s c x 1 2 Zero zero . S s c x 2 2 Zero zero . S s c x 3 2 Zero zero . S s c x 4 2 Zero zero . S s c x 5 2 Zero zero . S s c x 6 2 Zero zero . S s c x 7 2 Zero zero . S s c x 8 2 Zero zero . S s c x 9 2 Zero zero . S s c x 10 2 Zero zero . S s c x 11 2 Zero zero . S s c x 12 2 Zero zero . S s c x 13 2 Zero zero . S s c x 14 2 Zero zero . S s c x 15 2 Zero zero . S s c x 16 2 Zero zero . S s c x 17 2 Zero zero . S s c x 18 2 Zero zero . S s c x 19 2 Zero zero . S s c x 20 2 Zero zero . S s c x 21 2 Zero zero . S s c x 22 2 Zero zero . S s c x 23 2 Zero zero . S s c x 24 2 Zero zero . S s c x 25 2 Zero zero . S s c x 26 2 Zero zero . S s c x 27 2 Zero zero . S s c x 28 2 Zero zero . S s c x 29 2 Zero zero . S s c x 30 2 Zero zero . S s c x 31 2 Zero zero . S s c x 32 2 Zero zero . S s c x 33 2 Zero zero . S s c x 34 2 Zero zero . S s c x 35 2 Zero zero . S s c x 36 2 Zero zero . S s c x 37 2 Zero zero . S s c x 38 2 Zero zero . S s c x 39 2 Zero zero . S s c x 40 2 Zero zero . S s c x 41 2 Zero zero . S s c x 42 2 Zero zero . S s c x 43 2 Zero zero . S s c x 44 2 Zero zero . S s c x 45 2 Zero zero . S s c x 46 2 Zero zero . S s c x 47 2 Zero zero . S s c x 48 2 Zero zero . S s c x 49 2 Zero zero . S s c x 50 2 Zero zero . S s c x 51 2 Zero zero . S s c x 52 2 Zero zero . S s c x 53 2 Zero zero . S s c x 54 2 Zero zero . S s c x 55 2 Zero zero . S s c x 56 2 Zero zero . S s c x 57 2 Zero zero . S s c x 58 2 Zero zero . S s c x 59 2 Zero zero . S s c x 60 2 Zero zero . S s c x 61 2 Zero zero . S s c x 62 2 Zero zero . S s c x 63 2 Zero zero . S s c x 64 2 Zero zero . S s c x 65 2 Zero zero . S s c x 66 2 Zero zero . S s c x 67 2 Zero zero . S s c x 68 2 Zero zero . S s c x 69 2 Zero zero . S s c x 70 2 Zero zero . S s c x 71 2 Zero zero . S s c x 72 2 Zero zero . S s c x 73 2 Zero zero . S s c x 74 2 Zero zero . S s c x 75 2 Zero zero . S s c x 76 2 Zero zero . S s c x 77 2 Zero zero . S s c x 78 2 Zero zero . S s c x 79 2 Zero zero . S s c x 80 2 Zero zero . S s c x 81 2 Zero zero . S s c x 82 2 Zero zero . S s c x 83 2 Zero zero . S s c x 84 2 Zero zero . S s c x 85 2 Zero zero . S s c x 86 2 Zero zero . S s c x 87 2 Zero zero . S s c x 88 2 Zero zero . S s c x 89 2 Zero zero . S s c x 90 2 Zero zero . S s c x 91 2 Zero zero . S s c x 92 2 Zero zero . S s c x 93 2 Zero zero . S s c x 94 2 Zero zero . S s c x 95 2 Zero zero . S s c x 96 2 Zero zero . S s c x 97 2 Zero zero . S s c x 98 2 Zero zero . S s c x 99 2 Zero zero . S s . 
+V small
+- a - c - . 1 false w . - . 
+V small_lemma
+- . 
+P 7b130e48b4224249 12 1 c w 0 2 Zero zero . S s c x 0 2 Zero zero . S s c x 1 2 Zero zero . S s c x 2 2 Zero zero . S s c x 3 2 Zero zero . S s c x 4 2 Zero zero . S s c x 5 2 Zero zero . S s c x 6 2 Zero zero . S s c x 7 2 Zero zero . S s c x 8 2 Zero zero . S s c x 9 2 Zero zero . S s . 
+V hard_is_easy
+- . 
+V mccarthy91
+- . 

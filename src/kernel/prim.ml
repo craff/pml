@@ -23,6 +23,7 @@ type result =
   | Bool of bool
 
 let u64 = { signed = false; bits = 64 }
+let u8 = { signed = false; bits = 8 }
 
 let kind_name k = Printf.sprintf "%sint%d" (if k.signed then "" else "u") k.bits
 

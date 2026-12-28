@@ -292,6 +292,20 @@ let is_unit_ty : ctxt -> p ex loc -> bool = fun ctxt e ->
   | StrictReco(m,_) when m = A.empty -> true
   | _ -> false
 
+(** Arrays of 8 bits integers are printed as strings. *)
+let is_string : v ex loc list -> bool = fun vs ->
+  let is_char v = match v.elt with Numb(k,_) -> k = Prim.u8 | _ -> false in
+  vs <> [] && List.for_all is_char vs
+
+let string_char : int -> string = fun n -> match Char.chr n with
+  | '"'  -> "\\\""
+  | '\\' -> "\\\\"
+  | '\n' -> "\\n"
+  | '\t' -> "\\t"
+  | '\r' -> "\\r"
+  | c when n < 32 || n = 127 -> Printf.sprintf "\\x%02x" (Char.code c)
+  | c    -> String.make 1 c
+
 (** Numbers are given to the functions [zero], [succ] and [dble]. *)
 let rec is_number : t ex loc -> int option = fun e ->
   match e.elt with
@@ -482,6 +496,14 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   | Mach(k)     -> output_string ch (Prim.kind_name k)
   | Numb(k,n)   -> Prim.print_numb ch k n
   | Arra(i,a)   -> fprintf ch "primitive⟨array, %a, %a⟩" exp i exp a
+  | Arry(k,0L,vs) when is_string vs ->
+                   fprintf ch "\"";
+                   List.iter (fun v -> match v.elt with
+                     | Numb(_,n) -> output_string ch (string_char (Int64.to_int n))
+                     | _         -> assert false) vs;
+                   fprintf ch "\"";
+                   if k <> Prim.u64 then
+                     fprintf ch "%c%d" (if k.signed then 'i' else 'u') k.bits
   | Arry(k,n,vs)-> let elt ch v = ext ch v in
                    fprintf ch "[|%a: %a|]" (fun ch -> Prim.print_numb ch k) n
                      (print_list elt ", ") vs

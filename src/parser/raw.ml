@@ -1499,6 +1499,10 @@ let array _loc first l =
   let (k, n) = match first with Some b -> b | None -> (Prim.u64, 0L) in
   in_pos _loc (EArry(k, (if l = [] then 1L else n), List.map (fun v -> (v, ref `T)) l))
 
+let str _loc k s =
+  let char c = in_pos _loc (ENumb(Prim.u8, Int64.of_int (Char.code c))) in
+  array _loc (Some (k, 0L)) (List.map char (List.of_seq (String.to_seq s)))
+
 type rec_t = [ `Non | `Rec ]
 
 let val_def

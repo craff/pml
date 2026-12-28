@@ -98,8 +98,8 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | ESch(_,i,w)   -> w.refr (); khash2 `ESch i !(w.hash)
     | UVar(i,u)     -> khash1 `UVar u.uvar_key
     (* two next cases are automatically stronger with oracle *)
-    | VPtr v        -> khash1 `VPtr (hash v)
-    | TPtr t        -> khash1 `TPtr (hash t)
+    | VPtr v        -> khash1 `VPtr (hash v.vadr)
+    | TPtr t        -> khash1 `TPtr (hash (Ptr.ptr_adr t))
     | Goal(s,str,_) -> khash2 `Goal (hash_sort s) (hash str)
 
   and hash_bndr : type a b. a sort -> (a,b) bndr -> int =

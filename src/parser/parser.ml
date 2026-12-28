@@ -28,10 +28,10 @@ let str_lit =
     ; "\\t"       => "\t"
     ; (c::normal) => String.make 1 c
   in
-  let%parser [@layout Blank.none] str =
+  let%parser str =
     "\"" (cs:: ~*str_char) "\"" => String.concat "" cs
   in
-  str
+  Grammar.layout Blank.none str
 
 (* Parser of a module path. *)
 

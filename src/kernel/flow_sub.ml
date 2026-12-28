@@ -7,7 +7,13 @@
       which has the right type. The type of [t] may not be included in this type;
     - the constraints on abstract types, for all the instances of these types (see
       [apply_csts]);
-    - the values that flow to a variable: its node is not the one of a real type. *)
+    - the values that flow to a variable: its node is not the one of a real type.
+
+    The flow in [check u for t] remains a weak point: [t] may have any type, and the
+    flow may be lost, for instance between two nested types. The program must then be
+    rejected by the compiler. A simpler solution would be to restrict [check] to what
+    is really used: more precise arrows, constructors or arrays, where the types of [t]
+    and [u] have the same structure. *)
 
 open Extra
 open Bindlib
@@ -47,6 +53,40 @@ let instance_wit : Flow_data.var -> Flow_data.var -> prop -> prop =
   in
   unbox (Mapper.map ~mapper:{mapper} a)
 
+(* Is there a recursive call where the types given as arguments are not parameters of
+   the fixpoint, as in [type rec t⟨a⟩ = [ Nil ; Cns of a × t⟨a × a⟩ ]]? Otherwise, a
+   fixpoint has a finite number of unrollings. *)
+let nested : type a. a sort -> (a, a) bndr -> bool = fun s f ->
+  let var = -2 in
+  let rec call : type a. a ex loc -> bool option = fun e ->
+    match e.elt with
+    | ITag(_,n) when n = var -> Some false
+    | HApp(s,e,x)            ->
+       let param () = match (Norm.whnf x).elt with
+         | ITag(_,n) -> n < var
+         | _         -> not (is_type_sort s)
+       in
+       Option.map (fun b -> b || not (param ())) (call e)
+    | _                      -> None
+  in
+  let mapper : type b. Mapper.recall -> b ex loc -> b ebox = fun { default; _ } e ->
+    if call e = Some true then raise Exit; default e
+  in
+  let rec test : type a. int -> a ex loc -> bool = fun n e ->
+    match e.elt with
+    | HFun(s,_,b) -> test (n-1) (bndr_subst b (ITag(s,n)))
+    | _           -> try ignore (unbox (Mapper.map ~mapper:{mapper} e)); false
+                     with Exit -> true
+  in
+  test (var-1) (bndr_subst f (ITag(s,var)))
+
+(* The arguments of a fixpoint which are not types are ignored. *)
+let rec type_args : type a b. (a, b) fix_args -> (a, b) fix_args = function
+  | Nil      -> Nil
+  | Cns(e,l) -> let (s,_) = sort e in
+                let e = if is_type_sort s then e else Pos.none (ITag(s,-1)) in
+                Cns(e, type_args l)
+
 (* Delay [f] if there is a unification variable in head position. *)
 let rec hook_head : type a. a ex loc -> (unit -> unit) -> bool = fun a f ->
   match (Norm.whnf a).elt with
@@ -55,9 +95,12 @@ let rec hook_head : type a. a ex loc -> (unit -> unit) -> bool = fun a f ->
   | _           -> false
 
 (** Add the edges for the inclusion of [a] in [b]. Fixpoints are unrolled until we
-    find a pair already seen. [lost] is called when a part of the flow is lost. *)
-let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
-  fun ctx lost a b ->
+    find a pair already seen. [lost] is called when a part of the flow is lost: this
+    is the case for two distinct nested types. [clash] is called when a value of type
+    [a] can not be used with the type [b]. *)
+let rec subtype : ?clash:(unit -> unit) -> ctxt -> (unit -> unit) -> prop -> prop
+                  -> unit =
+  fun ?(clash=ignore) ctx lost a b ->
   let seen = ref [] in
   let same (a,b) (a',b') =
     UTimed.pure_test (fun () -> eq_expr a a' && eq_expr b b') ()
@@ -80,9 +123,14 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
     else tag s f
   in
   let unroll a = match a.elt with
-    | FixM(s,o,f,l) -> unroll_FixM s o f l
-    | FixN(s,o,f,l) -> unroll_FixN s o f l
+    | FixM(s,o,f,l) -> unroll_FixM s o f (type_args l)
+    | FixN(s,o,f,l) -> unroll_FixN s o f (type_args l)
     | _             -> a
+  in
+  let is_nested a = match a.elt with
+    | FixM(s,_,f,_) -> Some (nested s f)
+    | FixN(s,_,f,_) -> Some (nested s f)
+    | _             -> None
   in
   let rec fn a b =
     let a = Norm.whnf a in
@@ -106,31 +154,32 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
     | _              , (FixM _|FixN _) ->
        if not (List.exists (same (a,b)) !seen) then
          begin
-           if List.length !seen > 50 then lost () else
-           begin
-             seen := (a,b) :: !seen;
-             fn (unroll a) (unroll b)
-           end
+           match (is_nested a, is_nested b) with
+           | (Some na, Some nb) when na || nb   -> lost ()
+           | _ when List.length !seen > !Flow.limit -> lost ()
+           | _ -> seen := (a,b) :: !seen; fn (unroll a) (unroll b)
          end
     | Func(_,a1,b1,_,f1), Func(_,a2,b2,_,f2) ->
        Flow.sub f1 f2; fn a2 a1; fn b1 b2
     | Prod(m1,f1)    , Prod(m2,f2)
     | DSum(m1,f1)    , DSum(m2,f2)    ->
        Flow.sub f1 f2;
+       let is_sum = match a.elt with DSum _ -> true | _ -> false in
        let gn l (_,a) = match A.find l m2 with
          | (_,b)               -> fn a b
-         | exception Not_found -> ()
+         | exception Not_found -> if is_sum then clash ()
        in
-       A.iter gn m1
+       A.iter gn m1;
+       if not is_sum && A.exists (fun l _ -> not (A.mem l m1)) m2 then clash ()
     (* a value can not be in both types *)
-    | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> ()
+    | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> clash ()
     | _                               ->
-       let retry () = subtype ctx lost a b in
+       let retry () = subtype ~clash ctx lost a b in
        if not (hook_head a retry || hook_head b retry) then
          match List.filter_map (head_wit P) [a; b] with
          | [] -> lost ()
          | ws -> let cs = List.map (fun w -> (w,a,b)) ws in
-                 Flow_data.add_csts cs
+                 Flow_data.add_csts cs; clash ()
   in
   fn a b
 
@@ -148,7 +197,8 @@ let apply_csts : ctxt -> unit = fun ctx ->
     let (l,m) = (repr l, repr m) in
     if l <> m then Hashtbl.replace classes l m
   in
-  let lost () =
+  let lost p () =
+    add_lost p;
     if !Flow.check then
       wrn_msg "flow: part of the flow is unknown for an abstract type"
   in
@@ -170,7 +220,7 @@ let apply_csts : ctxt -> unit = fun ctx ->
   in
   let test ((Var(l,_,_) as w),a,b) (Var(m,_,_) as i) =
     if repr l = repr m then
-      subtype ctx lost (instance_wit w i a) (instance_wit w i b)
+      subtype ctx (lost l) (instance_wit w i a) (instance_wit w i b)
   in
   (* the elements of [l] which are not in [old], without repetition *)
   let news same old l =
@@ -190,7 +240,7 @@ let apply_csts : ctxt -> unit = fun ctx ->
     csts := []; insts := [];
     List.iter (fun c -> List.iter (test c) is) new_cs;
     List.iter (fun c -> List.iter (test c) new_is) old_cs;
-    if !nb > 100 then lost ()
+    if !nb > !Flow.limit then lost ("",0,0) ()
     else if !Flow.links != links then fn [] [] (!csts @ cs) (!insts @ is)
     else if !csts <> [] || !insts <> [] then fn cs is !csts !insts
     else (csts := cs; insts := is)

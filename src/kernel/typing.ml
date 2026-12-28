@@ -183,7 +183,10 @@ type ctxt  =
   ; flow_only : flow_ctxt option }
 
 and flow_ctxt =
-  { flow_fixs : ((t, v) bndr * prop) list
+  (* the recursive functions with the types used to visit their bodies *)
+  { flow_fixs : ((t, v) bndr * prop) list ref
+  (* recursive calls, treated when the types of their arguments are known *)
+  ; flow_todo : (unit -> unit) list ref
   (* called when a part of the flow is lost *)
   ; flow_lost : unit -> unit }
 
@@ -2212,13 +2215,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let (c, ctx) = break_univ ctx c in
        begin match ctx.flow_only with
        | Some f ->
-          let fixs = f.flow_fixs in
-          begin match List.find_opt (fun (b',_) -> eq_bndr T b b') fixs with
-          | Some(_,a) -> ignore (subtype ctx t a c)
-          | None      ->
-             let ctx = { ctx with flow_only = Some { f with flow_fixs = (b,c)::fixs }} in
-             ignore (type_valu ctx (bndr_subst b t.elt) c)
-          end; Typ_Cont
+          flow_fix ctx f t b c; Typ_Cont
        | None   ->
        let p =
          Chrono.add_time check_fix_chrono (check_fix ctx t b) c ()
@@ -2417,21 +2414,59 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                        -> UTimed.Time.rollback st; auto_prove ctx e t c
   | e                  -> type_error (E(T,t)) c e
 
+(* A recursive call uses the type of a previous visit of the body, or the body is
+   visited again if none of them is compatible with the type of the call. *)
+and flow_fix : ctxt -> flow_ctxt -> term -> (t, v) bndr -> prop -> unit =
+  fun ctx f t b c ->
+  let types () =
+    List.rev (List.filter_map (fun (b',a) ->
+                  if eq_bndr T b b' then Some a else None) !(f.flow_fixs))
+  in
+  let visit () =
+    let known = types () in
+    if not (List.exists (UTimed.pure_test (fun a -> eq_expr a c)) known) then
+      if List.length known > !Flow.limit then f.flow_lost () else
+      begin
+        UTimed.(f.flow_fixs := (b,c) :: !(f.flow_fixs));
+        ignore (type_valu ctx (bndr_subst b t.elt) c)
+      end
+  in
+  let rec call = function
+    | []   -> visit ()
+    | a::l ->
+       let st = UTimed.Time.save () in
+       let (now, failed) = (ref true, ref false) in
+       let clash () = if !now then failed := true else visit () in
+       Flow_sub.subtype ~clash (flow_ctxt ctx) f.flow_lost a c;
+       now := false;
+       if !failed then (UTimed.Time.rollback st; call l)
+  in
+  match types () with
+  | []                                                      -> visit ()
+  | a::_ when (match a.elt with Univ _ -> true | _ -> false) -> call (types ())
+  | _  -> UTimed.(f.flow_todo := (fun () -> call (types ())) :: !(f.flow_todo))
+
 (* Type a term only for the flow graph: [t] is evaluated, but another term equal
    to [t] is used to prove that it has type [c]. *)
 and flow_term : ctxt -> term -> prop -> unit = fun ctx t c ->
   let first = ref true in
   let flow_lost () =
+    Flow_data.add_lost (Flow.loc t.pos);
     if !first && !Flow.check then
       wrn_msg "flow: part of the flow is unknown at %a" print_wrn_pos t.pos;
     first := false
   in
-  let ctx = { ctx with flow_only = Some { flow_fixs = []; flow_lost }
+  let flow_todo = ref [] in
+  let ctx = { ctx with flow_only = Some { flow_fixs = ref []; flow_todo; flow_lost }
                      ; equations = empty_pool ()
                      ; totality = Effect.create ()
                      ; memo = (empty_memo_tbl (), []) } in
   let st = UTimed.Time.save () in
-  try ignore (type_term ctx t c) with
+  let rec run () = match !flow_todo with
+    | []   -> ()
+    | f::l -> UTimed.(flow_todo := l); f (); run ()
+  in
+  try ignore (type_term ctx t c); run () with
   | e when is_break e -> raise e
   | _                 -> UTimed.Time.rollback st; flow_lost ()
 

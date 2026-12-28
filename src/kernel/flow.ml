@@ -102,6 +102,11 @@ let print : Format.formatter -> t -> unit = fun ch f ->
 
 let check = ref false
 
+(** Bound for the searches that stop when the same types are found again: number of
+    unrolled fixpoints, of types for a recursive function and of rounds for the
+    constraints on abstract types. *)
+let limit = ref 10000
+
 (** Applications, projections and case analyses performed by the evaluation. *)
 let uses : (t * t, unit) Hashtbl.t = Hashtbl.create 1001
 

@@ -20,7 +20,8 @@ val get : table ⇒ uint64 ⇒ uint64 = fun t i {
 
 // Merge a from i and b from j in t. The loops stop after 1024 n + m steps, for
 // termination.
-val steps : nat = 1024
+val steps : nat = to_nat 1024u64
+val rounds : nat = to_nat 4096u64
 val rec merge_from : nat ⇒ nat ⇒ table ⇒ table ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table =
   fun n m a b t i j {
     case m {
@@ -37,6 +38,8 @@ val rec merge_from : nat ⇒ nat ⇒ table ⇒ table ⇒ table ⇒ uint64 ⇒ ui
     }
   }
 
+close to_nat steps rounds merge_from stable_sort
+
 // Sort the size elements of t from the index i.
 val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i size {
   case d {
@@ -45,7 +48,7 @@ val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i siz
       let half = size / 2u64;
       let a = parallel { par_sort d t i half };
       let b = par_sort d t (i + half) half;
-      merge_from 4096 0 (force a) b (array_make 0u64 (size - 1u64) 0u64) 0u64 0u64
+      merge_from rounds 0 (force a) b (array_make 0u64 (size - 1u64) 0u64) 0u64 0u64
   }
 }
 
@@ -65,14 +68,16 @@ val rec print_digits : nat ⇒ uint64 ⇒ {} = fun k n {
       if n % 2u64 =? 0u64 { print "0" } else { print "1" } }
   }
 }
+close par_sort hash print_digits
+
 // Sort n arrays.
 val rec loop : nat ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun n x acc {
   case n {
     Zero → acc
     S[n] →
       let t = array_init 0u64 4194303u64 (fun i { ((i * i + x) * 7654321u64) % 4194301u64 });
-      loop n (x + 1234u64) (hash 4096 0 (par_sort 6 t 0u64 4194304u64) 0u64 acc)
+      loop n (x + 1234u64) (hash rounds 0 (par_sort 6 t 0u64 4194304u64) 0u64 acc)
   }
 }
-close merge_from par_sort hash print_digits stable_sort loop
+close loop
 val main : {} = print_digits 64 (loop 3 1u64 0u64); print "\n"

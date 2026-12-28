@@ -250,7 +250,7 @@ let write_term : goal -> term -> term -> string = fun g leaf t ->
        fn 0 xs
     | VDef d       ->
        (match Env.find_value d.value_name.elt with
-        | d' when d'.value_hash = d.value_hash -> out "d"; out d.value_name.elt
+        | d' when Lazy.(force d'.value_hash = force d.value_hash) -> out "d"; out d.value_name.elt
         (* another definition with the same name *)
         | _ | exception Not_found -> wit v)
     | Cons(c,v)    -> out "k"; out c.elt; valu xs v

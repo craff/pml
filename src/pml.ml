@@ -73,6 +73,13 @@ let files =
     ; ( "--no-memo"
       , Arg.Clear Typing.use_memo
       , " do not use memo when type_checking (for debugging pml only).")
+    ; ( "--check-flow"
+      , Arg.Set Flow.check
+      , " check the flow graph of values during evaluation.")
+    ; ( "--flow-limit"
+      , Arg.Set_int Flow.limit
+      , Printf.sprintf "n bound for the search of the types in the flow graph \
+                        (default %d)." !Flow.limit)
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in

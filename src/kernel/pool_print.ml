@@ -65,7 +65,7 @@ let print_v_node : Format.formatter -> v_node -> unit = fun ch n ->
   let prnt = Format.fprintf in
   let pex = Print.ex in
   match n with
-  | VN_LAbs(b,l)   -> prnt ch "VN_LAbs(%a,%b)" (pbcl V) b (l = Lazy)
+  | VN_LAbs(b,l)   -> prnt ch "VN_LAbs(%a,%b)" (pbcl V) b (l <> NoLz)
   | VN_Cons(c,pv)  -> prnt ch "VN_Cons(%s,%a)" c.elt VPtr.print pv
   | VN_Reco(m)     -> let pelt ch (k, p) = prnt ch "%S=%a" k VPtr.print p in
                       prnt ch "VN_Reco(%a)" (Print.print_map pelt ":") m
@@ -88,7 +88,7 @@ let print_t_node : Format.formatter -> t_node -> unit = fun ch n ->
   match n with
   | TN_Valu(pv)    -> prnt ch "TN_Valu(%a)" VPtr.print pv
   | TN_Appl(pt,pu,l) ->
-     prnt ch "TN_Appl(%a,%a,%b)" Ptr.print pt Ptr.print pu (l = Lazy)
+     prnt ch "TN_Appl(%a,%a,%b)" Ptr.print pt Ptr.print pu (l <> NoLz)
   | TN_MAbs(b)     -> prnt ch "TN_MAbs(%a)" (pbcl S) b
   | TN_Name(s,pt)  -> prnt ch "TN_Name(%a,%a)" pex s Ptr.print pt
   | TN_Proj(pv,l)  -> prnt ch "TN_Proj(%a,%s)" VPtr.print pv  l.elt

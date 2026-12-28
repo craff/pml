@@ -17,21 +17,36 @@ let recompile = ref false
 
 let parsing_chrono = Chrono.create "parsing"
 
+(* Characters in the literals, which end with the character [quote]. *)
+let char_in quote =
+  let normal = List.fold_left Charset.del Charset.full ['\\'; quote; '\r'] in
+  let normal = Grammar.term (Lex.charset normal) in
+  let%parser char_in =
+      "\\\""      => '"'
+    ; "\\'"      => '\''
+    ; "\\\\"      => '\\'
+    ; "\\n"       => '\n'
+    ; "\\t"       => '\t'
+    ; "\\r"       => '\r'
+    ; (s::RE"\\\\x[0-9a-fA-F][0-9a-fA-F]")
+        => Char.chr (int_of_string ("0" ^ String.sub s 1 3))
+    ; (c::normal) => c
+  in
+  char_in
+
 (* String litteral. *)
 let str_lit =
-  let normal = List.fold_left Charset.del Charset.full ['\\'; '"'; '\r'] in
-  let normal = Grammar.term (Lex.charset normal) in
-  let%parser str_char =
-      "\\\""      => "\""
-    ; "\\\\"      => "\\"
-    ; "\\n"       => "\n"
-    ; "\\t"       => "\t"
-    ; (c::normal) => String.make 1 c
-  in
+  let c = char_in '"' in
   let%parser str =
-    "\"" (cs:: ~*str_char) "\"" => String.concat "" cs
+    "\"" (cs:: ~* c) "\"" => String.of_seq (List.to_seq cs)
   in
   Grammar.layout Blank.none str
+
+(* Character litteral. *)
+let char_lit =
+  let c = char_in '\'' in
+  let%parser char_lit = "'" (c::c) "'" => c in
+  Grammar.layout Blank.none char_lit
 
 (* Parser of a module path. *)
 
@@ -181,15 +196,26 @@ let%parser lbid =
   ; _false_                                => in_pos _pos "false"
 let%parser lnum = (id::num)                => in_pos _pos id
 
-(* Int. *)
-let%parser int  =
+(* A literal without the type of a machine integer after it. *)
+let no_kind g =
   Grammar.test_after
-    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u' && c <> 'i')
-    ((s::INT) => s)
+    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u' && c <> 'i') g
+
+(* Int. *)
+let%parser int  = no_kind ((s::INT) => s)
 
 (* Machine integer. *)
 let%parser numb = (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
-  => (try Prim.numb s with Failure _ -> Lex.give_up ())
+    => (try Prim.numb s with Failure _ -> Lex.give_up ())
+  ; (c::char_lit)
+    => (Prim.u8, Int64.of_int (Char.code c))
+
+(* String, possibly with the type of the indexes: "abc" or "abc"i32. *)
+let%parser [@layout Blank.none] str_index =
+    (s::no_kind str_lit)                              => (s, Prim.u64)
+  ; (s::str_lit) (i::RE"[ui]\\(8\\|16\\|32\\|64\\)")
+    => (try (s, fst (Prim.numb (string_of_int (max 0 (String.length s - 1)) ^ i)))
+        with Failure _ -> Lex.give_up ())
 
 (* Bool. *)
 let%parser bool = "true" => true ; "false" => false
@@ -457,6 +483,9 @@ and [@cache] term_atom  =
   (* Term (array, possibly with its first index) *)
   ; "[|" (b::~? ((n::numb) ':' => n)) (l::~* [comma] term) "|]"
       => array _pos b l
+  (* Term (array of characters) *)
+  ; ((s,k)::str_index)
+      => str _pos k s
   (* Term (empty list) *)
   ; '[' ']'
       => v_nil _pos

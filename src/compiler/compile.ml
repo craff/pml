@@ -399,6 +399,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
        | _ -> None
      in
      (match push c with Some c -> c | None -> Seq(i,c))
+  | Seq(Move(x,_) as i, c) -> let c = sink c in if uses x c then Seq(i,c) else c
   | Seq(i,c)    -> Seq(i, sink c)
   | Join(x,c,d) -> Join(x, sink c, sink d)
   | If _ | Switch _ -> map_branches sink c

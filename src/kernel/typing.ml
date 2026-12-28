@@ -190,10 +190,10 @@ type ctxt  =
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
   ; totality  : Effect.t
-  (* typing only for the flow graph, see [flow_term] *)
-  ; flow      : flow_ctxt option
   (* position of the macro that is being typed *)
-  ; macro     : pos }
+  ; macro     : pos
+  (* typing only for the flow graph, see [flow_term] *)
+  ; flow      : flow_ctxt option }
 
 and flow_ctxt =
   { flow_fixs : ((t, v) bndr * prop) list
@@ -220,8 +220,8 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; proofs    = make_proofs (snd memo)
   (* Loop and CallCC not allowed at toplevel *)
   ; totality  = Effect.(known[])
-  ; flow      = None
-  ; macro     = no_pos }
+  ; macro     = no_pos
+  ; flow      = None }
 
 let add_pretty ctx known p =
   if known then ctx else { ctx with pretty = p :: ctx.pretty }

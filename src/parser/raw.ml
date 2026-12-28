@@ -1244,6 +1244,7 @@ type toplevel =
   | Include  of string
   | Def_list of toplevel list
   | Glbl_set of set_param
+  | Warning  of strloc * toplevel (** with a warning that contains this text *)
   | Infix    of string * infix
   | Clos_def of bool * strloc list
 

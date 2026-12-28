@@ -4,9 +4,10 @@ val f : {} =
     F[x] → x
   }
 
+warning "unreachable code"
 val f : {} =
   case F[{}] {
-    T[x] → {} // print warning unreachable code
+    T[x] → {}
     F[x] → x
   }
 

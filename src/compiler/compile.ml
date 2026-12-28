@@ -176,9 +176,12 @@ type instr =
   (** the same after the values, with a position modulo the number of raw integers *)
   | Arg_raw of string * op                     (** the first word, if it may be atomic *)
   | Fill  of string * int * op                 (** write a raw integer *)
-  | Load_mixed of string * string * op * int * int * bool
+  | Load_mixed of string * string * op * int * int * Prim.kind * bool
   (** Value and raw integer, one of them is used. Position in the block and in the mask,
-      and is it possibly atomic ? *)
+      type of the integers, and is it possibly atomic ? *)
+  | Load_packed of string * string * op * Repr.packed
+  | Pack  of string * bool * (Repr.packed * op * op) list
+  (** Write all the packed fields. If the block is the last one, free the unused words. *)
   | Fill_mixed of string * int * int * op * op (** write one of them, in a new block *)
   | Load_small of string * op * int * Repr.small * bool
   (** raw integer, or constructor: position in the header, and is it possibly atomic ? *)
@@ -232,7 +235,7 @@ type low_fun =
 (** The registers for a kind: do they contain raw integers ? *)
 let parts : Repr.kind -> bool list = fun k -> match k with
   | Word  -> [false]
-  | Raw   -> [true]
+  | Raw _ -> [true]
   | Mixed -> [false; true]
 
 let test_op t = match t with
@@ -288,6 +291,13 @@ let allocating : low_fun list -> string -> bool = fun funs ->
   in
   fix (); Hashtbl.mem tbl
 
+(** Operands that these instructions write in a block. *)
+let written i = match i with
+  | Fill(_,_,o) | Fill_small(_,_,_,o) -> [o]
+  | Fill_mixed(_,_,_,p,r)             -> [p; r]
+  | Pack(_,_,l)                       -> List.concat_map (fun (_,p,r) -> [p; r]) l
+  | _                                 -> []
+
 (** Is a variable used by the code ? *)
 let uses : string -> code -> bool = fun x c ->
   let op o = o = Loc x in
@@ -303,7 +313,8 @@ let uses : string -> code -> bool = fun x c ->
   and instr i = match i with
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
     | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
-    | Load_mixed(_,_,o,_,_,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
+    | Load_mixed(_,_,o,_,_,_,_) | Load_packed(_,_,o,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
+    | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
     | Fill_small(y,_,_,o)     -> y = x || op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
     | Prim(_,_,_,os,None)       -> List.exists op os
@@ -565,9 +576,9 @@ let llvm_const c = match c with
   | CClos f    ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @%s_clos, i64 8) to %s)" f gc
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
-  | CNum n     ->
+  | CNum(_,n)  ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%Lu, i64 8) to %s)" n gc
-  | CRaw       -> Printf.sprintf "inttoptr (i64 -13 to %s)" gc
+  | CMark k    -> Printf.sprintf "inttoptr (i64 %d to %s)" (- 2 * Repr.code k - 3) gc
   | CGlob _    -> assert false
 
 (** Print an operation with [set], which gives the name of the result. The numbers are in
@@ -651,7 +662,7 @@ let print_llvm :
     | Cst c              -> llvm_const c
   in
   let numb env o = match o with
-    | Cst (CNum n) -> Printf.sprintf "%Ld" n
+    | Cst (CNum(_,n)) -> Printf.sprintf "%Ld" n
     | Cst CUnit    -> "0"                        (* dead value *)
     | _            -> value env o
   in
@@ -697,7 +708,7 @@ let print_llvm :
   in
   let blocks_index v =
     set "and i64 %s, %d" (set "lshr i64 %s, 32" (header v)) (1 lsl index_bits - 1) in
-  let is_raw p = set "icmp eq %s %s, %s" gc p (llvm_const CRaw) in
+  let is_raw p = set "icmp slt i64 %s, 0" (int p) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
   let tag env t o =
     let v = value env o in
@@ -759,13 +770,7 @@ let print_llvm :
     let part i raw =
       let i = if takes then i + 1 else i in
       let v = if takes || nb > 1 then set "extractvalue %s %s, %d" ty r i else r in
-      if raw then
-        begin
-          (* LLVM would remove an unused result, which is wrong if the function ends with
-             [musttail]: this instruction is empty, but it uses the result *)
-          pr "  call void asm sideeffect \"\", \"X\"(double %s) #1\n" v;
-          set "bitcast double %s to i64" v
-        end
+      if raw then set "bitcast double %s to i64" v
       else if takes then set "call %s @here(%s %s) #1" gc gc v
       else v
     in
@@ -842,6 +847,81 @@ let print_llvm :
     | Seq(i,c)           ->
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
        let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
+       (* Write a field in a new block, at the address [v] of type [ty], and return the
+          allocation pointer. *)
+       let write (ty, v) hp i =
+         let field_at i = set "getelementptr ptr, %s %s, i64 %s" ty v i in
+         let at = set "getelementptr i64, %s %s, i64 -1" ty v in
+         match i with
+       | Fill(_,i,o)      ->
+          let n = numb env o in
+          pr "  store i64 %s, %s %s\n" n ty (field_at (string_of_int i));
+          hp
+       | Fill_small(_,i,s,o) ->
+          let n = match s with
+            | Repr.Number _ -> numb env o
+            | Atoms _       -> atoms_index (value env o)
+          in
+          let n = set "and i64 %s, %d" n (1 lsl Repr.bits s - 1) in
+          pr "  store i64 %s, %s %s\n"
+            (set "or i64 %s, %s" (set "load i64, %s %s" ty at)
+               (set "shl i64 %s, %d" n (32 + i))) ty at;
+          hp
+       | Fill_mixed(_,i,bit,p,r) ->
+          (* the address is written as an integer: it must not be computed before a GC *)
+          let p = value env p and n = numb env r in
+          let is = is_raw p in
+          let a = set "ptrtoint ptr %s to i64" (raw p) in
+          pr "  store i64 %s, %s %s\n" (set "select i1 %s, i64 %s, i64 %s" is n a)
+            ty (field_at (string_of_int i));
+          let m = set "select i1 %s, i64 0, i64 %d" is (1 lsl (24 + bit)) in
+          pr "  store i64 %s, %s %s\n"
+            (set "or i64 %s, %s" (set "load i64, %s %s" ty at) m) ty at;
+          hp
+       | Pack(_,last,l) ->
+          let bool c = set "zext i1 %s to i64" c in
+          let select c a b = set "select i1 %s, i64 %s, i64 %s" c a b in
+          let both a b = set "and i1 %s, %s" a b in
+          let pack (h, nb) ((f : Repr.packed), p, r) =
+            let p = value env p and r = numb env r in
+            let a = int p in
+            let number = set "icmp slt i64 %s, 0" a in
+            let code = set "lshr i64 %s, 1" (set "sub i64 -3, %s" a) in
+            let size = set "shl i64 8, %s" (set "and i64 %s, 3" (set "lshr i64 %s, 1" code)) in
+            let small = both number (set "icmp ule i64 %s, %d" size f.room) in
+            let index = set "lshr i64 %s, 1" a in
+            let atom = both (set "trunc i64 %s to i1" a)
+                         (set "icmp ult i64 %s, %d" index (1 lsl f.room)) in
+            let inside = set "or i1 %s, %s" small atom in
+            let q = set "and i64 %s, %d" (select small r index) (1 lsl f.room - 1) in
+            let q = select inside (set "shl i64 %s, 4" q) "0" in
+            let c = select atom "15"
+                      (select small (set "or i64 %s, 8" code)
+                         (select number (set "sub i64 %s, 1" code) "0")) in
+            let h = set "or i64 %s, %s" h
+                      (set "shl i64 %s, %d" (set "or i64 %s, %s" q c) (32 + f.bit)) in
+            (* the address is written as an integer: it must not be computed before a GC *)
+            let w = select number r (set "ptrtoint ptr %s to i64" (raw p)) in
+            pr "  store i64 %s, %s %s\n" w ty (field_at (set "add i64 %s, %d" nb f.nb));
+            let is_value = set "xor i1 %s, true" (set "or i1 %s, %s" number inside) in
+            let h = set "or i64 %s, %s" h
+                      (set "shl i64 %s, %s" (bool is_value) (set "add i64 %s, 24" nb)) in
+            (h, set "add i64 %s, %s" nb (bool (set "xor i1 %s, true" inside)))
+          in
+          let (h, nb) = List.fold_left pack (set "load i64, %s %s" ty at, "0") l in
+          let max = List.length l in
+          (* a block is never empty *)
+          let nb = match l with
+            | (f,_,_)::_ when f.nb = 0 -> select (set "icmp eq i64 %s, 0" nb) "1" nb
+            | _                        -> nb
+          in
+          let free = set "sub i64 %d, %s" max nb in
+          let h = set "sub i64 %s, %s" h (set "shl i64 %s, 18" free) in
+          pr "  store i64 %s, %s %s\n" h ty at;
+          if not last then hp else
+            set "getelementptr ptr, ptr %s, i64 %s" hp (set "sub i64 0, %s" free)
+       | _ -> assert false
+       in
        (* the fields are read after a possible GC, and given with their types *)
        let alloc x (n,m) kind fs =
          let hp =
@@ -860,7 +940,17 @@ let print_llvm :
          List.iter (fun (i,v) ->
            pr "  store %s, ptr %s\n" v (set "getelementptr ptr, ptr %s, i64 %d" p i)) fs;
          let hp = set "getelementptr ptr, ptr %s, i64 %d" hp (n + m + 1) in
-         bind ~hp ~reserved:true x (of_raw p)
+         (* the other fields are written before [of_raw]: LLVM does not know that its
+            result is the same address, and would write the header several times *)
+         let rec fields hp c = match c with
+           | Seq((Fill(y,_,_) | Fill_small(y,_,_,_) | Fill_mixed(y,_,_,_,_) | Pack(y,_,_))
+                 as i, c) when y = x && not (List.mem (Loc x) (written i)) ->
+              fields (write ("ptr", p) hp i) c
+           | _ -> (hp, c)
+         in
+         let (hp, c) = fields hp c in
+         let p = of_raw p in
+         emit (M.add x p env) hp true join c
        in
        match i with
        | Move(x,o)    -> bind x (value env o)
@@ -920,16 +1010,14 @@ let print_llvm :
           let v = value env o in
           let read () = set "load i64, %s %s" gc v in
           bind x (choose (atomic v) "i64" (fun () -> "0") read)
-       | Fill(x,i,o)    ->
-          let n = numb env o in
-          pr "  store i64 %s, %s %s\n" n gc (field (value env (Loc x)) (string_of_int i));
-          next env
-       | Load_mixed(x,y,o,i,bit,atomic_) ->
+       | Fill(x,_,_) | Fill_small(x,_,_,_) | Fill_mixed(x,_,_,_,_) | Pack(x,_,_) ->
+          let hp = write (gc, value env (Loc x)) hp i in next ~hp env
+       | Load_mixed(x,y,o,i,bit,k,atomic_) ->
           let v = value env o in
           let read () =
             let b = set "and i64 %s, %d" (header v) (1 lsl (24 + bit)) in
             choose (set "icmp ne i64 %s, 0" b) gc (fun () -> load v i)
-              (fun () -> llvm_const CRaw)
+              (fun () -> llvm_const (CMark k))
           in
           let number () =
             set "load i64, %s %s" gc (field v (string_of_int i)) in
@@ -939,6 +1027,48 @@ let print_llvm :
             let p = choose (atomic v) gc (fun () -> "null") read in
             let n = choose (atomic v) "i64" (fun () -> "0") number in
             next (M.add x p (M.add y n env))
+       | Load_packed(x,y,o,{rank;bit;room;nb}) ->
+          let v = value env o in
+          let h = header v in
+          let first = 32 + bit in
+          let code = set "and i64 %s, 7" (set "lshr i64 %s, %d" h first) in
+          let mark code =
+            set "inttoptr i64 %s to %s"
+              (set "sub i64 -3, %s" (set "shl i64 %s, 1" code)) gc in
+          let (l1, l2, l3, l4, l5) = (label (), label (), label (), label (), label ()) in
+          pr "  br i1 %s, label %%%s, label %%%s\n"
+            (set "trunc i64 %s to i1" (set "lshr i64 %s, %d" h (first + 3))) l1 l2;
+          (* in the header: a constructor, or a small integer *)
+          start l1;
+          let q = set "and i64 %s, %d" (set "lshr i64 %s, %d" h (first + 4)) (1 lsl room - 1) in
+          let atom = set "icmp eq i64 %s, 7" code in
+          let a = set "inttoptr i64 %s to %s" (set "or i64 %s, 1" (set "shl i64 %s, 1" q)) gc in
+          let p1 = set "select i1 %s, %s %s, %s %s" atom gc a gc (mark code) in
+          let s = set "sub i64 64, %s" (set "shl i64 8, %s" (set "lshr i64 %s, 1" code)) in
+          let s = set "and i64 %s, 63" s in
+          let n = set "shl i64 %s, %s" q s in
+          let n1 = set "select i1 %s, i64 %s, i64 %s" (set "trunc i64 %s to i1" code)
+                     (set "ashr i64 %s, %s" n s) (set "lshr i64 %s, %s" n s) in
+          pr "  br label %%%s\n" l3;
+          (* in a word: its position depends on the packed field which is before *)
+          start l2;
+          let i = if rank = 0 then string_of_int nb else
+                    let before = first - rank * (room + 4) + 3 in
+                    let b = set "and i64 %s, 1" (set "lshr i64 %s, %d" h before) in
+                    set "sub i64 %d, %s" (nb + 1) b in
+          let f = field v i in
+          pr "  br i1 %s, label %%%s, label %%%s\n" (set "icmp eq i64 %s, 0" code) l4 l5;
+          start l4;
+          let p2 = set "load %s, %s %s" gc gc f in
+          pr "  br label %%%s\n" l3;
+          start l5;
+          let n3 = set "load i64, %s %s" gc f in
+          let p3 = mark (set "add i64 %s, 1" code) in
+          pr "  br label %%%s\n" l3;
+          start l3;
+          let p = phi gc [(p1,l1); (p2,l4); (p3,l5)] in
+          let n = phi "i64" [(n1,l1); ("0",l4); (n3,l5)] in
+          next (M.add x p (M.add y n env))
        | Load_small(x,o,i,s,atomic_) ->
           let v = value env o in
           let read () = match s with
@@ -953,38 +1083,14 @@ let print_llvm :
           in
           let (ty, none) = match s with Number _ -> ("i64", "0") | Atoms _ -> (gc, "null") in
           bind x (if atomic_ then choose (atomic v) ty (fun () -> none) read else read ())
-       | Fill_small(x,i,s,o) ->
-          let v = value env (Loc x) in
-          let n = match s with
-            | Repr.Number _ -> numb env o
-            | Atoms _       -> atoms_index (value env o)
-          in
-          let n = set "and i64 %s, %d" n (1 lsl Repr.bits s - 1) in
-          let h = set "getelementptr i64, %s %s, i64 -1" gc v in
-          pr "  store i64 %s, %s %s\n"
-            (set "or i64 %s, %s" (set "load i64, %s %s" gc h)
-               (set "shl i64 %s, %d" n (32 + i))) gc h;
-          next env
        | Open(x,y,o)    ->
           let v = value env o in
           let atom = set "or i1 %s, %s" (atomic v) (set "icmp eq %s %s, null" gc v) in
           let boxed = choose atom "i1" (fun () -> "false")
                         (fun () -> set "icmp ne i64 %s, 0" (set "and i64 %s, %d" (header v) boxed_flag)) in
           let n = choose boxed "i64" (fun () -> set "load i64, %s %s" gc v) (fun () -> "0") in
-          let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const CRaw) gc v in
+          let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const (CMark Prim.u64)) gc v in
           next (M.add x p (M.add y n env))
-       | Fill_mixed(x,i,bit,p,r) ->
-          (* the address is written as an integer: it must not be computed before a GC *)
-          let v = value env (Loc x) and p = value env p and n = numb env r in
-          let is = is_raw p in
-          let a = set "ptrtoint ptr %s to i64" (raw p) in
-          pr "  store i64 %s, %s %s\n" (set "select i1 %s, i64 %s, i64 %s" is n a)
-            gc (field v (string_of_int i));
-          let h = set "getelementptr i64, %s %s, i64 -1" gc v in
-          let m = set "select i1 %s, i64 0, i64 %d" is (1 lsl (24 + bit)) in
-          pr "  store i64 %s, %s %s\n"
-            (set "or i64 %s, %s" (set "load i64, %s %s" gc h) m) gc h;
-          next env
        | Prim(x,k,o,os,res) ->
           let v = llvm_prim (fun s -> set "%s" s) k o (List.map (numb env) os) in
           bind x (match res with
@@ -1140,8 +1246,8 @@ let analyse ~all info =
   let check (c, r) = match r with
     | Temporal.Reuse {changes; _}
          when List.exists (fun i -> match blocks.Repr.position c.Temporal.node i with
-                                    | At_mixed _ | At_small _ -> true
-                                    | _                       -> false) changes ->
+                                    | At_mixed _ | At_small _ | At_packed _ -> true
+                                    | _ -> false) changes ->
        (c, Temporal.Refused("a field is in the header of the block", None))
     | _ -> (c, r)
   in
@@ -1227,11 +1333,11 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Glob g          ->
        let o = const (glob_expr g) in
        (match (o, repr.glob g) with
-        | (Cst (CGlob _), (Raw | Mixed as kind)) ->
+        | (Cst (CGlob _), (Raw _ | Mixed as kind)) ->
            let x = x () in open_ kind x o (fun () -> k (Loc x))
         | _                                      -> k o)
     | Unit            -> k (Cst CUnit)
-    | Num(_,n)        -> k (const (CNum n))
+    | Num(kd,n)       -> k (const (CNum(kd,n)))
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
        let n = if constrs.tagged c then n else 0 in
@@ -1257,7 +1363,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The fields are computed before the allocation, except in [fix]. *)
   and block x index size fs k =
     fields fs (fun fs others ->
-      Seq(Alloc(x, size, Values index, holes size fs), fill x others (k (Loc x))))
+      Seq(Alloc(x, size, Values index, holes size fs), fill ~last:true x others (k (Loc x))))
 
   (* Compute the values, and the other fields. *)
   and fields fs k =
@@ -1273,11 +1379,21 @@ let print : info -> out_channel -> unit = fun info ch ->
   and kind_at p : Repr.kind = match (p : Repr.position) with
     | At_value _ -> Word
     | At_mixed _ -> Mixed
-    | At_small(_, Number _) -> Raw
+    | At_packed _ -> Mixed
+    | At_small(_, Number k) -> Raw k
     | At_small(_, Atoms _)  -> Word
-    | At_raw _   -> Raw
+    | At_raw _   -> Raw Prim.u64
 
-  and fill x others c =
+  and fill ?(last=false) x others c =
+    let (packs, others) = List.partition (fun (p,_) ->
+      match (p : Repr.position) with At_packed _ -> true | _ -> false) others in
+    let pack (p,l) = match ((p : Repr.position), l) with
+      | (At_packed p, [v;r]) -> (p,v,r)
+      | _                    -> assert false
+    in
+    let packs = List.sort (fun (p,_,_) (q,_,_) -> compare p.Repr.rank q.Repr.rank)
+                  (List.map pack packs) in
+    let c = if packs = [] then c else Seq(Pack(x,last,packs), c) in
     let fn (p,l) c = match ((p : Repr.position), l) with
       | (At_raw i      , [r])   -> Seq(Fill(x,i,r), c)
       | (At_mixed(i,b) , [p;r]) -> Seq(Fill_mixed(x,i,b,p,r), c)
@@ -1299,11 +1415,12 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The operands to give a value with this kind. *)
   and give kind o (k : op list -> code) = match (kind : Repr.kind) with
     | Word  -> close o (fun o -> k [o])
-    | Raw   -> numbers [o] k
+    | Raw _ -> numbers [o] k
     | Mixed ->
        match o with
-       | Cst (CNum _)               -> k [Cst CRaw; o]
-       | Loc x when M.mem x !boxed  -> k [Cst CRaw; M.find x !boxed]
+       | Cst (CNum(kd,_))           -> k [Cst (CMark kd); o]
+       | Loc x when M.mem x !boxed  ->
+          let (kd, r) = M.find x !boxed in k [Cst (CMark kd); r]
        | Loc x when M.mem x !mixed  -> k [o; M.find x !mixed]
        | _                          -> k [o; Cst CUnit]
 
@@ -1321,10 +1438,10 @@ let print : info -> out_channel -> unit = fun info ch ->
   and receive conv kind x = match ((conv : Repr.kind), (kind : Repr.kind)) with
     | (Word , Word)  -> ([(x, false)], fun k -> k ())
     | (Word , _)     -> let y = temp () in ([(y, false)], fun k -> open_ kind x (Loc y) k)
-    | (Raw  , _)     -> let r = temp () in ([(r, true)], fun k -> box x r k)
+    | (Raw kd, _)    -> let r = temp () in ([(r, true)], fun k -> box kd x r k)
     | (Mixed, Word)  -> ([(x, false); (temp (), true)], fun k -> k ())
-    | (Mixed, Raw)   ->
-       let r = temp () in ([(temp (), false); (r, true)], fun k -> box x r k)
+    | (Mixed, Raw kd) ->
+       let r = temp () in ([(temp (), false); (r, true)], fun k -> box kd x r k)
     | (Mixed, Mixed) ->
        let r = temp () in
        ([(x, false); (r, true)], fun k -> mixed := M.add x (Loc r) !mixed; k ())
@@ -1332,7 +1449,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The variable [x] is the value [o], where the integers are in blocks. *)
   and open_ kind x o k = match (kind : Repr.kind) with
     | Word  -> Seq(Move(x,o), k ())
-    | Raw   -> let r = temp () in Seq(Unbox(r,o,0), box x r k)
+    | Raw kd -> let r = temp () in Seq(Unbox(r,o,0), box kd x r k)
     | Mixed ->
        let r = temp () in
        mixed := M.add x (Loc r) !mixed; Seq(Open(x,r,o), k ())
@@ -1344,16 +1461,22 @@ let print : info -> out_channel -> unit = fun info ch ->
     | At_value i  -> let y = temp () in Seq(Load(y,o,i), open_ kind x (Loc y) k)
     | At_raw i    ->
        let r = temp () in
-       Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box x r k)
-    | At_small(i, (Number _ as s)) ->
-       let r = temp () in Seq(Load_small(r,o,i,s,atomic), box x r k)
+       Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box (integer kind) x r k)
+    | At_small(i, (Number kd as s)) ->
+       let r = temp () in Seq(Load_small(r,o,i,s,atomic), box kd x r k)
     | At_small(i,s) -> Seq(Load_small(x,o,i,s,atomic), k ())
     | At_mixed(i,b) ->
        let r = temp () in
-       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,atomic), k ())
+       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,Prim.u64,atomic), k ())
+    | At_packed p   ->
+       let r = temp () in
+       mixed := M.add x (Loc r) !mixed; Seq(Load_packed(x,r,o,p), k ())
+
+  (* The integers of 64 bits include the other ones. *)
+  and integer kind = match (kind : Repr.kind) with Raw kd -> kd | _ -> Prim.u64
 
   (* A value for a raw integer that has just been read. *)
-  and box x r k = boxed := M.add x (Loc r) !boxed; Seq(Box(x, Loc r), k ())
+  and box kd x r k = boxed := M.add x (kd, Loc r) !boxed; Seq(Box(x, Loc r), k ())
 
   and values vs k = match vs with
     | []    -> k []
@@ -1364,7 +1487,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let start = if l.laz <> NoLz then 3 else 1 in
     let kinds = List.map (fun y -> (y, repr.var y)) (fvs_lam l []) in
     let (mixeds, others) = List.partition (fun (_,k) -> k = Repr.Mixed) kinds in
-    let (raws, vars) = List.partition (fun (_,k) -> k = Repr.Raw) others in
+    let (raws, vars) = List.partition (fun (_,k) -> k <> Repr.Word) others in
     let late = List.filteri (fun i _ -> i >= Repr.max_mixed) mixeds in
     let mixeds = List.filteri (fun i _ -> i < Repr.max_mixed) mixeds in
     let vars = List.map fst (vars @ late) in
@@ -1457,7 +1580,7 @@ let print : info -> out_channel -> unit = fun info ch ->
              (match o with
               | Loc z when M.mem z !boxed -> boxed := M.add x (M.find z !boxed) !boxed
               | Loc z when M.mem z !mixed -> mixed := M.add x (M.find z !mixed) !mixed
-              | Cst (CNum _)              -> boxed := M.add x o !boxed
+              | Cst (CNum(kd,_))          -> boxed := M.add x (kd, o) !boxed
               | _                         -> ());
              Seq(Move(x,o), u ())
            end
@@ -1476,7 +1599,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          | Dyn_values i        ->
             let y = temp () in Seq(Dyn(y, o, i), open_ kind x (Loc y) k)
          | Dyn_raws i          ->
-            let r = temp () in Seq(Dyn_raw(r, o, i), box x r k)
+            let r = temp () in Seq(Dyn_raw(r, o, i), box (integer kind) x r k)
          | exception Not_found -> Abort "unknown record")
     | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
     | Prnt s       -> Seq(Print s, return k (Cst CUnit))
@@ -1496,7 +1619,7 @@ let print : info -> out_channel -> unit = fun info ch ->
                 Seq(Prim(x, kd, o, ns, res), return k (Loc x)))
            | None       ->
               let r = temp () in
-              Seq(Prim(r, kd, o, ns, None), box x r (fun () -> return k (Loc x)))))
+              Seq(Prim(r, kd, o, ns, None), box (Prim.result kd o) x r (fun () -> return k (Loc x)))))
     | Nat(v,z,s)   ->
        let f = "to_nat" in
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
@@ -1512,7 +1635,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        let k o = numbers os (fun os -> k (o::os)) in
        match o with
        | Cst (CNum _)                     -> k o
-       | Loc x when M.mem x !boxed        -> k (M.find x !boxed)
+       | Loc x when M.mem x !boxed        -> k (snd (M.find x !boxed))
        | Loc x when M.mem x !mixed        -> k (M.find x !mixed)
        | _     -> let x = temp () in Seq(Unbox(x, o, 0), k (Loc x))
 
@@ -1521,7 +1644,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let y = new_var "acc" in
     let (n, m) = (temp (), temp ()) in
     let s = match s with Con(c,i,Some _) -> Con(c, i, Some (Var y)) | _ -> s in
-    let one = Cst (CNum 1L) in
+    let one = Cst (CNum(Prim.u64, 1L)) in
     let loop = valu s (fun s ->
       Seq(Prim(m, Prim.u64, Prim.Sub, [Loc n; one], None),
       Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; alloc = `Yes }))
@@ -1703,7 +1826,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | None   -> false
   in
   let has_hp f = allocates f || is_env f in
-  let nums = Hashtbl.fold (fun c () l -> match c with CNum n -> n::l | _ -> l) closures [] in
+  let nums = Hashtbl.fold (fun c () l -> match c with
+    | CNum(_,n) when not (List.mem n l) -> n::l
+    | _                                 -> l) closures [] in
   llvm_program allocates has_hp is_used parallel (index_bits info) nums funs (List.rev !main) ch
 
 (** {5 Main function} *)
@@ -1786,9 +1911,14 @@ let link src exe =
     (q (file "0.ll")) (q (file ".ll"));
   run "llvm-link -suppress-warnings %s %s -o %s"
     (q (file ".ll")) (q src) (q (file "1.bc"));
-  run "opt -passes='internalize,default<%s>' -internalize-public-api-list=main \
+  (* This pass removes unused results from functions which end with [musttail], and the
+     code is not valid any more. *)
+  let passes = first_line (Printf.sprintf
+    "opt -passes='internalize,default<%s>' -print-pipeline-passes -disable-output \
+     /dev/null | sed 's/deadargelim,//g'" (String.sub !level 1 (String.length !level - 1))) in
+  run "opt -passes=%s -internalize-public-api-list=main \
        -vectorize-slp=false -vectorize-loops=false -S %s -o %s"
-    (String.sub !level 1 (String.length !level - 1)) (q (file "1.bc")) (q (file "2.ll"));
+    (q passes) (q (file "1.bc")) (q (file "2.ll"));
   mark_leaves (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));

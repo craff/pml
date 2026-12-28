@@ -13,8 +13,8 @@ type const =
   | CClos of string        (** constant closure of a function *)
   | CCode of string        (** address of a function *)
   | CGlob of string * string (** file and name of a global variable *)
-  | CNum  of int64         (** machine integer *)
-  | CRaw                   (** instead of a value, when there is a raw integer *)
+  | CNum  of Prim.kind * int64 (** machine integer *)
+  | CMark of Prim.kind     (** instead of a value, when there is a raw integer *)
 
 type var =
   { id            : int
@@ -315,7 +315,7 @@ let constant : valu -> const option = fun v -> match v with
   | Glob g          -> Some (glob_expr g)
   | Lam l           -> if closed l then Some (clos_expr l) else None
   | Con(_,n,None)   -> Some (CAtom n)
-  | Num(_,n)        -> Some (CNum n)
+  | Num(k,n)        -> Some (CNum(k,n))
   | Unit            -> Some CUnit
   | Con(_,_,Some _)
   | Rec _           -> None

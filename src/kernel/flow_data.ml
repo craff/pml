@@ -20,6 +20,11 @@ type cst = var * prop * prop
 let csts : cst list ref = ref []
 let insts : var list ref = ref []
 
+(** Places where a part of the flow is unknown: the program can not be compiled. *)
+let lost : Flow.loc list ref = ref []
+
+let add_lost p = UTimed.(lost := p :: !lost)
+
 let add_csts l = UTimed.(csts := l @ !csts)
 
 let add_inst : type a. a sort -> (a, p) bndr -> a ex Pos.loc -> unit =
@@ -49,7 +54,8 @@ type data =
   { edges : edges
   ; links : (Flow.loc * Flow.loc) list
   ; csts  : cst list
-  ; insts : var list }
+  ; insts : var list
+  ; lost  : Flow.loc list }
 
 (** The flow computed since the last call to [start]. *)
 let current : unit -> data = fun () ->
@@ -57,11 +63,12 @@ let current : unit -> data = fun () ->
   { edges = !defs
   ; links = List.sort_uniq compare !Flow.links
   ; csts  = !csts
-  ; insts = !insts }
+  ; insts = !insts
+  ; lost  = List.sort_uniq compare !lost }
 
 let set : data -> unit = fun d ->
   Flow.edges := []; defs := d.edges; Flow.links := d.links;
-  csts := d.csts; insts := d.insts
+  csts := d.csts; insts := d.insts; lost := d.lost
 
 (** The flow of the other files needed by the current one. *)
 let files : (string * data) list ref = ref []
@@ -74,7 +81,7 @@ let load fn d = if not (loaded fn) then files := (fn, d) :: !files
 let start : bool -> data = fun top ->
   if top then files := [];
   let d = current () in
-  set { edges = []; links = []; csts = []; insts = [] }; d
+  set { edges = []; links = []; csts = []; insts = []; lost = [] }; d
 
 let finish : string -> data -> unit = fun fn d -> load fn (current ()); set d
 

@@ -459,5 +459,7 @@ Tests
   and must give the same result as with one thread. The CI workflow can be started by hand
   to run it, with a duration and a number of threads.
 - `PML_GC=stats`: number of collections, size of what is promoted, longest pause.
-- `PML_TRACE=FILE`: write what each thread does and when. `bench/parallel.py` uses it to
-  draw a chart.
+- `PML_GC=waiting=N`: a thread takes no other task when `N` of its ones wait (4).
+- `PML_TRACE=FILE`: write what each thread does and when, with the address of the function
+  that contains the word `parallel`. `bench/trace.py` draws a chart with their names, and
+  `bench/parallel.py` also uses it.

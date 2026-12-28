@@ -501,9 +501,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
                        let (pv, po) = add_valu po v in (pv::l, po)
                      in
                      let (l, po) = List.fold_right fn l ([], po) in
-                     let (pv, po as r) = insert_v_node (VN_Arry(k,n,l)) po in
-                     test_cyclic po pv;
-                     r
+                     insert_v_node (VN_Arry(k,n,l)) po
     | VDef(d)     -> begin
                        let cl = Timed.get po.time d.value_clos in
                        if cl then

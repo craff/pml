@@ -5,6 +5,7 @@ include lib.uint64
 include lib.uint8
 include lib.array
 include lib.array_ops
+include lib.array_blit
 include lib.array_concat
 include lib.string
 include tests.compute.print
@@ -28,7 +29,7 @@ val four : mixed = N[4u64]
 val m1 : array⟨uint64,mixed⟩ = [| a, three |]
 val m2 : array⟨uint64,mixed⟩ = [| four, a |]
 
-close repeat array_concat array_sub
+close repeat array_concat array_sub array_blit
 val _ : {} =
   let abc = "abc"; let long = repeat 20 abc;
   show_str (array_concat abc "ba"); show_str (array_concat "" abc); show_str (array_concat abc "");
@@ -38,4 +39,13 @@ val _ : {} =
   show_nats (array_concat [| 1, 2 |] [| 3, 4, 5 |]);
   show_nats (array_sub (array_concat [| 1, 2 |] [| 3, 4, 5 |]) 1u64 3u64);
   show_mixed (array_concat m1 m2);
-  if length long =? 60u64 { print "ok\n" } else { print "no\n" }
+  if length long =? 60u64 { print "ok\n" } else { print "no\n" };
+  // copies in arrays that exist already
+  let r : str = array_make 0u64 7u64 'c';
+  let r = array_blit abc 0u64 r 1u64 1u64; let r = array_blit abc 1u64 r 6u64 1u64;
+  let r = array_blit abc 2u64 r 0u64 1u64;
+  show_str r;
+  let m3 : array⟨uint64,mixed⟩ = array_make 0u64 3u64 a;
+  let n : array⟨uint64,nat⟩ = array_make 0u64 4u64 0;
+  show_nats (array_blit [| 1, 2, 3 |] 1u64 n 3u64 1u64);
+  show_mixed (array_blit m2 0u64 m3 1u64 1u64)

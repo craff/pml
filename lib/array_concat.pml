@@ -27,13 +27,13 @@ val region : ∀a, ∀t∈array⟨uint64,a⟩, ∀p d∈uint64, fits⟨array_min
     use zero_leq64 d; use min_new t 0u64 d {}; use max_new t 0u64 d {};
     use add_zero d; use add_comm d 0u64; use leq_refl64 d; use leq_refl64 0u64;
     let n = to_nat d;
-    let r = blit t r0 n d p 0u64 {} {} {};
-    use blit_bounds t r0 n d p 0u64 {} {} {};
+    let r = blit r0 t n d p 0u64 {} {} {};
+    use blit_bounds r0 t n d p 0u64 {} {} {};
     let lo = array_min r; let hi = array_max r;
     use eq_equal lo 0u64 {}; use eq_equal hi d {};
     let g : filled⟨a,r⟩ = fun k {
       use inside_law r k; use zero_leq64 k;
-      use blit_get t r0 n d p 0u64 {} {} {} k {} {};
+      use blit_get r0 t n d p 0u64 {} {} {} k {} {};
       use add_zero k; use add_sub k 0u64;
       use add_comm p d; use add_sub d p;
       use shift_leq p (p + d) k {} {};
@@ -71,27 +71,27 @@ val append : ∀a, ∀t u∈array⟨uint64,a⟩, ∀q d e∈uint64,
     use leq_trans64 last q e {} {}; use leq_trans64 lo last e {} {}; use leq_refl64 e;
     let r0 = array_new t lo e; use min_new t lo e {}; use max_new t lo e {};
     let m = to_nat c;
-    let r1 = blit t r0 m c lo lo {} {} {};
-    use blit_bounds t r0 m c lo lo {} {} {};
+    let r1 = blit r0 t m c lo lo {} {} {};
+    use blit_bounds r0 t m c lo lo {} {} {};
     let lo1 = array_min r1; let hi1 = array_max r1;
     use eq_equal lo1 lo {}; use eq_equal hi1 e {};
     let n = to_nat d;
-    let r = blit u r1 n d p q {} {} {};
-    use blit_bounds u r1 n d p q {} {} {};
+    let r = blit r1 u n d p q {} {} {};
+    use blit_bounds r1 u n d p q {} {} {};
     let lo2 = array_min r; let hi2 = array_max r;
     use eq_equal lo2 lo {}; use eq_equal hi2 e {};
     let g : filled⟨a,r⟩ = fun k {
       use inside_law r k; use inside_law r1 k;
       if k ≤ last {
         use leq_lt_trans64 k last q {} {}; use lt_not_leq64 k q {};
-        use blit_other u r1 n d p q {} {} {} k {};
-        use blit_get t r0 m c lo lo {} {} {} k {} {};
+        use blit_other r1 u n d p q {} {} {} k {};
+        use blit_get r0 t m c lo lo {} {} {} k {} {};
         use sub_add k lo; use add_comm lo (k - lo);
         use inside_law t k;
         array_get t k
       } else {
         use not_leq_lt last k {}; use next_index last k {};
-        use blit_get u r1 n d p q {} {} {} k {} {};
+        use blit_get r1 u n d p q {} {} {} k {} {};
         use distance_leq q d k {} {};
         let j = k - q;
         use add_comm p d; use add_sub d p;

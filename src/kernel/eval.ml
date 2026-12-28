@@ -246,6 +246,17 @@ and array k o l p =
   | (Prim.Set, [t;i;v])  ->
      let (k, n, t) = to_array t in
      let t = Array.copy t in t.(index n t (to_numb i)) <- v; VArry(k, n, t)
+  | (Prim.(Left | Right), [t;m]) ->
+     let (_, n, t) = to_array t in
+     let m = to_numb m and nb = Array.length t in
+     let c = if Prim.compare_numb k m n <= 0 then 0 else
+               let c = Int64.sub m n in
+               if Int64.unsigned_compare c (Int64.of_int nb) > 0 then nb else Int64.to_int c in
+     if o = Prim.Left then make n (Array.sub t 0 c)
+     else make (Int64.add n (Int64.of_int c)) (Array.sub t c (nb - c))
+  | (Prim.Join, [t;u])   ->
+     let (k, n, t) = to_array t and (_, m, u) = to_array u in
+     VArry(k, (if t = [||] then m else n), Array.append t u)
   | (Prim.Map, [f;t])    -> let (k, n, t) = to_array t in VArry(k, n, Array.map (apply f) t)
   | _                    -> runtime_error "invalid operation"
 

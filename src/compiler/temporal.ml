@@ -69,7 +69,13 @@ and use =
   ; writes  : (point * (string -> bool)) option
   (** result of a construction in the same block, and the fields that do not change *)
   ; call    : bool         (** the targets are the arguments of functions *)
+  ; part    : part option  (** the targets are only a part of the array *)
+  ; task    : bool         (** the targets are the variables of a task: see [thread] *)
   ; targets : point list }
+
+(** The elements before an index, or the other ones. The array and the index are variables of
+    a function, or a constant for the index. *)
+and part = { left : bool; cut : string }
 
 (** Something that may capture the continuation, until [stop]. *)
 and event =
@@ -111,10 +117,36 @@ let write = "="
 
 (** The elements of an array, which change together. The bounds do not change. *)
 let elements = "#"
+
+(** The names [elements] and [write] may be followed by a part of an array. All the names
+    that contain the same cut come from the same variables: two different parts do not have
+    a common element if they are used by the same call of the function. Otherwise, there is
+    another name for the part that changes, because the function writes in it. *)
+let is_elements l = l.[0] = '#'
+let is_write l = l.[0] = '='
+
+(** The name in the whole array for a name in this part. *)
+let above part l = match part with
+  | Some p when is_elements l || is_write l ->
+     Printf.sprintf "%c%c%s" l.[0] (if p.left then '<' else '>') p.cut
+  | _                                       -> l
+
+(** The name in this part for a name in the whole array, if there is one. *)
+let below part l = match part with
+  | Some p when is_elements l || is_write l ->
+     if above (Some { p with left = not p.left }) l = l then None
+     else Some (String.make 1 l.[0])
+  | _                                       -> Some l
 let array = { size = (-1, 0); index = None }
 
 (** Instead of a field, for a value that the GC of another thread may visit. *)
 let thread = "|"
+
+(** The same for the blocks in the fields of a value. *)
+let threads = "|[]"
+
+(** The result of a lazy value, which is the same each time that we ask for it. *)
+let forced = "()[]"
 
 (** {5 Points and uses of a program} *)
 
@@ -148,9 +180,10 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
       let n = calls.arity l.node in
       let params = List.init n (fun _ -> point ()) in
       let f = { params; result = point (); events = []; saves = false } in
-      if l.laz <> NoLz then share f.result "result of a lazy value";
       Hashtbl.add functions l.arg.id f; f
   in
+  let is_force k =
+    let fs = calls.funs k in fs <> [] && List.for_all (fun (l : lam) -> l.laz <> NoLz) fs in
   (* [q] has just been read from [p] *)
   let set_origin p q =
     let read = List.hd p.uses in
@@ -158,9 +191,12 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     q.origin <- Some { parent = p; field; read; from }
   in
   let globals = Hashtbl.create 101 in
+  (* variables that are equal to a number *)
+  let numbers = Hashtbl.create 101 in
   let use p u = p.uses <- u :: p.uses in
   let flow fn at branch loc =
-    { fn; at; branch; loc; reads = []; writes = None; call = false; targets = [] }
+    { fn; at; branch; loc; reads = []; writes = None; call = false; part = None; task = false
+    ; targets = [] }
   in
   let conts = Hashtbl.create 101 in
   let rec glob g =
@@ -196,12 +232,14 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
                         ; env; fn; dest } :: !constructions
     | Lam l           ->
        dest.shape <- Other;
+       if l.laz <> NoLz then dest.inside <- (func l).result :: dest.inside;
        let capture env' x =
          let p = I.find x.id env in
          if Hashtbl.mem conts x.id then I.add x.id p env' else
            let q = point () in
-           share q "variable of a closure";
-           use p { (flow fn at branch loc) with targets = [q] };
+           (* the body of a lazy value is only evaluated once, but we do not know when *)
+           if l.laz = NoLz then share q "variable of a closure";
+           use p { (flow fn at branch loc) with targets = [q]; task = l.laz = Parallel };
            I.add x.id q env'
        in
        let xs = remove [l.arg] (fvs_term l.body []) in
@@ -226,12 +264,14 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     term fn env branch stop loc p t;
     p.born <- tick ();
     match t with
-    | Proj(_,Var y,_) -> set_origin (I.find y.id env) p
-    | _               -> ()
+    | Proj(_,Var y,_)                             -> set_origin (I.find y.id env) p
+    | Appl(Valu(Var y),[(k,_)]) when is_force k   -> set_origin (I.find y.id env) p
+    | _                                           -> ()
 
   and term fn env branch stop loc dest t = match t with
     | Valu v       -> valu fn env branch loc (tick ()) dest v
     | Let(x,t,u)   ->
+       (match t with Valu(Num(_,n)) -> Hashtbl.replace numbers x.id n | _ -> ());
        let p = point () in
        bind fn env branch stop loc p t;
        term fn (I.add x.id p env) branch stop loc dest u
@@ -253,14 +293,30 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match o with
         | Get                     -> share dest "element of an array"
         | Min | Max | In          -> dest.shape <- Other
-        | Make | Init | New | Set | Map -> dest.shape <- join dest.shape (Block array));
+        | Make | Init | New | Set | Map | Left | Right | Join ->
+           dest.shape <- join dest.shape (Block array));
        let (arrays, others) = match (o, vs) with
          | (Map, [f;t])       -> ([t], [f])
+         | (Join, _)          -> (vs, [])
          | ((Make | Init), _) -> ([], vs)
          | _                  -> ([List.hd vs], List.tl vs)
        in
        List.iter (stored fn env branch loc (tick ())) others;
        let use t = match (o, t) with
+         | ((Left | Right), Var x) ->
+            let cut = match List.nth vs 1 with
+              | Var y when not (Hashtbl.mem numbers y.id) -> Printf.sprintf "%d:%d" x.id y.id
+              | Var y    -> Printf.sprintf "%d:=%Ld" x.id (Hashtbl.find numbers y.id)
+              | Num(_,n) -> Printf.sprintf "%d:=%Ld" x.id n
+              | _        -> Printf.sprintf "%d?%d" x.id (tick ())
+            in
+            use (I.find x.id env) { (flow fn (tick ()) branch loc) with
+                                    targets = [dest]; part = Some { left = o = Left; cut } }
+         (* the result may be in the same block *)
+         | (Join, Var x)           ->
+            use (I.find x.id env) { (flow fn (tick ()) branch loc) with
+                                    reads = [(elements, [], point ())]; targets = [dest] }
+         | ((Left | Right | Join), _) -> valu fn env branch loc (tick ()) dest t
          | (Set, Var _) when List.mem_assq t !(info.updates) ->
             constructions := { value = t; node = k; con = None; block = array; fields = []
                              ; time = tick (); path = branch; env; fn; dest } :: !constructions
@@ -303,6 +359,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
          term fn (I.add x.id p env) ((id,i)::branch) stop loc dest t
        in
        List.iter one bs
+    | Appl(Valu v,[(k,_)]) when is_force k ->
+       let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+       let fs = List.map func (calls.funs k) in
+       fn.events <- { time = tick (); path = branch; stop; what = `Call fs } :: fn.events;
+       read fn env branch loc v [(forced, List.map (fun f -> f.result) fs, dest)]
     | Appl(t,args) ->
        (* the arguments are evaluated from right to left, then the function *)
        let arg (k,u) acc = match u with
@@ -371,9 +432,27 @@ let read_now u =
 
 let read_later u =
   let fn s p = S.union p.later (if u.call then s else S.union p.now s) in
-  List.fold_left fn S.empty u.targets
+  let s = S.map (above u.part) (List.fold_left fn S.empty u.targets) in
+  if u.task then S.add threads s else s
 
 let any p = S.union p.now p.later
+
+(** Fields read by [v] after the use [u] of the same function. If [v] is before [u] and
+    gives another name to the value, we look at the uses of this name. *)
+let rec read_after (u : use) (v : use) =
+  let all = S.union (read_now v) (read_later v) in
+  if v.at >= u.at then all else if v.call then read_later v else
+    let point s p =
+      let use s (w : use) =
+        if w.fn != u.fn then S.union (any p) s
+        else if compatible u.branch w.branch then S.union (read_after u w) s else s
+      in
+      let s = List.fold_left (fun s q -> S.union (any q) s) s p.next in
+      List.fold_left use (S.union (S.inter p.later (S.of_list [thread; threads])) s) p.uses
+    in
+    let s = S.map (above v.part) (List.fold_left point S.empty v.targets) in
+    (* a task may be copying the block *)
+    if v.task then S.add thread (S.add threads s) else s
 
 (** Fields read by [v] and whose value may still be examined at the time of [u], or after
     the end of the function without [u]. *)
@@ -403,21 +482,22 @@ let elsewhere : point -> use -> why M.t * S.t = fun p u ->
   let rec view p skip =
     let fn (late, others) v =
       if v == skip || not (compatible u.branch v.branch) then (late, others) else
-        let after = read_later v in
+        let after = read_after u v in
         if v.at < u.at then
           (S.fold (add v) after late,
            S.union others (S.union after (read_kept ~u v)))
         else
-          let all = S.union (read_now v) after in
-          (S.fold (add v) all late, S.union all others)
+          (S.fold (add v) after late, S.union after others)
     in
     let (late, others) = List.fold_left fn (p.late, p.others) p.uses in
     match p.origin with
     | None   -> (late, others)
     | Some o ->
        let (_, fs) = view o.parent o.read in
-       if not (S.mem o.field fs) then (late, others) else
+       let visited = S.mem thread fs || S.mem threads fs in
+       if not (S.mem o.field fs || visited) then (late, others) else
          let s = List.fold_left (fun s r -> S.union s (any r)) S.empty o.from in
+         let s = if visited then S.add thread (S.add threads s) else s in
          (S.fold (add o.read) s late, S.union s others)
   in
   view p u
@@ -442,7 +522,7 @@ let propagate : point list -> unit = fun points ->
     let kept = List.fold_left (fun s u -> S.union (read_kept u) s) p.kept p.uses in
     if not (S.equal now p.now && S.equal later p.later && S.equal kept p.kept) then
       (p.now <- now; p.later <- later; p.kept <- kept; changed := true);
-    if S.mem thread (any p) then
+    if S.mem thread (any p) || S.mem threads (any p) then
       List.iter (fun q ->
         if not (S.mem thread q.later) then
           (q.later <- S.add thread q.later; changed := true)) p.inside
@@ -467,7 +547,13 @@ let propagate : point list -> unit = fun points ->
         | None when replayed p u.fn u.at u.branch -> Some "a continuation is saved before"
         | s                      -> s
       in
-      List.iter (fun q -> give q late others shared p.shape) u.targets;
+      let into l why late = match below u.part l with
+        | Some l -> M.add l why late
+        | None   -> late
+      in
+      let late_in = M.fold into late M.empty
+      and others_in = S.filter_map (below u.part) others in
+      List.iter (fun q -> give q late_in others_in shared p.shape) u.targets;
       let keep (q, same) =
         give q (M.filter (fun l _ -> same l) late) S.empty shared Nothing
       in
@@ -500,14 +586,14 @@ let analyse : all:bool -> info -> calls
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
-    l = elements || l <> write && l <> thread && l.[String.length l - 1] <> ']'
+    is_elements l || not (is_write l) && l <> thread && l.[String.length l - 1] <> ']'
     && List.mem (Layout.field info.layout c.node l) changes
   in
   let use c p changes =
-    let same l = l <> write && not (changed c changes l) in
+    let same l = not (is_write l) && not (changed c changes l) in
     let loc = match c.node with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0) in
     { fn = c.fn; at = c.time; branch = c.path; loc; reads = []; writes = Some (c.dest, same)
-    ; call = false; targets = [] }
+    ; call = false; part = None; task = false; targets = [] }
   in
   let changes c p =
     let same (i,v) = match v with
@@ -526,7 +612,7 @@ let analyse : all:bool -> info -> calls
        Refused("a continuation is saved before", None)
     | None                                  ->
        let late = fst (elsewhere p u) in
-       let bad l _ = l = write || l = thread || changed c changes l in
+       let bad l _ = is_write l || l = thread || changed c changes l in
        match M.choose_opt (M.filter bad late) with
        | Some (l,w) -> Refused(l, Some w)
        | None       -> Nothing_to_reuse

@@ -1917,10 +1917,10 @@ static inline word header(val v) {
 #define BIG 4096
 word pml_minor_size(word size) { return size < BIG ? size + 1 : 0; }
 
-/* A block for an array of [size] words, in the memory [hp] if it is small. A major GC may
+/* A block for an array of [size] words, in the memory [hp] if there is one and it is small. A major GC may
    be needed: it will start at the next allocation. */
 static val array_block(val *hp, word size, word header) {
-  if (size < BIG) {
+  if (hp && size < BIG) {
     hp[0] = (val)header;
     return hp + 1;
   }
@@ -2032,6 +2032,33 @@ val pml_copy(val *hp, val t) {
     for (word i = START(w); i < WSIZE(w); i++) write_field(u, i, LOAD(F(t) + i));
   }
   return u;
+}
+
+/* Copy [n] elements of [t], from the position [j], to the position [i] of a new array. */
+static void copy_part(val u, word i, val t, word j, word n, long bits) {
+  val *d = F(t) + 2;
+  if (HAS_VALUES(W(t)))
+    for (word k = 0; k < n; k++) write_field(u, 2 + i + k, LOAD(d + j + k));
+  else memcpy((char *)(F(u) + 2) + i * bits / 8, (char *)d + j * bits / 8, n * bits / 8);
+}
+
+/* The [n] elements of a view of [t], in a new array of the major heap which has room for
+   [m] other ones. The elements have at least 8 bits. */
+static val part(val t, word n, word first, word m, long bits) {
+  val u = pml_new_array(0, pml_array_size(n + m, bits, 2), W(t) & 0xfff00, n + m, first);
+  copy_part(u, 0, t, first - ((word *)t)[1], n, bits);
+  return u;
+}
+val pml_copy_view(val t, word n, word first, long bits) { return part(t, n, first, 0, bits); }
+
+/* The array for the elements of two views. There is no copy if they are next to each other
+   in the same array. */
+val pml_join(val t, word n, word first, val u, word m, word next, long bits) {
+  if (!n) return u;
+  if (!m || (t == u && first + n == next)) return t;
+  val r = part(t, n, first, m, bits);
+  copy_part(r, n, u, next - ((word *)u)[1], m, bits);
+  return r;
 }
 
 /* Memory to put the element [p] in the array [t]. An array usually has the same

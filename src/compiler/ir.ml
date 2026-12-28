@@ -111,6 +111,7 @@ let rec is_operation t = match t with
      List.for_all (function VVari _ -> true | _ -> false) l
   | TAppl(_,TValu(VLAbs(_,b)),TValu(VVari _)) when Live.is_update b ->
      is_operation (snd (unbind b))
+  | TAppl(_,t,TValu(VVari _))                        -> is_operation t
   | _                                                -> false
 
 let rec operands t = match t with
@@ -207,6 +208,7 @@ and term info env t : term = match t with
           Arr(new_id (), k, o, vs @ [bool "true"; bool "false"], Flow.Non)
        | _            ->
           let node = Flow.App(p,"array") in
+          let o = if o = Prim.Get_part then Prim.Get else o in
           if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
           Arr(new_id (), k, o, vs, node)
      end
@@ -250,7 +252,7 @@ and appl info env args t = match t with
             | Valu(Rec _ as v)
             | Valu(Con(_,_,Some(Rec _ as v)))          -> update v
             (* the first argument identifies an update of an array *)
-            | Arr(_,_,Prim.Set,(Var x as v)::_,_) when List.memq x ys -> update v
+            | Arr(_,_,Prim.(Set | Set_part),(Var x as v)::_,_) when List.memq x ys -> update v
             | _                                        -> ()
           in
           add [y] t; close lets t
@@ -262,6 +264,8 @@ and appl info env args t = match t with
            | _           ->
               let y = new_var (name_of x) in
               redex ~operation ((uid_of x, y) :: env) ((y,u) :: lets) args t)
+       | (TAppl(k,t,u), args) when operation ->
+          redex ~operation env lets ((k, term info env u) :: args) t
        | (TValu(VVdef d), args) when args <> [] && is_operation (info.terms d)
                                      && operands (info.terms d) <= List.length args ->
           redex ~operation:true env lets args (info.terms d)

@@ -384,12 +384,14 @@ This is the same for `update t (array_set t i x)`: all the elements are consider
 field, and the bounds do not change. If the representation of the array does not accept the
 new element, the result is a new array.
 
-**Parts of an array.** Where the parts given by `array_left` and `array_right` may go, all the
-arrays are *views*: a small block with the address of the array, a number of elements and the
-first index. These arrays are always in the major heap, so they do not move, and two threads
-can write in two parts. Their elements have at least 8 bits, and always the same
-representation. `array_join` only allocates a view if the two parts are next to each other.
-The analysis of the updates considers the two parts for the same cut as two different fields.
+**Parts of an array.** A part given by `part_left` or `part_right` is the same block as the
+whole array: nothing is allocated, and the bounds of the part are only known by the proofs.
+If a program cuts arrays and writes in their parts, these arrays are always in the major heap,
+so they do not move, and two threads can write in two parts. The cuts are between two bytes,
+which is proved (`aligned` in `lib/array_part.pml`), because small elements may use less than
+8 bits. All the elements have the same representation. `part_join` only copies the elements if
+the two parts are not in the same block. The analysis of the updates considers the two parts
+for the same cut as two different fields.
 
 **Updates in a task.** `parallel t` can write in the block of a variable of `t`, if the rest of
 the program does not use the variable after the creation of the task. The task may copy the

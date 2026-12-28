@@ -89,7 +89,7 @@ type _ ex =
 
   | Mach : Prim.kind                                 -> p  ex
   (** Machine integers. *)
-  | Arra : p ex loc * p ex loc                       -> p  ex
+  | Arra : Prim.shape * p ex loc * p ex loc                       -> p  ex
   (** Arrays: type of the indexes and of the elements. *)
 
   (* Value constructors. *)
@@ -481,8 +481,8 @@ let numb : pos -> Prim.kind -> int64 -> vbox =
 let mach : pos -> Prim.kind -> pbox =
   fun p k -> box (Pos.in_pos p (Mach k))
 
-let arra : pos -> pbox -> pbox -> pbox =
-  fun p -> box_apply2 (fun i a -> Pos.in_pos p (Arra(i,a)))
+let arra : pos -> Prim.shape -> pbox -> pbox -> pbox =
+  fun p s -> box_apply2 (fun i a -> Pos.in_pos p (Arra(s,i,a)))
 
 let arry : pos -> Prim.kind -> int64 -> vbox list -> vbox =
   fun p k n vs -> box_apply (fun vs -> Pos.in_pos p (Arry(k,n,vs))) (box_list vs)

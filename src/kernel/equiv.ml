@@ -787,7 +787,7 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
            and inside n l i = index n l i >= 0 in
            let value v po = add_valu false po (none v) in
            let result () = match (o, l) with
-             | (Prim.Get, [t;i])     ->
+             | (Prim.(Get | Get_part), [t;i]) ->
                 let (_,n,l) = array t in
                 let i = index n l (numb i) in fun po -> (List.nth l i, po)
              | (Prim.Set, [t;i;pv])  ->

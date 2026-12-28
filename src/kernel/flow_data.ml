@@ -1,10 +1,15 @@
-(** Flow through abstract types. When typing for the flow graph only, a type may
-    have to be included in an abstract type (the witness of a quantifier). This is
-    a constraint on the quantified variable, that must hold for its instances. *)
+(** The data of the flow graph for each file: the edges of each definition and the
+    constraints on abstract types. They are saved in the .pmi files. *)
 
 open Sorts
 open Ast
 open Effect
+
+(** {5 Constraints on abstract types}
+
+    When typing for the flow graph only, a type may have to be included in an
+    abstract type (the witness of a quantifier). This is a constraint on the
+    quantified variable, that must hold for its instances. *)
 
 (** A witness or an instance for the variable of a given quantifier. *)
 type var = Var : Flow.loc * 'a sort * 'a ex Pos.loc -> var

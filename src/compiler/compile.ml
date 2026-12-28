@@ -2822,7 +2822,7 @@ let link src exe =
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]
 
-let compile : Flow_abs.edges -> unit = fun edges ->
+let compile : Flow_data.edges -> unit = fun edges ->
   match !output with
   | None    -> ()
   | Some fn ->

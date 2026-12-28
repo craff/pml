@@ -1096,7 +1096,7 @@ let rec subtype =
       | (Univ(s,f)  , _          ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             (* the goals may be a consequence of the instance *)
             let b = rest_goals ctx b in
             let ctx = { ctx with goals = [] } in
@@ -1106,7 +1106,7 @@ let rec subtype =
       | (_          , Exis(s,f)  ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             Sub_Exis_r(subtype ctx t a (bndr_subst f u.elt))
           else gen_subtype ctx a b
       (* Mu right and Nu Left, infinite case. *)
@@ -2600,8 +2600,8 @@ and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
   | Failed_to_prove _ as e -> raise e
   | e                      -> type_error (E(S,s)) c e
 
-let flow_solve : unit -> unit = fun () ->
-  Log.without Flow_sub.solve (flow_ctxt (empty_ctxt ()))
+let flow_apply_csts : unit -> unit = fun () ->
+  Log.without Flow_sub.apply_csts (flow_ctxt (empty_ctxt ()))
 
 exception Unif_variables
 

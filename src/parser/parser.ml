@@ -874,7 +874,7 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       begin try
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
         let (a, _, memo) = type_check id.elt t a memo in
-        Flow_abs.end_def (id.elt, Flow.loc id.pos);
+        Flow_data.end_def (id.elt, Flow.loc id.pos);
         let v = lazy (Live.eval (Erase.term_erasure t)) in
         let close = if add_value id oc t a v then "close" else "open" in
         (* the values of the files given on the command line are printed *)
@@ -951,7 +951,7 @@ and load_infix : string -> unit = fun fn ->
 and compile_file : bool -> string -> unit = fun nodep fn ->
   if !verbose > Silent then out "[%s]\n%!" fn;
   reset_constructors ();
-  let flow = Flow_abs.start (!Env.parents = []) in
+  let flow = Flow_data.start (!Env.parents = []) in
   Env.start fn;
   let save = !Env.env in
   let save_log = Log.get_enabled () in
@@ -964,12 +964,12 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   let memo_file = Filename.remove_extension fn ^ ".mem" in
   let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
-  Typing.flow_solve ();
-  Live.check (Flow_abs.(all (fun d -> d.edges)));
+  Typing.flow_apply_csts ();
+  Live.check (Flow_data.(all (fun d -> d.edges)));
   Memo.save_memo memo_file (List.rev memo);
-  if Compile.is_root () then Compile.compile (Flow_abs.(all (fun d -> d.edges)))
+  if Compile.is_root () then Compile.compile (Flow_data.(all (fun d -> d.edges)))
   else Env.save_file fn;
-  Flow_abs.finish fn flow;
+  Flow_data.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
   set_settings save_settings

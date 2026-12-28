@@ -9,7 +9,7 @@ module I = Map.Make(Int)
 type value =
   | VUnit
   | VNum of int64
-  | VTab of int64 * value array
+  | VTab of table
   | VCon of string * value
   | VRec of record
   | VFun of lam * env ref
@@ -27,6 +27,13 @@ and record =
 and block =
   { versions     : (int, int) Hashtbl.t
   ; mutable last : record option }
+
+(** An array, with the number of updates of its block before and after its creation. *)
+and table =
+  { lo      : int64
+  ; cells   : value array
+  ; updates : int
+  ; total   : int ref }
 
 and env = value I.t
 
@@ -63,6 +70,9 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     let r = { node; values; seen; block } in
     block.last <- Some r; VRec r
   in
+  let table lo cells = VTab { lo; cells; updates = 0; total = ref 0 } in
+  let cells t =
+    if t.updates <> !(t.total) then stats.errors <- stats.errors + 1; t.cells in
   let rec glob g =
     try Hashtbl.find globals g.gname with Not_found ->
       let v = term I.empty g.gterm (fun v -> v) in
@@ -73,7 +83,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     | Glob g          -> glob g
     | Unit            -> VUnit
     | Num(_,n)        -> VNum n
-    | Tab(_,_,n,l)    -> VTab(n, Array.of_list (List.map (valu env) l))
+    | Tab(_,_,n,l)    -> table n (Array.of_list (List.map (valu env) l))
     | Lam l           ->
        if l.laz = NoLz then VFun(l, ref env) else VLaz(l, ref env, ref None)
     | Con(k,_,w)      ->
@@ -109,28 +119,31 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     | Arr(_,kd,o,vs,_) ->
        let get i = deref (valu env (List.nth vs i)) in
        let numb i = match get i with VNum n -> n | _ -> raise (Stop "bad number") in
-       let arr i = match get i with VTab(n,t) -> (n,t) | _ -> raise (Stop "bad array") in
+       let arr i = match get i with VTab t -> t | _ -> raise (Stop "bad array") in
        let call f v = apply f [v] (fun v -> v) in
-       let make lo t = VTab((if t = [||] then 1L else lo), t) in
+       let make lo t = table (if t = [||] then 1L else lo) t in
        let size () = Int64.to_int (Prim.size kd (numb 0) (numb 1)) in
-       let index (n,_) i = Int64.to_int (Int64.sub i n) in
+       let index t i = Int64.to_int (Int64.sub i t.lo) in
        k (match o with
           | Make    -> make (numb 0) (Array.make (size ()) (get 2))
           | Init    ->
              let f i = call (get 2) (VNum (Int64.add (numb 0) (Int64.of_int i))) in
              make (numb 0) (Array.init (size ()) f)
-          | Min     -> VNum (fst (arr 0))
+          | Min     -> VNum (arr 0).lo
           | Max     ->
-             let (n,t) = arr 0 in VNum (Int64.add n (Int64.of_int (Array.length t - 1)))
+             let t = arr 0 in VNum (Int64.add t.lo (Int64.of_int (Array.length t.cells - 1)))
           | In      ->
-             let (_,t) as a = arr 0 in
-             let i = index a (numb 1) in
-             get (if 0 <= i && i < Array.length t then 2 else 3)
-          | Get     -> let (_,t) as a = arr 0 in t.(index a (numb 1))
+             let t = arr 0 in
+             let i = index t (numb 1) in
+             get (if 0 <= i && i < Array.length t.cells then 2 else 3)
+          | Get     -> let t = arr 0 in (cells t).(index t (numb 1))
           | Set     ->
-             let (n,t) as a = arr 0 in
-             let t = Array.copy t in t.(index a (numb 1)) <- get 2; VTab(n,t)
-          | Map     -> let (n,t) = arr 1 in VTab(n, Array.map (call (get 0)) t))
+             let t = arr 0 in
+             let cells = Array.copy (cells t) in
+             cells.(index t (numb 1)) <- get 2;
+             if reuse (List.hd vs) = None then table t.lo cells else
+               (incr t.total; VTab { t with cells; updates = !(t.total) })
+          | Map     -> let t = arr 1 in table t.lo (Array.map (call (get 0)) (cells t)))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in
        k (fn (number env v) (VCon("Zero", VUnit)))

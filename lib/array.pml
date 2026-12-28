@@ -17,6 +17,10 @@ type index⟨i,t⟩ = ∃k, k∈(i | inside t k)
 
 val array_get : ∀i a, ∀t∈array⟨i,a⟩, index⟨i,t⟩ ⇒ a = primitive array_get
 val array_set : ∀i a, ∀t∈array⟨i,a⟩, index⟨i,t⟩ ⇒ a ⇒ array⟨i,a⟩ = primitive array_set
+// The same as [array_set], but in place: the compiler refuses the program if the old
+// array may be read after.
+val array_update : ∀i a, ∀t∈array⟨i,a⟩, index⟨i,t⟩ ⇒ a ⇒ array⟨i,a⟩ =
+  fun t k x { update t { primitive array_set t k x } }
 val array_map : ∀i a b, (a ⇒ b) ⇒ array⟨i,a⟩ ⇒ array⟨i,b⟩ = primitive array_map
 
 // The creation depends on the type of the indexes: here they have the type uint64, and

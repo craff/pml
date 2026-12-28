@@ -225,13 +225,18 @@ and appl info env args t = match t with
             | _           -> let y = new_var "old" in (y, (y,u) :: lets)
           in
           let t = redex ((uid_of x, y) :: env) [] args t in
-          let rec add t = match t with
-            | Let(_,_,t)                      -> add t
+          let update v = info.updates := (v, y) :: !(info.updates) in
+          (* the variables [ys] are equal to [y] *)
+          let rec add ys t = match t with
+            | Let(z,Valu(Var x),t) when List.memq x ys -> add (z::ys) t
+            | Let(_,_,t)                               -> add ys t
             | Valu(Rec _ as v)
-            | Valu(Con(_,_,Some(Rec _ as v))) -> info.updates := (v, y) :: !(info.updates)
-            | _                               -> ()
+            | Valu(Con(_,_,Some(Rec _ as v)))          -> update v
+            (* the first argument identifies an update of an array *)
+            | Arr(_,_,Prim.Set,(Var x as v)::_,_) when List.memq x ys -> update v
+            | _                                        -> ()
           in
-          add t; close lets t
+          add [y] t; close lets t
        | (TValu(VLAbs(_,b)), (_,u)::args) ->
           let (x, t) = unbind b in
           let y = new_var (name_of x) in

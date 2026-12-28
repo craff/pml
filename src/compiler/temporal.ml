@@ -109,6 +109,10 @@ let compatible p q = not (List.exists (fun (c,b) ->
 
 let write = "="
 
+(** The elements of an array, which change together. The bounds do not change. *)
+let elements = "#"
+let array = { size = (-1, 0); index = None }
+
 (** Instead of a field, for a value that the GC of another thread may visit. *)
 let thread = "|"
 
@@ -173,7 +177,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
     | Num _
     | Unit            -> dest.shape <- Other
-    | Tab(_,_,_,l)    -> dest.shape <- Other; List.iter (stored fn env branch loc at) l
+    | Tab(_,_,_,l)    ->
+       dest.shape <- join dest.shape (Block array); List.iter (stored fn env branch loc at) l
     | Con(_,_,None)   -> dest.shape <- Other
     | Con(k,n,Some v) ->
        let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
@@ -211,7 +216,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        let (env', t) = body env' l f.params in
        term f env' [] (ref max_int) loc f.result t
 
-  (* Values that are in an array, or arrays, are never changed. *)
+  (* Values that are in an array are never changed. *)
   and stored fn env branch loc at v =
     let q = point () in
     share q "element of an array"; valu fn env branch loc at q v
@@ -243,9 +248,27 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        term fn env branch stop loc dest l.body;
        stop := tick ()
     | Rest(x,t)    -> term fn env branch stop loc (I.find x.id env) t
-    | Arr(_,_,_,vs,k) ->
-       share dest "element of an array";
-       List.iter (stored fn env branch loc (tick ())) vs;
+    | Arr(_,_,o,vs,k) ->
+       let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+       (match o with
+        | Get                     -> share dest "element of an array"
+        | Min | Max | In          -> dest.shape <- Other
+        | Make | Init | Set | Map -> dest.shape <- join dest.shape (Block array));
+       let (arrays, others) = match (o, vs) with
+         | (Map, [f;t])       -> ([t], [f])
+         | ((Make | Init), _) -> ([], vs)
+         | _                  -> ([List.hd vs], List.tl vs)
+       in
+       List.iter (stored fn env branch loc (tick ())) others;
+       let use t = match (o, t) with
+         | (Set, Var _) when List.mem_assq t !(info.updates) ->
+            constructions := { value = t; node = k; con = None; block = array; fields = []
+                             ; time = tick (); path = branch; env; fn; dest } :: !constructions
+         | ((Min | Max | In), Var _)                         -> ()
+         | _                                                 ->
+            read fn env branch loc t [(elements, [], point ())]
+       in
+       List.iter use arrays;
        let give f =
          List.iter (fun p -> share p "element of an array") (f.result :: f.params);
          f
@@ -477,12 +500,12 @@ let analyse : all:bool -> info -> calls
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
-    l <> write && l <> thread && l.[String.length l - 1] <> ']'
+    l = elements || l <> write && l <> thread && l.[String.length l - 1] <> ']'
     && List.mem (Layout.field info.layout c.node l) changes
   in
   let use c p changes =
     let same l = l <> write && not (changed c changes l) in
-    let loc = match c.node with Flow.Rec l -> l | _ -> ("",0,0) in
+    let loc = match c.node with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0) in
     { fn = c.fn; at = c.time; branch = c.path; loc; reads = []; writes = Some (c.dest, same)
     ; call = false; targets = [] }
   in
@@ -572,6 +595,7 @@ let analyse : all:bool -> info -> calls
   let find c = List.assq_opt c.value !(info.updates) in
   let (updates, others) = List.partition (fun c -> find c <> None) constructions in
   let chosen = List.map (fun c -> given c (Option.get (find c))) updates in
+  let others = List.filter (fun c -> c.block <> array) others in
   let chosen = chosen @ if all then List.map choose others else [] in
   propagate points;
   let check (c, r, u) = match (r, u) with

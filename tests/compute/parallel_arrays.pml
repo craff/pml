@@ -53,3 +53,21 @@ val t2 : tree⟨nat⟩ = build to_nat 4 2u64
 val _ : {} = print_digits 64 (fold hash_nat (map pred 0 t2) 1u64); print "\n"
 val t3 : tree⟨bool⟩ = map (fun x { x % 3u64 =? 0u64 }) 0 t1
 val _ : {} = print_digits 64 (fold hash_bool t3 1u64); print "\n"
+
+// Updates of the arrays of each thread.
+val upd : ∀t∈array⟨uint64,nat⟩, index⟨uint64,t⟩ ⇒ nat ⇒ array⟨uint64,nat⟩ =
+  fun t i x { array_update t i S[x] }
+val rec fill : nat ⇒ array⟨uint64,nat⟩ ⇒ uint64 ⇒ nat ⇒ array⟨uint64,nat⟩ = fun k t i x {
+  case k { Zero → t
+         | S[k] → let j = i % 5u64;
+                  fill k (if inside t j { upd t j x } else { t }) (i + 1u64) x }
+}
+val rec all : nat ⇒ uint64 ⇒ uint64 = fun k acc {
+  case k {
+    Zero → acc
+    S[k] → let a = parallel { fill 20 (array_make 0u64 4u64 0) 1u64 k };
+           let t = all k (acc * 3u64 + 1u64);
+           fold_from 5 hash_nat (force a) 0u64 t }
+}
+close all
+val _ : {} = print_digits 64 (all 40 1u64); print "\n"

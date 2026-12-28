@@ -401,7 +401,7 @@ val inv : ∀x∈ real, non_zero⟨x⟩ ⇒ real
 include lib.either
 
 val zero_or_inv
-      : ∀x, x∈real ⇒
+      : ∀x, x∈real →
           either⟨cis_zero⟨x⟩, ∃h∈non_zero⟨x⟩, { y ∈ real | y ≡ inv x h}⟩
 = fun x {
   save a {

@@ -1474,7 +1474,7 @@ void pml_set_lazy(val v, val r) {
   set_lazy(v, r);
 }
 val pml_global(val v) { return global(v); }
-val pml_old(val v) { return resolve(v); }
+val pml_last(val v) { return IS_ATOMIC(v) || !v ? v : resolve(v); }
 void pml_write(val u, long i, val r) { write_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 

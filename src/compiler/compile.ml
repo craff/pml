@@ -179,6 +179,7 @@ type instr =
   | Tick of string * op * op
   (** number of the clock, zero, and block of the next number *)
   | Write of string * op * (int * op) list
+  | Last  of string * op                       (** last copy of a block *)
   (** the block of an old record, with some new fields *)
   | Unbox of string * op * int                 (** read a raw integer *)
   | Dyn_raw of string * op * int
@@ -352,6 +353,7 @@ let uses : string -> code -> bool = fun x c ->
     | Prim(_,_,_,os,None)       -> List.exists op os
     | Prim(_,_,_,os,Some(t,f))  -> List.exists op (t::f::os)
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
+    | Last(_,o)               -> op o
     | Write(_,o,fs)           -> op o || List.exists (fun (_,o) -> op o) fs
     | Store(y,_,o) | Fill(y,_,o) | Lazy(y,o) -> y = x || op o
     | Call(_,c)               -> call c
@@ -410,6 +412,136 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   | If _ | Switch _ -> map_branches sink c
   | Ret _ | Tail _ | Yield _ | Abort _ | Throw _ -> c
 
+(** {5 Last copies of the blocks} *)
+
+module S = Set.Make(String)
+
+(** Can this instruction move a block, or do more than reading and writing integers? The
+    function says it for the other functions of the program. *)
+let may_move : (string -> bool) -> instr -> bool = fun moves i -> match i with
+  | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _
+  | Load_mixed _ | Load_packed _ | Open _ | Load_small _ | Size _ | Length _ | Index_mark _
+  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) -> false
+  | Put_elem(_,a,_,_)           ->
+     (match a.elements with Numbers _ | Small _ -> false | Values | Dynamic -> true)
+  | Call(_, { fn = Direct f; _ }) -> moves f
+  | _                           -> true
+
+(** A block may be copied while there are still addresses of the old copy. This does not
+    matter to read a field that does not change, but the program must write in the last
+    copy. This function adds the instructions [Last]. They are not needed for a block that
+    has just been created or written, if nothing may have moved it since. If a function
+    writes in the block of an argument, the functions that call it give the last copy, so
+    it is only computed once for a loop. *)
+let add_last : (low_fun -> bool) -> low_fun list -> low_fun list = fun is_used funs ->
+  let moving = Hashtbl.create 101 in
+  let rec moves c = match c with
+    | Seq(i,c)                -> may_move (Hashtbl.mem moving) i || moves c
+    | Tail { fn = Direct f; _ } -> Hashtbl.mem moving f
+    | Tail _ | Throw _        -> true
+    | Join(_,c,d)             -> moves c || moves d
+    | If _ | Switch _         -> List.exists moves (branches c)
+    | Ret _ | Yield _ | Abort _ -> false
+  in
+  (* add elements to a table until nothing changes *)
+  let rec fix tbl fn =
+    let n = Hashtbl.length tbl in
+    List.iter fn funs; if Hashtbl.length tbl > n then fix tbl fn
+  in
+  fix moving (fun f -> if moves f.code then Hashtbl.replace moving f.name ());
+  (* the arguments that are written: only for functions which are always called directly *)
+  let written = Hashtbl.create 101 in
+  let direct f = not (is_used f || f.env || f.lazy_ <> NoLz) in
+  let is_written f i = Hashtbl.mem written (f, i) in
+  let same = Hashtbl.create 101 in      (* variables that are defined by [Move] *)
+  (* the functions whose result may be an old copy *)
+  let old_result = Hashtbl.create 101 in
+  let rec code f write env yields c =
+    let last env o = match o with Loc x -> S.mem x env | Cst _ -> false in
+    let call env c = match c.fn with
+      | Direct g ->
+         let arg (before, i, args) o =
+           if not (is_written g i) then (before, i+1, o :: args)
+           else if last env o then (write o; (before, i+1, o :: args))
+           else
+             let x = Printf.sprintf "last.%d" (new_id ()) in
+             ((fun c -> before (Seq(Last(x,o), c))), i+1, Loc x :: args)
+         in
+         let (before, _, args) = List.fold_left arg ((fun c -> c), 0, []) c.args in
+         (before, { c with args = List.rev args }, c.res = Repr.Word && not (Hashtbl.mem old_result g))
+      | _        -> ((fun c -> c), c, false)
+    in
+    match c with
+    | Ret l       ->
+       (match l with
+        | [o] when last env o -> ()
+        | _                   -> Hashtbl.replace old_result f.name ());
+       c
+    | Yield l     -> yields := (env, List.map (last env) l) :: !yields; c
+    | Tail c      ->
+       let (before, c, is_last) = call env c in
+       if not is_last then Hashtbl.replace old_result f.name ();
+       before (Tail c)
+    | Join(xs,c,d) ->
+       let ys = ref [] in
+       let c = code f write env ys c in
+       let after = match !ys with
+         | []         -> S.empty
+         | (e,_)::l   -> List.fold_left (fun e (e',_) -> S.inter e e') e l
+       in
+       let add (e, i) (x,_) =
+         ((if List.for_all (fun (_,l) -> List.nth l i) !ys then S.add x e else e), i+1) in
+       let (after, _) = List.fold_left add (after, 0) xs in
+       Join(xs, c, code f write after yields d)
+    | If _ | Switch _ -> map_branches (code f write env yields) c
+    | Abort _ | Throw _ -> c
+    | Seq(i,c)    ->
+       let (before, i, news) = match i with
+         | Write(x,o,fs) when last env o -> write o; ((fun c -> c), i, [x])
+         | Write(x,o,fs) ->
+            let y = Printf.sprintf "last.%d" (new_id ()) in
+            ((fun c -> Seq(Last(y,o), c)), Write(x, Loc y, fs), [x])
+         | Call(x,c)     ->
+            let (before, c, is_last) = call env c in
+            (before, Call(x,c), if is_last then x else [])
+         | Move(x,o) when last env o -> Hashtbl.replace same x o; ((fun c -> c), i, [x])
+         | Fit(x,_,o,_,_) when last env o -> ((fun c -> c), i, [x])
+         | Alloc(x,_,_,_) | New_array(x,_,_,_,_,_) | Copy_array(x,_) | Last(x,_) ->
+            ((fun c -> c), i, [x])
+         | _             -> ((fun c -> c), i, [])
+       in
+       let env = match i with
+         | Put_elem(Loc t,_,_,_) when S.mem t env && may_move (Hashtbl.mem moving) i ->
+            S.singleton t
+         | _ -> if may_move (Hashtbl.mem moving) i then S.empty else env
+       in
+       before (Seq(i, code f write (List.fold_right S.add news env) yields c))
+  in
+  let index f x =
+    let rec fn i l = match l with
+      | []   -> None
+      | y::l -> if x = y then Some i else fn (i+1) l
+    in
+    fn 0 f.params
+  in
+  let find_written f =
+    if direct f then
+      let rec write o = match o with
+        | Loc x when Hashtbl.mem same x -> write (Hashtbl.find same x)
+        | Loc x -> Option.iter (fun i -> Hashtbl.replace written (f.name, i) ()) (index f x)
+        | Cst _ -> ()
+      in
+      ignore (code f write (S.of_list f.params) (ref []) f.code)
+  in
+  fix written find_written;
+  Hashtbl.reset old_result;
+  let add f =
+    let is_last x = match index f x with Some i -> is_written f.name i | None -> false in
+    { f with code = code f ignore (S.of_list (List.filter is_last f.params)) (ref []) f.code }
+  in
+  fix old_result (fun f -> ignore (add f));
+  List.map add funs
+
 (** {5 Production of LLVM} *)
 
 module M = Layout.M
@@ -427,6 +559,12 @@ attributes #0 = { nounwind }
 !1 = !{!"branch_weights", i32 16, i32 1}
 !2 = !{!"branch_weights", i32 1, i32 16}
 !3 = !{!"branch_weights", i32 1000000, i32 1}
+; the bounds of the arrays and the headers are never in the same place as the elements
+!4 = !{!"pml"}
+!5 = !{!"header", !4}
+!6 = !{!"element", !4}
+!7 = !{!5, !5, i64 0}
+!8 = !{!6, !6, i64 0}
 attributes #1 = { nounwind "gc-leaf-function" }
 declare ptr @llvm.frameaddress.p0(i32)
 declare ptr @pml_collect(ptr, i64)
@@ -457,7 +595,7 @@ declare ptr @pml_result(ptr)
 declare void @pml_start_lazy(ptr)
 declare void @pml_set_lazy(ptr, ptr)
 declare void @pml_spawn(ptr)
-declare ptr @pml_old(ptr)
+declare ptr @pml_last(ptr)
 declare void @pml_write(ptr, i64, ptr)
 declare i32 @pml_take_task(ptr)
 declare ptr @pml_global(ptr)
@@ -472,8 +610,9 @@ declare ptr @pml_restored()
 declare { ptr, ptr } @pml_wait(ptr)
 
 ; The GC only updates the values in the address space 1, which are not in a structure.
-; The conversions and the results of functions use an empty assembly instruction, that
-; LLVM cannot move after a call, nor remove when the same one was done before a call.
+; The conversions use an empty assembly instruction, that LLVM cannot move after a call,
+; nor remove when the same one was done before a call. The results of functions leave the
+; structures in [prepare_gc].
 define internal ptr @raw(ptr addrspace(1) %v) alwaysinline #1 {
   %r = call ptr asm sideeffect "", "=r,0"(ptr addrspace(1) %v) #1
   ret ptr %r
@@ -481,10 +620,6 @@ define internal ptr @raw(ptr addrspace(1) %v) alwaysinline #1 {
 define internal ptr addrspace(1) @val(ptr %p) alwaysinline #1 {
   %v = call ptr addrspace(1) asm sideeffect "", "=r,0"(ptr %p) #1
   ret ptr addrspace(1) %v
-}
-define internal ptr addrspace(1) @here(ptr addrspace(1) %v) alwaysinline #1 {
-  %r = call ptr addrspace(1) asm sideeffect "", "=r,0"(ptr addrspace(1) %v) #1
-  ret ptr addrspace(1) %r
 }
 
 define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
@@ -750,7 +885,7 @@ let print_llvm :
   in
   let header v =
     let p = set "getelementptr i64, %s %s, i64 -1" gc v in
-    if not parallel then set "load i64, %s %s" gc p else
+    if not parallel then set "load i64, %s %s, !tbaa !7" gc p else
       (* it is even, and gives the new address, if another thread has moved the block *)
       let w = set "load atomic i64, %s %s monotonic, align 8" gc p in
       choose ~prof:", !prof !3" (set "trunc i64 %s to i1" w) "i64" (fun () -> w) (fun () ->
@@ -822,7 +957,6 @@ let print_llvm :
       let i = if takes then i + 1 else i in
       let v = if takes || nb > 1 then set "extractvalue %s %s, %d" ty r i else r in
       if raw then set "bitcast double %s to i64" v
-      else if takes then set "call %s @here(%s %s) #1" gc gc v
       else v
     in
     let hp = if takes && own then set "extractvalue %s %s, 0" ty r else hp in
@@ -1066,12 +1200,14 @@ let print_llvm :
           let (hp, vs) = result env hp cl in
           let env = List.fold_left2 (fun env x v -> M.add x v env) env x vs in
           next ~hp ~reserved:false env
+       | Last(x,o)  ->
+          bind x (of_raw (set "call ptr @pml_last(ptr %s) #1" (raw (value env o))))
        | Write(x,o,fs) ->
           let fs = List.map (fun (i,o) -> (i, raw (value env o))) fs in
-          let p = set "call ptr @pml_old(ptr %s) #1" (raw (value env o)) in
-          List.iter (fun (i,v) ->
-            pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" p i v) fs;
-          bind ~reserved:false x (of_raw p)
+          let v = value env o in
+          List.iter (fun (i,r) ->
+            pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" (raw v) i r) fs;
+          bind ~reserved:false x v
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
        | Box(x,o)   -> alloc x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
@@ -1214,18 +1350,19 @@ let print_llvm :
           let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
           let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
-       | Length(x,o)    -> bind x (set "load i64, %s %s" gc (value env o))
+       | Length(x,o)    -> bind x (set "load i64, %s %s, !tbaa !7" gc (value env o))
        | Index_mark(x,o) ->
           next (M.add x (of_raw (set "call ptr @pml_index_mark(ptr %s) #1"
                                    (raw (value env o)))) env)
-       | First(x,o)     -> bind x (set "load i64, %s %s" gc (field (value env o) "1"))
+       | First(x,o)     ->
+          bind x (set "load i64, %s %s, !tbaa !7" gc (field (value env o) "1"))
        | Get_elem(xs,a,t,i) ->
           let t = value env t and i = numb env i in
           let data = field t (string_of_int (first_elem a)) in
           (match (a.elements, xs) with
            | (Numbers k, [x])  ->
               let p = set "getelementptr i%d, %s %s, i64 %s" k.bits gc data i in
-              let n = set "load i%d, %s %s" k.bits gc p in
+              let n = set "load i%d, %s %s, !tbaa !8" k.bits gc p in
               bind x (if k.bits = 64 then n else
                         set "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits n)
            | (Small n, [x])    ->
@@ -1254,6 +1391,12 @@ let print_llvm :
            | (Dynamic, [p;r]) ->
               pr "  call void @pml_put(ptr %s, i64 %s, ptr %s, i64 %s) #1\n" (raw t) i
                 (raw (value env p)) (numb env r)
+           | (Numbers k, [r]) ->
+              let data = field t (string_of_int (first_elem a)) in
+              let p = set "getelementptr i%d, %s %s, i64 %s" k.bits gc data i in
+              let n = numb env r in
+              let n = if k.bits = 64 then n else set "trunc i64 %s to i%d" n k.bits in
+              pr "  store i%d %s, %s %s, !tbaa !8\n" k.bits n gc p
            | _                ->
               let n = elem_bits a l in
               pr "  call void @pml_put_raw(ptr %s, i64 %d, i64 %s, i64 %d, i64 %s) #1\n"
@@ -2229,6 +2372,12 @@ let print : info -> out_channel -> unit = fun info ch ->
   in
   List.iter do_file files;
   let funs = List.rev !funs in
+  (* fewer functions allocate without the useless instructions *)
+  let sink_all funs =
+    let allocates = allocating funs in
+    List.map (fun f -> { f with code = sink allocates f.code }) funs
+  in
+  let funs = sink_all funs in
   let allocates = allocating funs in
   let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in
@@ -2240,6 +2389,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let nums = Hashtbl.fold (fun c () l -> match c with
     | CNum(_,n) when not (List.mem n l) -> n::l
     | _                                 -> l) closures [] in
+  let funs = add_last is_used funs in
   llvm_program allocates has_hp is_used parallel (index_bits info) nums funs (List.rev !main) ch
 
 (** {5 Main function} *)
@@ -2322,6 +2472,153 @@ let sink_addresses : string list -> string list = fun lines ->
   in
   if Hashtbl.length addresses = 0 then lines else List.concat_map line lines
 
+(** Definition of a structure that contains addresses, in the optimised code. *)
+type structure =
+  | Phi    of (string * string) list   (** values and blocks *)
+  | Insert of string * int * string    (** another structure, and a new field *)
+  | Choice of string * string * string (** condition, and two structures *)
+  | Result                             (** result of a function *)
+
+(** Divide a list at the commas that are not between parentheses. *)
+let split_commas s =
+  let n = String.length s in
+  let rec fn start depth i =
+    if i = n then [String.sub s start (n - start)] else
+      match s.[i] with
+      | '(' | '{' | '[' -> fn start (depth + 1) (i + 1)
+      | ')' | '}' | ']' -> fn start (depth - 1) (i + 1)
+      | ',' when depth = 0 -> String.sub s start (i - start) :: fn (i + 1) 0 (i + 1)
+      | _   -> fn start depth (i + 1)
+  in
+  List.map String.trim (fn 0 0 0)
+
+(** The GC only updates the addresses which are not in a structure. So the structures are
+    replaced by their fields, except to return them. The fields of the result of a function
+    are read just after the call. *)
+let remove_structures : string list -> string list = fun lines ->
+  let after s k = String.trim (String.sub s k (String.length s - k)) in
+  (* the content of the brackets at the beginning of [s], and what is after *)
+  let inside s =
+    let k = String.index s (if s.[0] = '{' then '}' else ']') in
+    (String.sub s 1 (k - 1), after s (k + 1))
+  in
+  (* [prefix ty rest], when [ty] is a structure with addresses *)
+  let operand prefix l =
+    let n = String.length prefix in
+    if String.length l > n && String.sub l 0 n = prefix && l.[n] = '{' then
+      let (ty, rest) = inside (after l n) in
+      if contains ty "ptr addrspace(1)" then Some (split_commas ty, rest) else None
+    else None
+  in
+  let definition l = match String.index_opt l '=' with
+    | Some i when l.[0] = '%' -> Some (String.trim (String.sub l 0 i), after l (i + 1))
+    | _                       -> None
+  in
+  let without ty v = after v (String.length ty) in
+  let table = Hashtbl.create 101 and names = Hashtbl.create 101 in
+  let find l =
+    let l = String.trim l in
+    match definition l with
+    | None       -> ()
+    | Some (x,d) ->
+       let add tys s = Hashtbl.replace table x (tys, s) in
+       match operand "phi " d with
+       | Some (tys, l) ->
+          let case c = match split_commas (fst (inside c)) with
+            | [v;b] -> (v, b)
+            | _     -> assert false
+          in
+          add tys (Phi (List.map case (split_commas l)))
+       | None ->
+       match operand "insertvalue " d with
+       | Some (tys, l) ->
+          (match split_commas l with
+           | [y; v; i] ->
+              let i = int_of_string i in add tys (Insert (y, i, without (List.nth tys i) v))
+           | _         -> assert false)
+       | None ->
+       if String.length d > 7 && String.sub d 0 7 = "select " && contains d "{" then
+         match split_commas (after d 7) with
+         | [c; a; b] ->
+            (match (operand "" a, operand "" b) with
+             | (Some (tys,a), Some (_,b)) -> add tys (Choice (c, a, b))
+             | _                          -> ())
+         | _         -> assert false
+  in
+  List.iter find lines;
+  let name x i = Printf.sprintf "%%part.%s.%d" (String.sub x 1 (String.length x - 1)) i in
+  let results = Hashtbl.create 101 in
+  let rec field tys x i =
+    if x.[0] = '{' then without (List.nth tys i) (List.nth (split_commas (fst (inside x))) i)
+    else if x.[0] <> '%' then x else
+      match Hashtbl.find_opt table x with
+      | Some (_, Insert (y,j,v))    -> if i = j then v else field tys y i
+      | Some (_, (Phi _ | Choice _)) -> name x i
+      | Some (_, Result) | None     ->
+         if not (List.mem_assoc i (Hashtbl.find_all results x)) then
+           Hashtbl.add results x (i, tys);
+         name x i
+  in
+  let type_name tys = "{ " ^ String.concat ", " tys ^ " }" in
+  (* the values without a name must keep their number *)
+  let removed x l = if x.[1] >= '0' && x.[1] <= '9' then [x ^ " = add i64 0, 0"] @ l else l in
+  let line l0 =
+    let l = String.trim l0 in
+    match operand "ret " l with
+    | Some (tys, x) when Hashtbl.mem table x ->
+       let add (r, i, l) ty =
+         let y = Printf.sprintf "%%return.%d" (new_id ()) in
+         (y, i + 1, Printf.sprintf "  %s = insertvalue %s %s, %s %s, %d" y (type_name tys) r ty
+                      (field tys x i) i :: l)
+       in
+       let (r, _, l) = List.fold_left add ("undef", 0, []) tys in
+       List.rev (Printf.sprintf "  ret %s %s" (type_name tys) r :: l)
+    | _ ->
+    match definition l with
+    | None       -> [l0]
+    | Some (x,d) ->
+       match (Hashtbl.find_opt table x, operand "extractvalue " d) with
+       | (Some (tys, Phi l), _)          ->
+          let part i ty =
+            let case (v,b) = Printf.sprintf "[ %s, %s ]" (field tys v i) b in
+            Printf.sprintf "  %s = phi %s %s" (name x i) ty
+              (String.concat ", " (List.map case l))
+          in
+          removed x (List.mapi part tys)
+       | (Some (tys, Choice (c,a,b)), _) ->
+          let part i ty =
+            Printf.sprintf "  %s = select %s, %s %s, %s %s" (name x i) c ty (field tys a i)
+              ty (field tys b i)
+          in
+          removed x (List.mapi part tys)
+       | (Some (_, Insert _), _)         -> removed x []
+       | (_, Some (tys, l))              ->
+          (match split_commas l with
+           | [y; i] ->
+              Hashtbl.replace names x (field tys y (int_of_string i)); removed x []
+           | _      -> assert false)
+       | _                               -> [l0]
+  in
+  let lines = List.concat_map line lines in
+  let rec rename x = match Hashtbl.find_opt names x with
+    | Some v -> map_names rename v
+    | None   -> x
+  in
+  let line l =
+    let is_removed = match definition l with
+      | Some (x,_) -> Hashtbl.mem names x
+      | None       -> false
+    in
+    let l = if is_removed || Hashtbl.length names = 0 then l else map_names rename l in
+    match definition (String.trim l) with
+    | Some (x,_) ->
+       let read (i, tys) =
+         Printf.sprintf "  %s = extractvalue %s %s, %d" (name x i) (type_name tys) x i in
+       l :: List.map read (Hashtbl.find_all results x)
+    | None       -> [l]
+  in
+  List.concat_map line lines
+
 (** Some calls do not need an entry in the tables of the GC, and would not be tail calls
     with one. This can only be said after the optimisations, because these calls may be
     inlined. *)
@@ -2341,7 +2638,8 @@ let prepare_gc src dst =
     try while true do
       let l = mark_leaf (input_line ic) in
       if l = "}" then
-        (List.iter print (sink_addresses (List.rev !func)); print l; func := [])
+        (List.iter print (sink_addresses (remove_structures (List.rev !func)));
+         print l; func := [])
       else func := l :: !func
     done with End_of_file ->
       List.iter print (List.rev !func); close_in ic; close_out ch

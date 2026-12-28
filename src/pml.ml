@@ -57,8 +57,8 @@ let files =
       , " Prints local configuration." )
     ; ( "--auto"
       , Typing. (
-        Arg.Tuple [Arg.Int (fun n -> default_auto_lvl.c <- n)
-                  ;Arg.Int (fun n -> default_auto_lvl.t <- n)
+        Arg.Tuple [Arg.Int (fun n -> default_auto_lvl.c <- Some n)
+                  ;Arg.Int (fun n -> default_auto_lvl.t <- Some n)
        ])
       , " Set the default level for automatic theorem proving. Two naturals: \
           maximum number of nested case analysis and number of let statement \

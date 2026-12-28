@@ -683,11 +683,13 @@ and any     = expr Any
 
 and verbosity = "verbose" => true ; "silent" => false
 
+and level = (n::int) => Some n ; "?" => None
+
 (* Set general parameters *)
 and set_param =
-    "auto" (c::int) (t::int)                => Ast.Alvl{t;c;verbose=None}
-  ; "auto" (c::int) (t::int) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
-  ; "auto" (v::verbosity)                   => Ast.Verbose_auto v
+    "auto" (c::level) (t::level)                => Ast.Alvl{t;c;verbose=None}
+  ; "auto" (c::level) (t::level) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
+  ; "auto" (v::verbosity)                       => Ast.Verbose_auto v
   ; "log"  (s::str_lit)      => Ast.Logs(s)
   ; "keep_intermediate"
            (b::bool)         => Ast.Keep(b)
@@ -698,6 +700,21 @@ let%parser check =
     ()  => Yes
   ; "?" => Maybe
   ; "¬" => No
+
+(* Settings that can be changed in a file. *)
+let get_settings () =
+  (* a copy, as the fields are mutable *)
+  (Typing.{ default_auto_lvl with v = default_auto_lvl.v },
+   !Equiv.keep_intermediate)
+
+let set_settings (Typing.{t;c;v}, keep) =
+  Typing.default_auto_lvl.t <- t;
+  Typing.default_auto_lvl.c <- c;
+  Typing.default_auto_lvl.v <- v;
+  Equiv.keep_intermediate := keep
+
+(* Those of the command line, computed before the first file is read. *)
+let default_settings = lazy (get_settings ())
 
 (* Toplevel item. *)
 let%parser rec toplevel =
@@ -848,9 +865,9 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   reset_constructors ();
   Env.start fn;
   let save = !Env.env in
-  let (save_log, save_auto, save_keep) =
-    (Log.get_enabled (),Typing.default_auto_lvl,!Equiv.keep_intermediate)
-  in
+  let save_log = Log.get_enabled () in
+  let save_settings = get_settings () in
+  set_settings (Lazy.force default_settings);
   Env.env := Env.empty;
   (* avoid timing of grammar compilation *)
   let _ = Grammar.compile entry in
@@ -862,10 +879,7 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Env.save_file fn;
   Env.env := save;
   Log.set_enabled save_log;
-  Typing.default_auto_lvl.t <- save_auto.t;
-  Typing.default_auto_lvl.c <- save_auto.c;
-  Typing.default_auto_lvl.v <- save_auto.v;
-  Equiv.keep_intermediate := save_keep
+  set_settings save_settings
 
 (* Handling the files. *)
 and handle_file : bool -> string -> unit = fun nodep fn ->

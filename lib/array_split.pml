@@ -40,15 +40,15 @@ val join_split : ∀a, ∀t∈array⟨uint64,a⟩, ∀m∈uint64,
     array_join (array_left t m) (array_right t m) ≡ t = fun t m { axiom }
 
 // Two arrays that are not empty, next to each other.
-type next⟨t:τ,u:τ⟩ = ((array_min t ≤ array_max t && array_min u ≤ array_max u) &&
+type adjacent⟨t:τ,u:τ⟩ = ((array_min t ≤ array_max t && array_min u ≤ array_max u) &&
     (array_max t < array_min u && array_max t + 1u64 =? array_min u)) ≡ true
-val inside_join : ∀a, ∀t u∈array⟨uint64,a⟩, next⟨t,u⟩ ⇒ ∀k∈uint64,
+val inside_join : ∀a, ∀t u∈array⟨uint64,a⟩, adjacent⟨t,u⟩ ⇒ ∀k∈uint64,
     inside (array_join t u) k ≡ (inside t k || inside u k) = fun t u h k { axiom }
-val get_join_left : ∀a, ∀t u∈array⟨uint64,a⟩, next⟨t,u⟩ ⇒ ∀k∈index⟨uint64,t⟩,
+val get_join_left : ∀a, ∀t u∈array⟨uint64,a⟩, adjacent⟨t,u⟩ ⇒ ∀k∈index⟨uint64,t⟩,
     array_get (array_join t u) k ≡ array_get t k = fun t u h k { axiom }
-val get_join_right : ∀a, ∀t u∈array⟨uint64,a⟩, next⟨t,u⟩ ⇒ ∀k∈index⟨uint64,u⟩,
+val get_join_right : ∀a, ∀t u∈array⟨uint64,a⟩, adjacent⟨t,u⟩ ⇒ ∀k∈index⟨uint64,u⟩,
     array_get (array_join t u) k ≡ array_get u k = fun t u h k { axiom }
-val min_join : ∀a, ∀t u∈array⟨uint64,a⟩, next⟨t,u⟩ ⇒
+val min_join : ∀a, ∀t u∈array⟨uint64,a⟩, adjacent⟨t,u⟩ ⇒
     array_min (array_join t u) ≡ array_min t = fun t u h { axiom }
-val max_join : ∀a, ∀t u∈array⟨uint64,a⟩, next⟨t,u⟩ ⇒
+val max_join : ∀a, ∀t u∈array⟨uint64,a⟩, adjacent⟨t,u⟩ ⇒
     array_max (array_join t u) ≡ array_max u = fun t u h { axiom }

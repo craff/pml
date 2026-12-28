@@ -44,7 +44,7 @@ val exists : ∀a, (a ⇒ bool) ⇒ list⟨a⟩ → bool =
     }
   }
 
-val peirce : ∀a b, ((a → b) ⇒ a) ⇒ a =
+val peirce : ∀a b, ((a → b) ⇒ a) → a =
   fun x {
     save k { x (fun y { restore k y }) }
   }
@@ -52,13 +52,13 @@ val peirce : ∀a b, ((a → b) ⇒ a) ⇒ a =
 // Usual definition of logical negation
 type neg⟨a⟩ = a → ∀x, x
 
-val dneg_elim : ∀a, (neg⟨a⟩ ⇒ ∀x, x)  ⇒ a =
+val dneg_elim : ∀a, (neg⟨a⟩ ⇒ ∀x, x)  → a =
   peirce
 
 // Disjoint sum of two types (logical disjunction)
 type either⟨a,b⟩ = [InL of a ; InR of b]
 
-val excl_mid : ∀a, {} ⇒ either⟨a, neg⟨a⟩⟩ =
+val excl_mid : ∀a, {} → either⟨a, neg⟨a⟩⟩ =
   fun _ {
     save k { InR[fun x { restore k InL[x] }] }
   }

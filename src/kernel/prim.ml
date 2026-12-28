@@ -9,7 +9,8 @@ type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | Array of array_op
 
 (** Operations on arrays, which have two bounds. The type of the indexes is the kind for
-    [Make], [Init] and [New], and it is the one of the array for the others. *)
+    [Make], [Init], [New], [Left] and [Right], and it is the one of the array for the
+    others. *)
 and array_op =
   | Make         (** from the bounds and an element *)
   | Init         (** from the bounds and a function *)
@@ -19,6 +20,8 @@ and array_op =
   | In           (** is an index between them ? *)
   | Get | Set
   | Map          (** first the function *)
+  | Left | Right (** the elements before an index, and the other ones *)
+  | Join         (** the elements of two arrays, with the indexes of the first one *)
 
 type result =
   | Numb of int64
@@ -39,10 +42,12 @@ let ops =
 
 (** The operations that create an array, and the others, for all the types of indexes. *)
 let array_new = [ ("array_make", Array Make) ; ("array_init", Array Init)
-                ; ("array_new", Array New) ]
+                ; ("array_new", Array New) ; ("array_left", Array Left)
+                ; ("array_right", Array Right) ]
 let array_ops =
   [ ("array_min", Array Min) ; ("array_max", Array Max) ; ("array_in", Array In)
-  ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map) ]
+  ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map)
+  ; ("array_join", Array Join) ]
 
 let ops_of k =
   (if k = u64 then [("to_nat", To_nat)] else [])

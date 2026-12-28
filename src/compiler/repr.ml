@@ -23,6 +23,7 @@ type place =
   (** of the function with this argument, or value given to this continuation *)
   | Field  of Flow.t * string     (** of a record, or a constructor *)
   | Elem   of int                 (** elements of the arrays built or used here *)
+  | Index  of int                 (** and their indexes *)
   | Other  of int
 
 (** Elements of the arrays that a part of the program may use. *)
@@ -34,7 +35,9 @@ type elements =
 
 type array =
   { elements : elements
-  ; first    : bool  (** is the first index in the block ? Otherwise this is 0 *) }
+  ; first    : bool  (** is the first index in the block ? Otherwise this is 0 *)
+  ; index    : Prim.kind option
+  (** Type of the indexes, if we know it. This is always in the header. *) }
 
 type t =
   { field  : Flow.t -> string -> kind
@@ -113,7 +116,7 @@ let rec compute info calls links arrays =
     | _                               -> ()
   in
   List.iter link links;
-  List.iter (fun (i,j) -> same (Elem i) (Elem j)) arrays;
+  List.iter (fun (i,j) -> same (Elem i) (Elem j); same (Index i) (Index j)) arrays;
   (* where each array is built and used *)
   let built = ref [] and used = ref [] in
   let firsts = ref [] and maps = ref [] in
@@ -137,6 +140,7 @@ let rec compute info calls links arrays =
     | Rec(k,fs) ->
        other p; List.iter (fun (i,v) -> valu (Field(k, Hashtbl.find labels (k,i))) v) fs
     | Tab(i,k,n,l) ->
+       number (Index i) k;
        if l <> [] then (let q = fresh () in valu q (Num(k,n)); firsts := (i,q) :: !firsts);
        other p; built := (i,p) :: !built; List.iter (valu (Elem i)) l
   and array p i kd o vs k =
@@ -146,6 +150,7 @@ let rec compute info calls links arrays =
       List.iter (fun (l : lam) -> arg (Var_ l.arg.id); flow (Result l.arg.id) res)
         (calls.funs k)
     in
+    if o = Prim.Make || o = Prim.Init then number (Index i) kd;
     match ((o : Prim.array_op), vs) with
     | (Make, [lo;_;x])  ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
@@ -153,12 +158,13 @@ let rec compute info calls links arrays =
     | (Init, [lo;_;f])  ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
        build (); valu (fresh ()) f; call (fun p -> number p kd; nonzero := p :: !nonzero) (Elem i)
-    | ((Min | Max), [t]) -> use t; number p kd; nonzero := p :: !nonzero
+    | ((Min | Max), [t]) -> use t; flow (Index i) p; nonzero := p :: !nonzero
     | (Get, t::_)       -> use t; flow (Elem i) p
     | (Set, [t;_;x])    -> build (); use t; valu (Elem i) x
     | (Map, [f;t])      ->
        (* the numbers of the new array are the opposite *)
        other p; built := (-i,p) :: !built; maps := (i,-i) :: !maps;
+       same (Index i) (Index (-i));
        use t; valu (fresh ()) f; call (fun p -> flow (Elem i) p) (Elem (-i))
     | (In, t::_::bools) -> use t; List.iter (valu p) bools
     | _                 -> assert false
@@ -257,7 +263,8 @@ let rec compute info calls links arrays =
            Small (width (List.fold_left max 0 ns))
         | _                                             -> Values
       in
-      { elements; first = List.mem (index i) first }
+      let index_kind = match kind (Index i) with Some (Raw k) -> Some k | _ -> None in
+      { elements; first = List.mem (index i) first; index = index_kind }
   in
   let (arg, result) = conventions info calls kind in
   let inner (l : lam) = kind (Result l.arg.id) in

@@ -204,7 +204,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
 (* Operation on arrays. The functions are applied to the indexes in increasing order. *)
 and array k o l p =
   let rec to_array v = match v with
-    | VArry(_,n,t) -> (n, t)
+    | VArry(k,n,t) -> (k, n, t)
     | VVdef(d)     -> to_array (Lazy.force d.value_eval)
     | _            -> runtime_error "not an array"
   in
@@ -223,27 +223,27 @@ and array k o l p =
   in
   (* the bounds of an empty array are 1 and 0 *)
   let make i t = VArry(k, (if t = [||] then 1L else i), t) in
-  let numb n = VNumb(k, Prim.wrap k n) in
+  let numb k n = VNumb(k, Prim.wrap k n) in
   let apply f v = eval (TAppl(Flow.App(p,"array"), TValu f, TValu v)) SEpsi in
   match (o, l) with
   | (Prim.Make, [i;j;v]) ->
      let (i,j) = (to_numb i, to_numb j) in make i (Array.make (size i j) v)
   | (Prim.Init, [i;j;f]) ->
      let (i,j) = (to_numb i, to_numb j) in
-     let fn n = apply f (numb (Int64.add i (Int64.of_int n))) in
+     let fn n = apply f (numb k (Int64.add i (Int64.of_int n))) in
      make i (Array.init (size i j) fn)
-  | (Prim.Min, [t])      -> numb (fst (to_array t))
+  | (Prim.Min, [t])      -> let (k, n, _) = to_array t in numb k n
   | (Prim.Max, [t])      ->
-     let (n, t) = to_array t in numb (Int64.add n (Int64.of_int (Array.length t - 1)))
+     let (k, n, t) = to_array t in numb k (Int64.add n (Int64.of_int (Array.length t - 1)))
   | (Prim.In, [t;i])     ->
-     let (n, t) = to_array t in
+     let (_, n, t) = to_array t in
      let c = if inside n t (to_numb i) then "true" else "false" in
      VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))
-  | (Prim.Get, [t;i])    -> let (n, t) = to_array t in t.(index n t (to_numb i))
+  | (Prim.Get, [t;i])    -> let (_, n, t) = to_array t in t.(index n t (to_numb i))
   | (Prim.Set, [t;i;v])  ->
-     let (n, t) = to_array t in
+     let (k, n, t) = to_array t in
      let t = Array.copy t in t.(index n t (to_numb i)) <- v; VArry(k, n, t)
-  | (Prim.Map, [f;t])    -> let (n, t) = to_array t in VArry(k, n, Array.map (apply f) t)
+  | (Prim.Map, [f;t])    -> let (k, n, t) = to_array t in VArry(k, n, Array.map (apply f) t)
   | _                    -> runtime_error "invalid operation"
 
 

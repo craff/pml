@@ -16,11 +16,11 @@ val rec digits : nat ⇒ uint64 ⇒ {} = fun k n {
 val show_u64 : uint64 ⇒ {} = fun n { print "b"; digits 64 n; print " " }
 
 // Booleans: one bit for each element, and indexes of type int32.
-type bits = primitive⟨int32_array, bool⟩
+type bits = primitive⟨array, int32, bool⟩
 val bits_make : int32 ⇒ int32 ⇒ bool ⇒ bits = primitive int32_array_make
-val bits_in : bits ⇒ int32 ⇒ bool = primitive int32_array_in
-val bits_get : ∀t∈bits, (∃i, i∈(int32 | bits_in t i)) ⇒ bool = primitive int32_array_get
-val bits_set : ∀t∈bits, (∃i, i∈(int32 | bits_in t i)) ⇒ bool ⇒ bits = primitive int32_array_set
+val bits_in : bits ⇒ int32 ⇒ bool = primitive array_in
+val bits_get : ∀t∈bits, (∃i, i∈(int32 | bits_in t i)) ⇒ bool = primitive array_get
+val bits_set : ∀t∈bits, (∃i, i∈(int32 | bits_in t i)) ⇒ bool ⇒ bits = primitive array_set
 val rec bits_show : nat ⇒ bits ⇒ int32 ⇒ {} = fun k t i {
   case k {
     Zero → print "\n"
@@ -35,12 +35,12 @@ val _ : {} = bits_show 45 b -22i32
 val _ : {} = bits_show 45 b2 -22i32
 
 // Bytes.
-type bytes = primitive⟨uint64_array, uint8⟩
+type bytes = primitive⟨array, uint64, uint8⟩
 val bytes_init : (uint64 ⇒ uint8) ⇒ bytes = fun f { primitive uint64_array_init 0u64 19u64 f }
-val bytes_in : bytes ⇒ uint64 ⇒ bool = primitive uint64_array_in
+val bytes_in : bytes ⇒ uint64 ⇒ bool = primitive array_in
 val bytes_get : ∀t∈bytes, (∃i, i∈(uint64 | bytes_in t i)) ⇒ uint8 =
-  primitive uint64_array_get
-val bytes_map : (uint8 ⇒ uint8) ⇒ bytes ⇒ bytes = primitive uint64_array_map
+  primitive array_get
+val bytes_map : (uint8 ⇒ uint8) ⇒ bytes ⇒ bytes = primitive array_map
 val to8 : uint64 ⇒ uint8 = primitive uint64_to_uint8
 val of8 : uint8 ⇒ uint64 = primitive uint8_to_uint64
 val rec sum : nat ⇒ uint64 ⇒ uint64 ⇒ bytes ⇒ uint64 = fun k i acc t {
@@ -53,12 +53,12 @@ val _ : {} = show_u64 (sum 30 0u64 0u64 bs)
 val _ : {} = show_u64 (sum 30 0u64 0u64 (bytes_map (fun x { x +₈ x }) bs)); print "\n"
 
 // From an array of integers to an array of blocks.
-type nats = primitive⟨uint64_array, nat⟩
+type nats = primitive⟨array, uint64, nat⟩
 val nats_of : bytes ⇒ nats = fun t {
-  primitive uint64_array_map (fun x { if (x : uint8) =?₈ 0u8 { 3 } else { 2 } }) t }
-val nats_in : nats ⇒ uint64 ⇒ bool = primitive uint64_array_in
+  primitive array_map (fun x { if (x : uint8) =?₈ 0u8 { 3 } else { 2 } }) t }
+val nats_in : nats ⇒ uint64 ⇒ bool = primitive array_in
 val nats_get : ∀t∈nats, (∃i, i∈(uint64 | nats_in t i)) ⇒ nat =
-  primitive uint64_array_get
+  primitive array_get
 val _ : {} = let t = nats_of bs;
   if nats_in t 0u64 { println_nat (nats_get t 0u64) } else { {} };
   if nats_in t 1u64 { println_nat (nats_get t 1u64) } else { {} };
@@ -66,12 +66,12 @@ val _ : {} = let t = nats_of bs;
 
 // Integers and other values in the same array: the integers are put in blocks.
 type any = ∃a:ο, a
-type anys = primitive⟨uint64_array, any⟩
-val anys_in : anys ⇒ uint64 ⇒ bool = primitive uint64_array_in
-val anys_get : ∀t∈anys, (∃i, i∈(uint64 | anys_in t i)) ⇒ any = primitive uint64_array_get
+type anys = primitive⟨array, uint64, any⟩
+val anys_in : anys ⇒ uint64 ⇒ bool = primitive array_in
+val anys_get : ∀t∈anys, (∃i, i∈(uint64 | anys_in t i)) ⇒ any = primitive array_get
 val anys_set : ∀t∈anys, (∃i, i∈(uint64 | anys_in t i)) ⇒ any ⇒ anys =
-  primitive uint64_array_set
-val anys_map : (any ⇒ any) ⇒ anys ⇒ anys = primitive uint64_array_map
+  primitive array_set
+val anys_map : (any ⇒ any) ⇒ anys ⇒ anys = primitive array_map
 val rec count : nat ⇒ uint64 ⇒ anys ⇒ nat = fun k i t {
   case k { Zero → 0 | S[k] → if anys_in t i { S[count k (i + 1u64) t] } else { 0 } }
 }

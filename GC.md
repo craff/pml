@@ -54,7 +54,8 @@ The *arrays* have their own kind and another header:
     1 bit    is there a word with the first index? Otherwise it is 0
     2 bits   free
     4 bits   representation of the elements: values, type of the integers, or both
-    48 bits  number of words
+    4 bits   type of the indexes, for the programs that use several ones
+    44 bits  number of words
 
 The block contains the number of elements, possibly the first index, and the elements.
 Integers have their own size, and constructors without argument use 1, 2, 4 or 8 bits when

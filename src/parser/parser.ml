@@ -11,6 +11,7 @@ open Raw
 open Priority
 
 exception Unexpected_success of strloc
+exception Missing_warning of strloc
 
 let timed     = ref false
 let recompile = ref false
@@ -105,6 +106,7 @@ let _type_    = Keyword.create "type"
 let _use_     = Keyword.create "use"
 let _using_   = Keyword.create "using"
 let _val_     = Keyword.create "val"
+let _warning_ = Keyword.create "warning"
 
 (* Identifiers. *)
 
@@ -750,6 +752,10 @@ let%parser rec toplevel =
   ; _set_ (l::set_param)
       => (fun () -> Glbl_set l)
 
+  (* A definition that must print a warning, which is not shown. *)
+  ; _warning_ (s::str_lit) (d::toplevel)
+      => (fun () -> Warning(in_pos s_pos s, d ()))
+
   ; _infix_ '(' (s::infix_re) ')' '=' (name::id)
       (hiho::~? [false] ("⟨" "⟩"=>true))
       "priority" (prio::float)
@@ -849,6 +855,10 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
         | Keep s      -> Equiv.keep_intermediate := s
       end;
       memo
+  | Warning(s,top) ->
+     let (memo, seen) = with_warning s.elt (fun () -> interpret nodep memo top) in
+     if not seen then raise (Missing_warning s);
+     memo
   | Infix(sym,infix) ->
      add_infix sym infix;
      memo

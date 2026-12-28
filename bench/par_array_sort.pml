@@ -8,6 +8,7 @@ include lib.uint64_order
 include lib.array
 include lib.index
 include lib.array_stable_sort
+include lib.merge_arrays
 
 val leq_total64 : ∀x y∈uint64, x ≤ y || y ≤ x = fun x y {
   if x ≤ y { qed } else { use not_leq x y {}; qed } }
@@ -18,27 +19,10 @@ type table = array⟨uint64,uint64⟩
 val get : table ⇒ uint64 ⇒ uint64 = fun t i {
   if inside t i { array_get t i } else { 0u64 } }
 
-// Merge a from i and b from j in t. The loops stop after 1024 n + m steps, for
-// termination.
 val steps : nat = to_nat 1024u64
 val rounds : nat = to_nat 4096u64
-val rec merge_from : nat ⇒ nat ⇒ table ⇒ table ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table =
-  fun n m a b t i j {
-    case m {
-      Zero → case n { Zero → t | S[n] → merge_from n steps a b t i j }
-      S[m] →
-        let k = i + j;
-        if inside t k {
-          if inside a i && (if inside b j { get a i ≤ get b j } else { true }) {
-            merge_from n m a b (array_update t k (get a i)) (i + 1u64) j
-          } else {
-            merge_from n m a b (array_update t k (get b j)) i (j + 1u64)
-          }
-        } else { t }
-    }
-  }
 
-close to_nat steps rounds merge_from stable_sort
+close to_nat steps rounds merge stable_sort
 
 // Sort the size elements of t from the index i.
 val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i size {
@@ -48,7 +32,7 @@ val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i siz
       let half = size / 2u64;
       let a = parallel { par_sort d t i half };
       let b = par_sort d t (i + half) half;
-      merge_from rounds 0 (force a) b (array_make 0u64 (size - 1u64) 0u64) 0u64 0u64
+      merge by_value.cmp (force a) b
   }
 }
 

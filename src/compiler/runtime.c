@@ -98,6 +98,22 @@ static inline void push(stack *s, word w) {
   s->data[s->nb++] = w;
 }
 
+static int compare_pairs(const void *a, const void *b) {
+  const word *p = a, *q = b;
+  return p[0] != q[0] ? (p[0] < q[0] ? -1 : 1) : (p[1] > q[1]) - (p[1] < q[1]);
+}
+/* Remove the duplicates in a stack of pairs. */
+static void unique_pairs(stack *s) {
+  size_t n = 0;
+  qsort(s->data, s->nb / 2, 2 * sizeof(word), compare_pairs);
+  for (size_t i = 0; i < s->nb; i += 2) {
+    if (n && !compare_pairs(s->data + i, s->data + n - 2)) continue;
+    s->data[n++] = s->data[i];
+    s->data[n++] = s->data[i + 1];
+  }
+  s->nb = n;
+}
+
 #define CLASSES 34            /* sizes of the small blocks of the major heap */
 
 /* Frame of a function compiled by LLVM, where it calls the next one: return address of
@@ -152,6 +168,7 @@ struct thread {
   stack grey;                 /* lazy values of the major heap with a young result */
   stack results;              /* their new results */
   stack fields;               /* major blocks, and positions of their young fields */
+  size_t max_fields;          /* length of [fields] that needs a search of duplicates */
   stack lazys;                /* constant lazy values that have been computed */
   val *tasks;                 /* circular list of tasks */
   long first, last;           /* only the thread itself changes [last] */
@@ -1127,6 +1144,11 @@ static void collect(thread *t, size_t need) {
     t->fields.data[n++] = j;
   }
   t->fields.nb = n;
+  /* a field that is often written may be several times in the list */
+  if (n > t->max_fields) {
+    unique_pairs(&t->fields);
+    t->max_fields = 2 * t->fields.nb + 1024;
+  }
   /* a heap filled by half, because of another thread, says nothing about the size */
   if (gc.dynamic && from >= t->size / 2)
     t->size = trichotomy(t, t->size,
@@ -1379,19 +1401,24 @@ static void set_lazy(val v, val r) {
   }
 }
 
+static inline int is_young(val v) { return !IS_ATOMIC(v) && v && in_minor(v); }
+
 /* The program does not use the field [i] of [u] any more, and only this thread can reach
    [u]. The blocks of the major heap do not point to minor heaps, except when they are in
    [fields], which is only used with one thread. */
 static void write_field(val u, long i, val r) {
-  if (!IS_ATOMIC(r) && r && in_minor(r) && (!in_minor(u) || foreign(r))) {
+  if (is_young(r) && (!in_minor(u) || foreign(r))) {
     if (world.nb > 1) r = promote(r);
-    else {
+    else if (!is_young(LOAD(F(u) + i))) {  /* otherwise it is already in the list */
       push(&self.fields, (word)u);
       push(&self.fields, i);
     }
   }
-  if (!in_minor(u)) shade(LOAD(F(u) + i));
-  SET(F(u) + i, r);
+  if (in_minor(u)) F(u)[i] = r;
+  else {                      /* the major GC may read it at the same time */
+    shade(LOAD(F(u) + i));
+    SET(F(u) + i, r);
+  }
 }
 
 /* The global variables are only written once, and any thread can read them. */

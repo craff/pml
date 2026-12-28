@@ -143,8 +143,8 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
              let t = arr 0 in
              let i = index t (numb 1) in
              get (if 0 <= i && i < Array.length t.cells then 2 else 3)
-          | Get     -> let t = arr 0 in cell t (index t (numb 1))
-          | Set     ->
+          | Get | Get_part -> let t = arr 0 in cell t (index t (numb 1))
+          | Set | Set_part ->
              let t = arr 0 in
              let i = index t (numb 1) in
              if reuse (List.hd vs) = None then
@@ -173,6 +173,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
                VTab { t with cells = Array.append t.cells u.cells
                            ; age = Array.append t.age u.age }
              else table t.lo (Array.append (cells t) (cells u))
+          | Whole   -> VTab (arr 0)
           | Map     -> let t = arr 1 in table t.lo (Array.map (call (get 0)) (cells t)))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in

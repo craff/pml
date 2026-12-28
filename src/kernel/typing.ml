@@ -1018,7 +1018,7 @@ let rec subtype =
           ignore (prove_goals ctx (List.rev cs) t a);
           Sub_Prod(ps)
       (* Arrays. *)
-      | (Arra(i1,a1), Arra(i2,a2)) when t_is_val ->
+      | (Arra(s1,i1,a1), Arra(s2,i2,a2)) when t_is_val && (s1 = s2 || s2 = Prim.Part) ->
           if not (eq_expr i1 i2) then subtype_msg a.pos "The types of the indexes are different";
           let ctx = local_concls (prove_goals ctx [] t a) in
           gen_subtype ctx a1 a2
@@ -1902,7 +1902,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
          try
            let (c, ctx) = learn_neg_equivalences ctx v None c in
            let a = new_uvar ctx P in
-           let p = subtype ctx t (none (Arra(none (Mach k),a))) c in
+           let p = subtype ctx t (none (Arra(Prim.Array_,none (Mach k),a))) c in
            Typ_Oper(p, List.map (fun v -> type_valu ctx v a) vs)
          with Contradiction ->
            warn_unreachable ctx t;
@@ -2123,11 +2123,12 @@ and bool_type pos =
 
 and type_array ctx t k o vs c =
   let i = match o with
-    | Prim.(Make | Init | New | Left | Right) -> none (Mach k)
+    | Prim.(Make | Init | New | Left | Right | Join) -> none (Mach k)
     | _                     -> new_uvar ctx P
   in
   let a = new_uvar ctx P in
-  let array a = none (Arra(i,a)) in
+  let array a = none (Arra(Prim.Array_,i,a)) in
+  let part = none (Arra(Prim.Part,i,a)) in
   let tt = none (Valu(none (Cons(none "true", none (Reco A.empty))))) in
   let test o l = Equiv(none (Oper(k, o, l)), true, tt) in
   (* The functions are called several times, but their continuation cannot be: the array
@@ -2145,6 +2146,8 @@ and type_array ctx t k o vs c =
         (leq x (box hi))))
   in
   let index t x = none (Rest(i, test (Prim.Array Prim.In) [t; x])) in
+  let bound o t x a =
+    none (Rest(a, Equiv(none (Oper(k, Prim.Array o, [t])), true, none (Valu x)))) in
   let (res, types) = match (o, vs) with
     | (Prim.Make, _)          -> (array a, [i; i; a])
     | (Prim.Init, [lo;hi;_])  -> (array a, [i; i; func (between lo hi) a])
@@ -2155,8 +2158,16 @@ and type_array ctx t k o vs c =
     | (Prim.In, _)            -> (bool_type t.pos, [array a; i])
     | (Prim.Get, [t;x])       -> (a, [array a; index t x])
     | (Prim.Set, [t;x;_])     -> (array a, [array a; index t x; a])
-    | (Prim.(Left | Right), _) -> (array a, [array a; i])
-    | (Prim.Join, _)          -> (array a, [array a; array a])
+    | (Prim.Get_part, [t;x])  -> (a, [part; index t x])
+    | (Prim.Set_part, [t;x;_]) -> (part, [part; index t x; a])
+    | (Prim.(Left | Right), _) -> (part, [part; i])
+    | (Prim.Join, [t;u;lo;m;hi]) ->
+       let before = none (Oper(k, Prim.Sub, [m; none (Numb(k,1L))])) in
+       let m' = none (Rest(i, Equiv(none (Oper(k, Prim.Array Prim.Max, [t])), true, before))) in
+       let m' = none (Rest(m', test Prim.Leq [lo; m])) in
+       (part, [part; part; bound Prim.Min t lo i; bound Prim.Min u m m'; bound Prim.Max u hi i])
+    | (Prim.Whole, [t;lo;hi]) ->
+       (array a, [part; bound Prim.Min t lo i; bound Prim.Max t hi i])
     | (Prim.Map, _)           -> let b = new_uvar ctx P in (array b, [func a b; array a])
     | _                       -> assert false
   in

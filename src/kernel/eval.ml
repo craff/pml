@@ -228,6 +228,9 @@ and array k o l p =
   match (o, l) with
   | (Prim.Make, [i;j;v]) ->
      let (i,j) = (to_numb i, to_numb j) in make i (Array.make (size i j) v)
+  | (Prim.New, [t;i;j])  ->
+     let _ = to_array t in
+     let (i,j) = (to_numb i, to_numb j) in make i (Array.make (size i j) VScis)
   | (Prim.Init, [i;j;f]) ->
      let (i,j) = (to_numb i, to_numb j) in
      let fn n = apply f (numb k (Int64.add i (Int64.of_int n))) in

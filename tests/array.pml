@@ -66,3 +66,8 @@ val ¬ bad10 : ∀a, array⟨uint64,a⟩ ⇒ array⟨int32,a⟩ = fun t { t }
 val ¬ bad11 : ∀a, array⟨uint64,a⟩ ⇒ int32 = fun t { array_min t }
 val ¬ bad12 : ∀i, ∀t∈array⟨i,nat⟩, i ⇒ nat = fun t k { array_get t k }
 val ¬ bad13 : ∀i, i ⇒ i ⇒ array⟨i,nat⟩ = fun lo hi { array_make lo hi 0 }
+
+// The elements of a new array are not known.
+val n1 : array⟨uint64,any⟩ = array_new t 0u64 3u64
+val ¬ bad9 : array⟨uint64,nat⟩ = array_new t 0u64 3u64
+val ¬ bad10 : array_get (array_new t 0u64 3u64) 0u64 ≡ 3 = qed

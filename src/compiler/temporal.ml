@@ -253,7 +253,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match o with
         | Get                     -> share dest "element of an array"
         | Min | Max | In          -> dest.shape <- Other
-        | Make | Init | Set | Map -> dest.shape <- join dest.shape (Block array));
+        | Make | Init | New | Set | Map -> dest.shape <- join dest.shape (Block array));
        let (arrays, others) = match (o, vs) with
          | (Map, [f;t])       -> ([t], [f])
          | ((Make | Init), _) -> ([], vs)
@@ -264,7 +264,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
          | (Set, Var _) when List.mem_assq t !(info.updates) ->
             constructions := { value = t; node = k; con = None; block = array; fields = []
                              ; time = tick (); path = branch; env; fn; dest } :: !constructions
-         | ((Min | Max | In), Var _)                         -> ()
+         | ((Min | Max | In | New), Var _)                   -> ()
          | _                                                 ->
             read fn env branch loc t [(elements, [], point ())]
        in

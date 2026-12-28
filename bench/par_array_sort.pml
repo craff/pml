@@ -1,5 +1,5 @@
 // Merge sort of arrays of 2^22 machine integers. The pieces are sorted in parallel with
-// the sort of lib/array_stable_sort.pml, and then merged two by two in new arrays.
+// the sort of lib/array_stable_sort.pml, and then merged two by two, also in parallel.
 include lib.bool
 include lib.nat
 include lib.order
@@ -8,7 +8,7 @@ include lib.uint64_order
 include lib.array
 include lib.index
 include lib.array_stable_sort
-include lib.merge_arrays
+include lib.par_merge
 
 val leq_total64 : ∀x y∈uint64, x ≤ y || y ≤ x = fun x y {
   if x ≤ y { qed } else { use not_leq x y {}; qed } }
@@ -22,7 +22,7 @@ val get : table ⇒ uint64 ⇒ uint64 = fun t i {
 val steps : nat = to_nat 1024u64
 val rounds : nat = to_nat 4096u64
 
-close to_nat steps rounds merge stable_sort
+close to_nat steps rounds par_merge stable_sort
 
 // Sort the size elements of t from the index i.
 val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i size {
@@ -32,7 +32,7 @@ val rec par_sort : nat ⇒ table ⇒ uint64 ⇒ uint64 ⇒ table = fun d t i siz
       let half = size / 2u64;
       let a = parallel { par_sort d t i half };
       let b = par_sort d t (i + half) half;
-      merge by_value.cmp (force a) b
+      par_merge d by_value.cmp (force a) b
   }
 }
 

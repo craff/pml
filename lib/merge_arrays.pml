@@ -18,7 +18,7 @@ val first_is : ∀a, (a ⇒ a ⇒ bool) ⇒ array⟨uint64,a⟩ ⇒ array⟨uint
     else { false } }
 
 // This element. The first one of [s] is only used if there are no more elements.
-val next : ∀a, ∀s∈array⟨uint64,a⟩, inside s (array_min s) ⇒ array⟨uint64,a⟩ ⇒ bool ⇒
+val element : ∀a, ∀s∈array⟨uint64,a⟩, inside s (array_min s) ⇒ array⟨uint64,a⟩ ⇒ bool ⇒
     uint64 ⇒ uint64 ⇒ a =
   fun s hs t b i j {
     if b { if inside s i { array_get s i } else { array_get s (array_min s) } }
@@ -36,7 +36,7 @@ val rec merge_from : ∀a, (a ⇒ a ⇒ bool) ⇒ ∀s∈array⟨uint64,a⟩, in
   fun cmp s hs t lo hi r n d k i j hn h {
     use fits_part lo hi r k d {};
     let b = first_is cmp s t i j;
-    let x = next s hs t b i j;
+    let x = element s hs t b i j;
     use min_part r k x; use max_part r k x;
     let r' = part_update r k x;
     if d =? 0u64 { r' } else {
@@ -77,7 +77,7 @@ val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,
     let a such that s : array⟨uint64,a⟩;
     use fits_part lo hi r k d {};
     let b = first_is cmp s t i j;
-    let x = next s hs t b i j;
+    let x = element s hs t b i j;
     use min_part r k x; use max_part r k x;
     let r' = part_update r k x;
     if d =? 0u64 {
@@ -104,7 +104,7 @@ val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,
     }
   }
 
-close merge_from merge_filled first_is next to_nat
+close merge_from merge_filled first_is element to_nat
 
 // The array of [a], from a part which is filled.
 val array_of_part : ∀a, ∀r∈part⟨any⟩, ∀lo hi∈uint64, bounds⟨r,lo,hi⟩ ⇒ lo ≤ hi ⇒

@@ -384,6 +384,20 @@ This is the same for `update t (array_set t i x)`: all the elements are consider
 field, and the bounds do not change. If the representation of the array does not accept the
 new element, the result is a new array.
 
+**Parts of an array.** A part given by `part_left` or `part_right` is the same block as the
+whole array: nothing is allocated, and the bounds of the part are only known by the proofs.
+If a program cuts arrays and writes in their parts, these arrays are always in the major heap,
+so they do not move, and two threads can write in two parts. The cuts are between two bytes,
+which is proved (`aligned` in `lib/array_part.pml`), because small elements may use less than
+8 bits. All the elements have the same representation. `part_join` only copies the elements if
+the two parts are not in the same block. The analysis of the updates considers the two parts
+for the same cut as two different fields.
+
+**Updates in a task.** `parallel t` can write in the block of a variable of `t`, if the rest of
+the program does not use the variable after the creation of the task. The task may copy the
+block at any time, so the other threads do not write in it either. The result may also be
+updated, if the task is only forced once.
+
 **Lazy values** are the only blocks that change while several threads can reach them. A
 block and its copy must have the same result, even if a thread writes while another one
 copies:

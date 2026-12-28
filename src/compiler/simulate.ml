@@ -122,13 +122,14 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
        let arr i = match get i with VTab t -> t | _ -> raise (Stop "bad array") in
        let call f v = apply f [v] (fun v -> v) in
        let make lo t = table (if t = [||] then 1L else lo) t in
-       let size () = Int64.to_int (Prim.size kd (numb 0) (numb 1)) in
+       let size i = Int64.to_int (Prim.size kd (numb i) (numb (i+1))) in
        let index t i = Int64.to_int (Int64.sub i t.lo) in
        k (match o with
-          | Make    -> make (numb 0) (Array.make (size ()) (get 2))
+          | Make    -> make (numb 0) (Array.make (size 0) (get 2))
+          | New     -> ignore (arr 0); make (numb 1) (Array.make (size 1) VUnit)
           | Init    ->
              let f i = call (get 2) (VNum (Int64.add (numb 0) (Int64.of_int i))) in
-             make (numb 0) (Array.init (size ()) f)
+             make (numb 0) (Array.init (size 0) f)
           | Min     -> VNum (arr 0).lo
           | Max     ->
              let t = arr 0 in VNum (Int64.add t.lo (Int64.of_int (Array.length t.cells - 1)))

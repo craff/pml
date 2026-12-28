@@ -120,8 +120,10 @@ the statepoints are added (see `sink_addresses` in `compile.ml`).
 **What LLVM may do.** Before the statepoints are added, LLVM does not know that a call
 moves the blocks. It must never move an address after a call in another form than a value
 of the address space 1: an integer, a C pointer, or a field of a structure. The
-conversions, and the results of functions, use an empty assembly instruction which cannot
-be moved.
+conversions use an empty assembly instruction which cannot be moved. The structures, which
+are the results of functions, are replaced by their fields after the optimisations (see
+`remove_structures`). LLVM also knows that the headers and the bounds of the arrays are
+never in the same place as the elements.
 
 
 Continuations
@@ -367,8 +369,11 @@ be in progress waits too. A private collection has nothing to do with these copi
 
 **Updates.** `update r t` writes the record `t` in the block of `r`. The compiler checks
 that the old fields are not read any more, and that only one thread can reach the block.
-The block may have been copied with an older one that contains it, so the program always
-writes in the copy. If the block is in the major heap, and the new field in a minor heap:
+The block may have been copied with an older one that contains it, even during a collection
+that has already visited the address that the program uses. So the program always writes in
+the last copy. It does not look for it if the block has just been created or written, and
+nothing may have moved it since: a loop that does not allocate only does it once, before
+the first step (see `add_last` in `compile.ml`). If the block is in the major heap, and the new field in a minor heap:
 
 - with one thread, the block and the position are added to the list `fields`, which is
   visited by the next collection;

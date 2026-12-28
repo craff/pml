@@ -177,7 +177,9 @@ type ctxt  =
   ; totality  : Effect.t
   (* position of the macro that is being typed *)
   ; macro     : pos
-  (* typing only for the flow graph, see [flow_term] *)
+  (* [None] for the real typing. It is only set by [flow_term], for the term [t] of
+     [check u for t], after the real typing of [u]: [t] is visited to add its edges,
+     nothing is proved and the result is not used. *)
   ; flow      : flow_ctxt option }
 
 and flow_ctxt =

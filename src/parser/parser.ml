@@ -906,7 +906,7 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   let memo_file = Filename.remove_extension fn ^ ".mem" in
   let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
-  Typing.flow_solve ();
+  Typing.flow_apply_csts ();
   Live.check (Flow_abs.(all (fun d -> d.edges)));
   Memo.save_memo memo_file (List.rev memo);
   Env.save_file fn;

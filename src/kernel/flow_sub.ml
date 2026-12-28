@@ -5,7 +5,8 @@
     This module is for the inclusions that it does not prove, and that may be false:
     - in [check u for t], [t] is evaluated, but we only know that it is equal to [u],
       which has the right type. The type of [t] may not be included in this type;
-    - the constraints on abstract types, for all the instances of these types;
+    - the constraints on abstract types, for all the instances of these types (see
+      [apply_csts]);
     - the values that flow to a variable: its node is not the one of a real type. *)
 
 open Extra
@@ -133,9 +134,10 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
   in
   fn a b
 
-(** Check the constraints on abstract types for all the instances. This may add
-    new constraints and new instances. *)
-let solve : ctxt -> unit = fun ctx ->
+(** Add the edges for the constraints on abstract types, for all the instances of
+    these types. This may add new constraints and new instances. It can not be in
+    [Flow_abs]: [Env] needs [Flow_abs], and [Compare] needs [Env]. *)
+let apply_csts : ctxt -> unit = fun ctx ->
   let open Flow_abs in
   let classes = Hashtbl.create 101 in
   let rec repr l = match Hashtbl.find_opt classes l with

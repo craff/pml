@@ -2471,8 +2471,8 @@ and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
   | Failed_to_prove _ as e -> raise e
   | e                      -> type_error (E(S,s)) c e
 
-let flow_solve : unit -> unit = fun () ->
-  Log.without Flow_sub.solve (flow_ctxt (empty_ctxt ()))
+let flow_apply_csts : unit -> unit = fun () ->
+  Log.without Flow_sub.apply_csts (flow_ctxt (empty_ctxt ()))
 
 exception Unif_variables
 

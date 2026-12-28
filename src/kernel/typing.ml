@@ -2339,7 +2339,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Goal(_,_,_) -> assert false
     (* Printing. *)
     | Prnt(_)     ->
-       let a = unbox (strict_prod no_pos Flow.Non A.empty) in
+       let a = unbox strict_unit in
        let p = gen_subtype ctx a c in
        Typ_Prnt(t, a, c, p)
     (* Replacement. *)

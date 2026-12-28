@@ -27,6 +27,7 @@ compile() {
     5) src=tests/compute/update.pml;;
     6) src=tests/compute/parallel_update.pml;;
     7) src=tests/compute/parallel_mixed.pml;;
+    8) src=tests/compute/parallel_arrays.pml;;
     *) src=$2.pml
        digits=$(awk -v s="$1" 'BEGIN {
          s = s * 7919 % 262144; split("a b c d e f", x)

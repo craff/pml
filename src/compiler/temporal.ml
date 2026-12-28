@@ -173,6 +173,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
     | Num _
     | Unit            -> dest.shape <- Other
+    | Tab(_,_,_,l)    -> dest.shape <- Other; List.iter (stored fn env branch loc at) l
     | Con(_,_,None)   -> dest.shape <- Other
     | Con(k,n,Some v) ->
        let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
@@ -210,6 +211,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        let (env', t) = body env' l f.params in
        term f env' [] (ref max_int) loc f.result t
 
+  (* Values that are in an array, or arrays, are never changed. *)
+  and stored fn env branch loc at v =
+    let q = point () in
+    share q "element of an array"; valu fn env branch loc at q v
+
   (* [p] is only used in this function, after the evaluation of [t] *)
   and bind fn env branch stop loc p t =
     term fn env branch stop loc p t;
@@ -237,6 +243,16 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        term fn env branch stop loc dest l.body;
        stop := tick ()
     | Rest(x,t)    -> term fn env branch stop loc (I.find x.id env) t
+    | Arr(_,_,_,vs,k) ->
+       share dest "element of an array";
+       List.iter (stored fn env branch loc (tick ())) vs;
+       let give f =
+         List.iter (fun p -> share p "element of an array") (f.result :: f.params);
+         f
+       in
+       let fs = List.map (fun l -> give (func l)) (calls.funs k) in
+       if fs <> [] then
+         fn.events <- { time = tick (); path = branch; stop; what = `Call fs } :: fn.events
     | Prnt _
     | Clock _
     | Oper _
@@ -497,6 +513,7 @@ let analyse : all:bool -> info -> calls
     | Lam l           -> Hashtbl.replace names l.arg.id l.arg; term l.body
     | Con(_,_,Some v) -> valu v
     | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
+    | Tab(_,_,_,l)    -> List.iter valu l
     | _               -> ()
   and term t = match t with
     | Valu v | Proj(_,v,_)  -> valu v
@@ -507,6 +524,7 @@ let analyse : all:bool -> info -> calls
     | Rest(_,t)             -> term t
     | Case(_,v,l)           ->
        valu v; List.iter (fun (_,x,t) -> Hashtbl.replace names x.id x; term t) l
+    | Arr(_,_,_,vs,_)       -> List.iter valu vs
     | Prnt _ | Clock _ | Oper _ | Nat _ | Fail _ -> ()
   in
   List.iter (fun g -> term g.gterm) !(info.defs);

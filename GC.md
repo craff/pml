@@ -47,6 +47,21 @@ lazy values, that start with the address of their code, the static blocks, which
 visited, and the continuations, with a size of 56 bits. So the GC does not need to know
 the types: the blocks of a polymorphic function like `fold_left` describe themselves.
 
+The *arrays* have their own kind and another header:
+
+    8 bits   as above
+    1 bit    are the elements values, that the GC must visit?
+    1 bit    is there a word with the first index? Otherwise it is 0
+    2 bits   free
+    4 bits   representation of the elements: values, type of the integers, or both
+    48 bits  number of words
+
+The block contains the number of elements, possibly the first index, and the elements.
+Integers have their own size, and constructors without argument use 1, 2, 4 or 8 bits when
+the type of the elements is known at this place (see `Repr.array`). Otherwise the program
+reads the representation in the header. An array where integers and other values are mixed
+has its integers in blocks: the array is converted when the first different element comes.
+
 Since the new address is written in `W`, and not in the fields, **the old copy of a block
 can still be read** by a program that has not seen the new address. But with several
 threads, a program that reads the header must test its lowest bit, and read the one of the

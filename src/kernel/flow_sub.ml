@@ -1,5 +1,12 @@
 (** Subtyping for the flow graph only: nothing is proved, terms and sizes are
-    ignored. *)
+    ignored.
+
+    The subtyping of [Typing] already adds the edges of the inclusions that it proves.
+    This module is for the inclusions that it does not prove, and that may be false:
+    - in [check u for t], [t] is evaluated, but we only know that it is equal to [u],
+      which has the right type. The type of [t] may not be included in this type;
+    - the constraints on abstract types, for all the instances of these types;
+    - the values that flow to a variable: its node is not the one of a real type. *)
 
 open Extra
 open Bindlib

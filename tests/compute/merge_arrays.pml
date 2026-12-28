@@ -22,5 +22,6 @@ type item = {key : nat; src : nat}
 val item_leq : item ⇒ item ⇒ bool = fun x y { x.key ≤ₙ y.key }
 val items : nat ⇒ array⟨uint64,item⟩ = fun n {
   array_init 0u64 6u64 (fun i { {key = to_nat (i / 2u64), src = n} }) }
+val code : item ⇒ nat = fun x { 10 * x.key + x.src }
 val _ : {} = delim {
-  show_all (fun x { 10 * x.key + x.src }) (merge item_leq (items 1) (items 2)) }
+  show_all code (merge item_leq (items 1) (items 2)) }

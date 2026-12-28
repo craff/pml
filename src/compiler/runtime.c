@@ -2056,6 +2056,7 @@ static val box(val **hp, word n) {
 
 /* The results are in [self]. */
 void pml_fit(val *hp, val t, val p, word n) {
+  t = resolve(t);             /* a GC may have copied it */
   word w = header(t);
   long r = REPR(w);
   if ((long)p < 0) p = box(&hp, n);

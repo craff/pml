@@ -187,6 +187,10 @@ let%parser int  =
     (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u' && c <> 'i')
     ((s::INT) => s)
 
+(* Machine integer. *)
+let%parser numb = (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
+  => (try Prim.numb s with Failure _ -> Lex.give_up ())
+
 (* Bool. *)
 let%parser bool = "true" => true ; "false" => false
 
@@ -405,6 +409,8 @@ and [@cache] prop_full =
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
   ; _primitive_ langle (id::lid) rangle
       => in_pos _pos (EMach(id.elt))
+  ; _primitive_ langle (id::lid) ',' (a::prop) rangle
+      => in_pos _pos (EArra(id.elt,a))
   ; _parallel_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC;Loop] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))
@@ -448,6 +454,9 @@ and [@cache] term_atom  =
       => in_pos _pos (ECons(c, Some (t, ref `T)))
   ; (c::(_true_ => "true" ; _false_ => "false"))
       => in_pos _pos (ECons(in_pos _pos c, None))
+  (* Term (array, possibly with its first index) *)
+  ; "[|" (b::~? ((n::numb) ':' => n)) (l::~* [comma] term) "|]"
+      => array _pos b l
   (* Term (empty list) *)
   ; '[' ']'
       => v_nil _pos
@@ -483,9 +492,8 @@ and [@cache] term_atom  =
   (* Term (machine integers) *)
   ; _primitive_ (id::lid)
       => in_pos _pos (EOper(id.elt))
-  ; (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
-      => (let (k,n) = try Prim.numb s with Failure _ -> Lex.give_up () in
-          in_pos _pos (ENumb(k,n)))
+  ; ((k,n)::numb)
+      => in_pos _pos (ENumb(k,n))
   (* Term (equations that are not proved) *)
   ; _axiom_
       => in_pos _pos (EHint(none Ast.Axiom, in_pos _pos EUnit))

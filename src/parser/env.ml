@@ -61,6 +61,7 @@ let rec is_prop : p ex loc -> bool = fun a ->
   | HDef(_,a)     -> is_prop a.expr_def
   | DSum _        -> false
   | Mach _        -> false
+  | Arra _        -> false
   | Prod(l,_)     -> l = A.empty
   | Univ(_,b)     -> let (_,t) = bndr_open b in
                      is_prop t

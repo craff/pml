@@ -71,6 +71,8 @@ let print_v_node : Format.formatter -> v_node -> unit = fun ch n ->
                       prnt ch "VN_Reco(%a)" (Print.print_map pelt ":") m
   | VN_Defi(d)     -> prnt ch "VN_Defi(%s)" d.value_name.elt
   | VN_Scis        -> prnt ch "VN_Scis"
+  | VN_Arry(k,n,l) -> prnt ch "VN_Arry(%a,%a)" (fun ch -> Prim.print_numb ch k) n
+                        (print_list VPtr.print ",") l
   | VN_Numb(k,n)   -> prnt ch "VN_Numb(%a)" (fun ch -> Prim.print_numb ch k) n
   | VN_VWit(w)     -> prnt ch "VN_VWit(%a)" pex (none (VWit(w)))
   | VN_UWit(w)     -> prnt ch "VN_UWit(%a)" pex (none (UWit(w)))

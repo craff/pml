@@ -89,6 +89,8 @@ type _ ex =
 
   | Mach : Prim.kind                                 -> p  ex
   (** Machine integers. *)
+  | Arra : Prim.kind * p ex loc                      -> p  ex
+  (** Arrays: type of the indexes and of the elements. *)
 
   (* Value constructors. *)
 
@@ -102,6 +104,8 @@ type _ ex =
   (** PML scisors. *)
   | Numb : Prim.kind * int64                         -> v  ex
   (** Constant machine integer. *)
+  | Arry : Prim.kind * int64 * v ex loc list         -> v  ex
+  (** Array: first index and elements. *)
   | VDef : value                                     -> v  ex
   (** Definition of a value. *)
   | VPtr : v_ptr                                     -> v  ex
@@ -320,6 +324,7 @@ and e_valu =
   | VVdef of value
   | VScis
   | VNumb of Prim.kind * int64
+  | VArry of Prim.kind * int64 * e_valu array
 and  e_term =
   | TVari of e_term Bindlib.var
   | TValu of e_valu
@@ -475,6 +480,12 @@ let numb : pos -> Prim.kind -> int64 -> vbox =
 
 let mach : pos -> Prim.kind -> pbox =
   fun p k -> box (Pos.in_pos p (Mach k))
+
+let arra : pos -> Prim.kind -> pbox -> pbox =
+  fun p k -> box_apply (fun a -> Pos.in_pos p (Arra(k,a)))
+
+let arry : pos -> Prim.kind -> int64 -> vbox list -> vbox =
+  fun p k n vs -> box_apply (fun vs -> Pos.in_pos p (Arry(k,n,vs))) (box_list vs)
 
 let cpsi : pos -> (v -> v) ex loc box =
   fun p -> box (Pos.in_pos p CPsi)
@@ -823,6 +834,7 @@ let rec sort : type a. a ex loc -> a sort * a ex loc = fun e ->
   | Rest _          -> (P,e)
   | Impl _          -> (P,e)
   | Mach _          -> (P,e)
+  | Arra _          -> (P,e)
 
   | VWit _          -> (V,e)
   | LAbs _          -> (V,e)
@@ -830,6 +842,7 @@ let rec sort : type a. a ex loc -> a sort * a ex loc = fun e ->
   | Reco _          -> (V,e)
   | Scis            -> (V,e)
   | Numb _          -> (V,e)
+  | Arry _          -> (V,e)
   | VDef _          -> (V,e)
   | Coer(VoT_V,_,_) -> (V,e)
   | Such(VoT_V,_,_) -> (V,e)

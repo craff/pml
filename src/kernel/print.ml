@@ -481,6 +481,10 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   | Scis        -> output_string ch "✂"
   | Mach(k)     -> output_string ch (Prim.kind_name k)
   | Numb(k,n)   -> Prim.print_numb ch k n
+  | Arra(k,a)   -> fprintf ch "primitive⟨%s_array, %a⟩" (Prim.kind_name k) exp a
+  | Arry(k,n,vs)-> let elt ch v = ext ch v in
+                   fprintf ch "[|%a: %a|]" (fun ch -> Prim.print_numb ch k) n
+                     (print_list elt ", ") vs
   | Oper(k,o,vs)-> fprintf ch "primitive %s" (Prim.op_name k o);
                    List.iter (fprintf ch " %a" ext) vs
   | VDef({value_name = {elt = "zero"}}) -> output_string ch "0"

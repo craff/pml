@@ -356,6 +356,9 @@ let {eq_expr; eq_bndr } =
     | (Scis          , Scis          ) -> true
     | (Mach(k1)      , Mach(k2)      ) -> k1 = k2
     | (Numb(k1,n1)   , Numb(k2,n2)   ) -> k1 = k2 && n1 = n2
+    | (Arra(k1,a1)   , Arra(k2,a2)   ) -> k1 = k2 && eq_expr a1 a2
+    | (Arry(k1,n1,l1), Arry(k2,n2,l2)) ->
+        k1 = k2 && n1 = n2 && List.length l1 = List.length l2 && List.for_all2 eq_expr l1 l2
     | (Oper(k1,o1,l1), Oper(k2,o2,l2)) ->
         k1 = k2 && o1 = o2 && List.for_all2 eq_expr l1 l2
     | (VDef(d1)      , VDef(d2)      ) when d1 == d2

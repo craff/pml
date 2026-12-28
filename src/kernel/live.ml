@@ -47,6 +47,7 @@ let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> 
   let defs = Hashtbl.create 101 in
   let rec valu fs v = match v with
     | VVari _ | VScis | VNumb _ -> ()
+    | VArry(_,_,t) -> Array.iter (valu fs) t
     | VLAbs(k,b)      -> func k; term [k] (snd (unbind b))
     | VLazy(k,_,r)    ->
        func k; (match !r with Frz t -> term [k] t | Val v -> valu [k] v)
@@ -236,6 +237,7 @@ let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_t
          end
     | VScis
     | VNumb _       -> ()
+    | VArry(_,_,t)  -> Array.iter (valu fs) t
   and term : Flow.t list -> e_term -> unit = fun fs t ->
     match t with
     | TVari(_)      -> ()
@@ -271,6 +273,9 @@ let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_t
     | TPrnt(_)      -> ()
     | TOper(_,Prim.To_nat,l,_) -> valu fs (succ zero); List.iter (valu fs) l;
        son (Flow.clock "S") "S" (succ zero)
+    | TOper(_,Prim.Array o,l,p) ->
+       if o = Prim.Init || o = Prim.Map then user (Flow.App(p,"array")) ignore;
+       List.iter (valu fs) l
     | TOper(_,_,l,p) ->
        List.iter (valu fs) l;
        make (Flow.Con(p,"true")) ignore; make (Flow.Con(p,"false")) ignore

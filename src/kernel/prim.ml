@@ -6,6 +6,16 @@ type kind = { signed : bool; bits : int }
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | To_nat       (** the unary number, only for proofs *)
   | Cast of kind (** the lowest bits, or the same number in a larger type *)
+  | Array of array_op (** the kind is the one of the indexes *)
+
+(** Operations on arrays, which have two bounds. *)
+and array_op =
+  | Make         (** from the bounds and an element *)
+  | Init         (** from the bounds and a function *)
+  | Min | Max    (** bounds *)
+  | In           (** is an index between them ? *)
+  | Get | Set
+  | Map          (** first the function *)
 
 type result =
   | Numb of int64
@@ -23,10 +33,15 @@ let ops =
   [ ("add", Add) ; ("sub", Sub) ; ("mul", Mul) ; ("div", Div) ; ("rem", Rem)
   ; ("lt", Lt) ; ("leq", Leq) ; ("eq", Eq) ]
 
+let array_ops =
+  [ ("make", Make) ; ("init", Init) ; ("min", Min) ; ("max", Max) ; ("in", In) ; ("get", Get)
+  ; ("set", Set) ; ("map", Map) ]
+
 let ops_of k =
   (if k = u64 then [("to_nat", To_nat)] else [])
   @ List.filter_map (fun (s,k') ->
       if k = k' then None else Some ("to_" ^ s, Cast k')) kinds
+  @ List.map (fun (s,o) -> ("array_" ^ s, Array o)) array_ops
   @ ops
 
 let op_name k o =
@@ -37,7 +52,10 @@ let find_op : string -> kind * op = fun s ->
   let all = List.concat_map (fun (_,k) -> List.map (fun (_,o) -> (k,o)) (ops_of k)) kinds in
   List.find (fun (k,o) -> op_name k o = s) all
 
-let arity = function To_nat | Cast _ -> 1 | _ -> 2
+let arity = function
+  | To_nat | Cast _ | Array(Min | Max) -> 1
+  | Array(Make | Init | Set)           -> 3
+  | _                                  -> 2
 
 (** Type of the result, if it is a machine integer. *)
 let result k o = match o with Cast k' -> k' | _ -> k
@@ -48,9 +66,16 @@ let wrap k n =
   let n = Int64.shift_left n s in
   if k.signed then Int64.shift_right n s else Int64.shift_right_logical n s
 
+let compare_numb k = if k.signed then Int64.compare else Int64.unsigned_compare
+
+(** Number of indexes between two bounds. The indexes are all different, but the size may
+    be too large for a real array. *)
+let size k lo hi =
+  if compare_numb k lo hi > 0 then 0L else Int64.succ (Int64.sub hi lo)
+
 (** The numbers are given modulo 2ⁿ. The division by zero has no result. *)
 let eval : kind -> op -> int64 list -> result option = fun k o l ->
-  let compare = if k.signed then Int64.compare else Int64.unsigned_compare in
+  let compare = compare_numb k in
   let (div, rem) = if k.signed then Int64.(div, rem) else Int64.(unsigned_div, unsigned_rem) in
   let numb n = Some (Numb (wrap (result k o) n)) in
   match (o, l) with

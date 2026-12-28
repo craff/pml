@@ -1017,6 +1017,11 @@ let rec subtype =
           ctx.concls := cs @ !(ctx.concls);
           ignore (prove_goals ctx (List.rev cs) t a);
           Sub_Prod(ps)
+      (* Arrays. *)
+      | (Arra(k1,a1), Arra(k2,a2)) when t_is_val ->
+          if k1 <> k2 then subtype_msg a.pos "The types of the indexes are different";
+          let ctx = local_concls (prove_goals ctx [] t a) in
+          gen_subtype ctx a1 a2
       (* Disjoint sum types. *)
       | (DSum(cs1,f1), DSum(cs2,f2)) when t_is_val ->
           Flow.sub f1 f2;
@@ -1891,6 +1896,18 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
             warn_unreachable ctx t;
             Typ_Cont
         end
+    (* Array. *)
+    | Arry(k,_,vs) ->
+       begin
+         try
+           let (c, ctx) = learn_neg_equivalences ctx v None c in
+           let a = new_uvar ctx P in
+           let p = subtype ctx t (none (Arra(k,a))) c in
+           Typ_Oper(p, List.map (fun v -> type_valu ctx v a) vs)
+         with Contradiction ->
+           warn_unreachable ctx t;
+           Typ_Cont
+       end
     (* Constant machine integer. *)
     | Numb(k,_)   ->
        begin
@@ -2094,6 +2111,49 @@ and warn_unreachable ctx t =
         wrn_msg "unreachable code..."
 
     end;
+
+(* The result of a test at this position. *)
+and bool_type pos =
+  let p = Flow.loc pos in
+  let cons = ["true"; "false"] in
+  List.iter (fun c -> Flow.(sub (Con(p,c)) (Ann p))) cons;
+  let unit = unbox (strict_prod no_pos Flow.Non A.empty) in
+  let add m c = A.add c (no_pos, unit) m in
+  none (DSum(List.fold_left add A.empty cons, Flow.Ann p))
+
+and type_array ctx t k o vs c =
+  let mach = none (Mach k) in
+  let a = new_uvar ctx P in
+  let array a = none (Arra(k,a)) in
+  let tt = none (Valu(none (Cons(none "true", none (Reco A.empty))))) in
+  let test o l = Equiv(none (Oper(k, o, l)), true, tt) in
+  (* The functions are called several times, but their continuation cannot be: the array
+     would be written again after its use. *)
+  let func a b =
+    let eff = Effect.create ~absent:[CallCC] () in
+    if not Effect.(sub eff ctx.totality) then type_error (E(T,t)) c (Illegal_effect Loop);
+    none (Func(eff, a, b, NoLz, Flow.app t.pos "array"))
+  in
+  let between lo hi =
+    unbox (exis no_pos (none "i") V (fun i ->
+      let i = vari no_pos i in
+      let leq x y = equiv (oper no_pos k Prim.Leq [x; y]) true (box tt) in
+      rest no_pos (rest no_pos (memb no_pos (valu no_pos i) (box mach)) (leq (box lo) i))
+        (leq i (box hi))))
+  in
+  let index t i = none (Rest(mach, test (Prim.Array Prim.In) [t; i])) in
+  let (res, types) = match (o, vs) with
+    | (Prim.Make, _)          -> (array a, [mach; mach; a])
+    | (Prim.Init, [lo;hi;_])  -> (array a, [mach; mach; func (between lo hi) a])
+    | ((Prim.Min | Max), _)   -> (mach, [array a])
+    | (Prim.In, _)            -> (bool_type t.pos, [array a; mach])
+    | (Prim.Get, [t;i])       -> (a, [array a; index t i])
+    | (Prim.Set, [t;i;_])     -> (array a, [array a; index t i; a])
+    | (Prim.Map, _)           -> let b = new_uvar ctx P in (array b, [func a b; array a])
+    | _                       -> assert false
+  in
+  let p = subtype ctx t res c in
+  Typ_Oper(p, List.map2 (type_valu ctx) vs types)
 
 and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
   log_typ "proving the term judgment:\n  %a\n  ⊢(%a) %a\n  : %a"
@@ -2362,20 +2422,17 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = subtype ctx t (ac_right a v) c in
        let q = type_valu ctx v a in
        Typ_Clck(p,q)
+    | Oper(k,Prim.Array o,vs) -> type_array ctx t k o vs c
     | Oper(k,o,vs) ->
        let mach = none (Mach k) in
        let a = match o with
          | Prim.(Add | Sub | Mul | Div | Rem | Cast _) -> none (Mach (Prim.result k o))
          | Prim.(Lt | Leq | Eq)               ->
-            let p = Flow.loc t.pos in
-            let cons = ["true"; "false"] in
-            List.iter (fun c -> Flow.(sub (Con(p,c)) (Ann p))) cons;
-            let unit = unbox (strict_prod no_pos Flow.Non A.empty) in
-            let add m c = A.add c (no_pos, unit) m in
-            none (DSum(List.fold_left add A.empty cons, Flow.Ann p))
+            bool_type t.pos
          | Prim.To_nat                        ->
             List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
             unbox clock_nat
+         | Prim.Array _                       -> assert false
        in
        let p = subtype ctx t a c in
        let divisor v =

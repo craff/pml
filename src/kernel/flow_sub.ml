@@ -114,6 +114,7 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
          | exception Not_found -> ()
        in
        A.iter gn m1
+    | Arra(_,a)      , Arra(_,b)      -> fn a b
     (* a value can not be in both types *)
     | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> ()
     | _                               ->

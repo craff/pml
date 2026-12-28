@@ -213,6 +213,7 @@ static void write_trace(void) {
 
 #define TASKS 1024            /* a power of 2 */
 #define MAX_THREADS 256
+#define MAX_WAITING 256       /* for the option [waiting] */
 
 static struct {
   thread *threads[MAX_THREADS];
@@ -1817,6 +1818,8 @@ static void pml_init(char **argv) {
   gc.min = option("min", 256) << 10;
   gc.max = option("max", 8 << 10) << 10;
   gc.max_waiting = option("waiting", 4);
+  if (gc.max_waiting < 1) gc.max_waiting = 1;
+  if (gc.max_waiting > MAX_WAITING) gc.max_waiting = MAX_WAITING;
   int threads = 1;
 #ifdef PARALLEL
   const char *workers = getenv("PML_WORKERS");

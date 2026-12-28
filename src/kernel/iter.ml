@@ -90,7 +90,7 @@ let iter : type a. iterator -> a ex loc -> unit
         | Scis          -> ()
         | Mach(_)       -> ()
         | Numb(_)       -> ()
-        | Arra(i,a)     -> iter i; iter a
+        | Arra(_,i,a)   -> iter i; iter a
         | Arry(_,_,vs)  -> List.iter iter vs
         | Oper(_,_,vs)  -> List.iter iter vs
         | VDef(_)       -> () (* Assumed closed *)

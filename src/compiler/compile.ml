@@ -201,7 +201,10 @@ type instr =
   | New_array of string * Repr.array * index_type * op * op * contents
   (** Number of elements, first index, and possibly an element that all the array contains.
       Without it, an array with several representations is empty. *)
-  | Copy_array of string * op
+  | Copy_array of string * Repr.array * op
+  | Copy_part of string * Repr.array * op list
+  (** a part and its bounds, or two parts and the first and last indexes, as in [Prim]:
+      there is only a copy if they are not already in an array with these bounds *)
   | Length of string * op
   | Index_mark of string * op                  (** type of the indexes, as a mark *)
   | First of string * op                       (** if it is in the array *)
@@ -344,7 +347,8 @@ let uses : string -> code -> bool = fun x c ->
     | New_array(_,_,k,a,b,l)  ->
        let l = match l with Element l -> l | Like t -> [t] | Nothing -> [] in
        List.exists op (a::b::l) || (match k with Same_index t -> op t | Index _ -> false)
-    | Copy_array(_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) -> op o
+    | Copy_array(_,_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) -> op o
+    | Copy_part(_,_,l)        -> List.exists op l
     | Get_elem(_,_,a,b)       -> op a || op b
     | Put_elem(a,_,b,l)       -> List.exists op (a::b::l)
     | Fit(_,_,a,b,c)          -> op a || op b || op c
@@ -506,7 +510,7 @@ let add_last : (low_fun -> bool) -> low_fun list -> low_fun list = fun is_used f
             (before, Call(x,c), if is_last then x else [])
          | Move(x,o) when last env o -> Hashtbl.replace same x o; ((fun c -> c), i, [x])
          | Fit(x,_,o,_,_) when last env o -> ((fun c -> c), i, [x])
-         | Alloc(x,_,_,_) | New_array(x,_,_,_,_,_) | Copy_array(x,_) | Last(x,_) ->
+         | Alloc(x,_,_,_) | New_array(x,_,_,_,_,_) | Copy_array(x,_,_) | Copy_part(x,_,_) | Last(x,_) ->
             ((fun c -> c), i, [x])
          | _             -> ((fun c -> c), i, [])
        in
@@ -585,6 +589,8 @@ declare void @pml_put(ptr, i64, ptr, i64)
 declare void @pml_fill(ptr, i64, i64, i64, i64)
 declare i64 @pml_copy_size(ptr)
 declare ptr @pml_copy(ptr, ptr)
+declare ptr @pml_whole(ptr, i64, i64, i64, i64)
+declare ptr @pml_join(ptr, ptr, i64, i64, i64, i64, i64)
 declare i64 @pml_fit_size(ptr, ptr)
 declare void @pml_fit(ptr, ptr, ptr, i64)
 declare ptr @pml_fit_array()
@@ -1326,7 +1332,8 @@ let print_llvm :
           in
           let size = set "call i64 @pml_array_size(i64 %s, i64 %s, i64 %d) #1"
                        n bits (first_elem a) in
-          let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" size) in
+          let (at, next_hp) = if a.major then ("null", hp) else
+            room hp (set "call i64 @pml_minor_size(i64 %s) #1" size) in
           let flags = set "or i64 %s, %d" (set "shl i64 %s, 12" repr)
                         (if a.first then 512 else 0) in
           let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 8" values) in
@@ -1337,7 +1344,7 @@ let print_llvm :
           let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 16" index) in
           let t =
             set "call ptr @pml_new_array(ptr %s, i64 %s, i64 %s, i64 %s, i64 %s) #1"
-              hp size flags n (numb env first) in
+              at size flags n (numb env first) in
           (match l with
            | Element l ->
               pr "  call void @pml_fill(ptr %s, i64 %d, i64 %s, i64 %s, i64 %s) #1\n"
@@ -1345,11 +1352,23 @@ let print_llvm :
            | Like _
            | Nothing  -> ());
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
-       | Copy_array(x,o) ->
+       | Copy_array(x,a,o) ->
           let nb = set "call i64 @pml_copy_size(ptr %s) #1" (raw (value env o)) in
-          let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
-          let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
+          let (at, next_hp) = if a.major then ("null", hp) else
+            room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
+          let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" at (raw (value env o)) in
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
+       | Copy_part(x,a,l) ->
+          let (parts, bounds) = match l with
+            | [t;u;lo;m;hi] -> ([t;u], [lo;m;hi])
+            | [t;lo;hi]     -> ([t], [lo;hi])
+            | _             -> assert false
+          in
+          let args = List.map (fun t -> "ptr " ^ raw (value env t)) parts
+                     @ List.map (fun n -> "i64 " ^ numb env n) bounds in
+          bind x (of_raw (set "call ptr @pml_%s(%s, i64 %d, i64 %d) #1"
+                            (if parts = [List.hd l] then "whole" else "join")
+                            (String.concat ", " args) (bits a) (first_elem a)))
        | Length(x,o)    -> bind x (set "load i64, %s %s, !tbaa !7" gc (value env o))
        | Index_mark(x,o) ->
           next (M.add x (of_raw (set "call ptr @pml_index_mark(ptr %s) #1"
@@ -1605,8 +1624,8 @@ let reason : string * Temporal.why option -> string = fun (s, w) -> match w with
      let p = position_of (Flow.Rec q) in
      let from = if q = ("",0,0) then "" else ", from " ^ p in
      if s = Temporal.thread then "another thread may see it"
-     else if s = Temporal.write then "it is written again at " ^ p
-     else if s = Temporal.elements then
+     else if Temporal.is_write s then "it is written again at " ^ p
+     else if Temporal.is_elements s then
        Printf.sprintf "the array given at %s is read after%s" (position_of (Flow.Rec u)) from
      else Printf.sprintf "%s is read after%s" s from
 
@@ -1993,6 +2012,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Numbers k        -> Raw k
     | Dynamic          -> Mixed
 
+  (* The kind of an element that has just been read: it may be a block with an integer. *)
+  and read_kind (a : Repr.array) : Repr.kind = if a.boxed then Mixed else elem_kind a
+
   and literal x a kd first l k =
     if !filling then (Output.err_msg "An array cannot be in a recursive value."; exit 1);
     let numb n = Cst (CNum(kd,n)) in
@@ -2044,16 +2066,18 @@ let print : info -> out_channel -> unit = fun info ch ->
       | (Get, [t;j])            ->
          numbers [j] (fun l ->
            position_of_index a t (List.hd l) (fun j ->
-             let kind = elem_kind a in
-             let (xs, next) = receive kind kind x in
+             let (xs, next) = receive (elem_kind a) (read_kind a) x in
              Seq(Get_elem(List.map fst xs, a, t, j), next return)))
-      | (Set, [t;j;v])          ->
+      | ((Set | Set_part), [t;j;v]) ->
          numbers [j] (fun l ->
            position_of_index a t (List.hd l) (fun j ->
              give (elem_kind a) v (fun l ->
                let set t l =
                  let copy = match update (List.hd vs) with
-                   | None   -> Copy_array(x, t)
+                   | None when o = Set_part ->
+                      Output.err_msg "%s: a part of an array can only be updated in place."
+                        (position_of node); exit 1
+                   | None   -> Copy_array(x, a, t)
                    | Some _ -> Write(x, t, [])
                  in
                  Seq(copy, Seq(Put_elem(Loc x, a, j, l), return ())) in
@@ -2073,6 +2097,11 @@ let print : info -> out_channel -> unit = fun info ch ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
            Seq(Size(n, kd, lo, hi),
            Seq(New_array(x, a, Index kd, Loc n, lo, Like t), return ())))
+      (* the same block *)
+      | ((Left | Right), [t;_]) -> Seq(Move(x, t), return ())
+      | (Join, t::u::l)         ->
+         numbers l (fun l -> Seq(Copy_part(x, a, t::u::l), return ()))
+      | (Whole, t::l)           -> numbers l (fun l -> Seq(Copy_part(x, a, t::l), return ()))
       | ((Min | Max) , [t])     ->
          (* an empty array has the bounds 1 and 0 *)
          let n = temp () in
@@ -2131,8 +2160,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          let index t = match a.index with Some k -> Index k | None -> Same_index t in
          let element t j k =
            let y = new_var "x" in
-           let kind = elem_kind a in
-           let (xs, next) = receive kind kind (vname y) in
+           let (xs, next) = receive (elem_kind a) (read_kind a) (vname y) in
            Seq(Get_elem(List.map fst xs, a, t, j), next (fun () -> k y))
          in
          let g = loop i (fun g arr f ->
@@ -2191,7 +2219,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     g
 
   and apply_elem a node f y k =
-    term (Bind(None, elem_kind a, k)) (Appl(Valu (Var f), [(node, Valu (Var y))]))
+    term (Bind(None, read_kind a, k)) (Appl(Valu (Var f), [(node, Valu (Var y))]))
 
   (* The successor is computed as many times as the machine integer says. *)
   and to_nat f s =

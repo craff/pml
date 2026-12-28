@@ -28,12 +28,14 @@ and block =
   { versions     : (int, int) Hashtbl.t
   ; mutable last : record option }
 
-(** An array, with the number of updates of its block before and after its creation. *)
+(** An array, or a part of it, with the number of updates of each element of the block, when
+    it was created and now. *)
 and table =
   { lo      : int64
   ; cells   : value array
-  ; updates : int
-  ; total   : int ref }
+  ; start   : int        (** position of the first element in the block *)
+  ; age     : int array
+  ; total   : int array }
 
 and env = value I.t
 
@@ -70,9 +72,13 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     let r = { node; values; seen; block } in
     block.last <- Some r; VRec r
   in
-  let table lo cells = VTab { lo; cells; updates = 0; total = ref 0 } in
-  let cells t =
-    if t.updates <> !(t.total) then stats.errors <- stats.errors + 1; t.cells in
+  let table lo cells =
+    let age = Array.map (fun _ -> 0) cells in
+    VTab { lo; cells; start = 0; age; total = Array.copy age } in
+  let cell t i =
+    if t.age.(i) <> t.total.(t.start + i) then stats.errors <- stats.errors + 1;
+    t.cells.(i) in
+  let cells t = Array.mapi (fun i _ -> cell t i) t.cells in
   let rec glob g =
     try Hashtbl.find globals g.gname with Not_found ->
       let v = term I.empty g.gterm (fun v -> v) in
@@ -137,13 +143,37 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
              let t = arr 0 in
              let i = index t (numb 1) in
              get (if 0 <= i && i < Array.length t.cells then 2 else 3)
-          | Get     -> let t = arr 0 in (cells t).(index t (numb 1))
-          | Set     ->
+          | Get | Get_part -> let t = arr 0 in cell t (index t (numb 1))
+          | Set | Set_part ->
              let t = arr 0 in
-             let cells = Array.copy (cells t) in
-             cells.(index t (numb 1)) <- get 2;
-             if reuse (List.hd vs) = None then table t.lo cells else
-               (incr t.total; VTab { t with cells; updates = !(t.total) })
+             let i = index t (numb 1) in
+             if reuse (List.hd vs) = None then
+               (let cells = cells t in cells.(i) <- get 2; table t.lo cells)
+             else
+               let cells = Array.copy t.cells and age = Array.copy t.age in
+               let j = t.start + i in
+               cells.(i) <- get 2; t.total.(j) <- t.total.(j) + 1; age.(i) <- t.total.(j);
+               VTab { t with cells; age }
+          | Left | Right ->
+             let t = arr 0 and m = numb 1 in
+             let n = Array.length t.cells in
+             let c = if Prim.compare_numb kd m t.lo <= 0 then 0 else
+                       let c = Int64.sub m t.lo in
+                       if Int64.unsigned_compare c (Int64.of_int n) > 0 then n
+                       else Int64.to_int c in
+             let (i, n) = if o = Left then (0, c) else (c, n - c) in
+             VTab { t with lo = if n = 0 then 1L else Int64.add t.lo (Int64.of_int i)
+                         ; cells = Array.sub t.cells i n; age = Array.sub t.age i n
+                         ; start = t.start + i }
+          | Join    ->
+             let t = arr 0 and u = arr 1 in
+             let n = Array.length t.cells in
+             if n = 0 then VTab u else if u.cells = [||] then VTab t
+             else if t.total == u.total && t.start + n = u.start then
+               VTab { t with cells = Array.append t.cells u.cells
+                           ; age = Array.append t.age u.age }
+             else table t.lo (Array.append (cells t) (cells u))
+          | Whole   -> VTab (arr 0)
           | Map     -> let t = arr 1 in table t.lo (Array.map (call (get 0)) (cells t)))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in

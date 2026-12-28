@@ -101,6 +101,23 @@ let alive info k p =
 
 let index info c = try Layout.M.find c info.layout.constrs with Not_found -> 0
 
+(** Is this function only a name for an operation on machine integers or arrays, possibly
+    with an update? There is a copy for each application, so that the analysis of the updates
+    does not mix all of them. *)
+let rec is_operation t = match t with
+  | TValu(VLAbs(_,b))                                -> is_operation (snd (unbind b))
+  | TOper(_,Prim.Array (Prim.Init | Prim.Map),_,_)   -> false
+  | TOper(_,_,l,_)                                   ->
+     List.for_all (function VVari _ -> true | _ -> false) l
+  | TAppl(_,TValu(VLAbs(_,b)),TValu(VVari _)) when Live.is_update b ->
+     is_operation (snd (unbind b))
+  | TAppl(_,t,TValu(VVari _))                        -> is_operation t
+  | _                                                -> false
+
+let rec operands t = match t with
+  | TValu(VLAbs(_,b)) -> 1 + operands (snd (unbind b))
+  | _                 -> 0
+
 let rec valu info env v : valu = match v with
   | VVari(x)     -> Var(List.assoc (uid_of x) env)
   | VVdef(d)     ->
@@ -191,6 +208,7 @@ and term info env t : term = match t with
           Arr(new_id (), k, o, vs @ [bool "true"; bool "false"], Flow.Non)
        | _            ->
           let node = Flow.App(p,"array") in
+          let o = if o = Prim.Get_part then Prim.Get else o in
           if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
           Arr(new_id (), k, o, vs, node)
      end
@@ -217,7 +235,8 @@ and appl info env args t = match t with
      let close lets t =
        List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets)
      in
-     let rec redex env lets args t = match (t, args) with
+     (* the arguments of an operation do not need another name *)
+     let rec redex ?(operation=false) env lets args t = match (t, args) with
        | (TValu(VLAbs(_,b)), (_,u)::args) when Live.is_update b ->
           let (x, t) = unbind b in
           let (y, lets) = match u with
@@ -233,14 +252,23 @@ and appl info env args t = match t with
             | Valu(Rec _ as v)
             | Valu(Con(_,_,Some(Rec _ as v)))          -> update v
             (* the first argument identifies an update of an array *)
-            | Arr(_,_,Prim.Set,(Var x as v)::_,_) when List.memq x ys -> update v
+            | Arr(_,_,Prim.(Set | Set_part),(Var x as v)::_,_) when List.memq x ys -> update v
             | _                                        -> ()
           in
           add [y] t; close lets t
        | (TValu(VLAbs(_,b)), (_,u)::args) ->
           let (x, t) = unbind b in
-          let y = new_var (name_of x) in
-          redex ((uid_of x, y) :: env) ((y,u) :: lets) args t
+          (match u with
+           | Valu(Var y) when operation ->
+              redex ~operation ((uid_of x, y) :: env) lets args t
+           | _           ->
+              let y = new_var (name_of x) in
+              redex ~operation ((uid_of x, y) :: env) ((y,u) :: lets) args t)
+       | (TAppl(k,t,u), args) when operation ->
+          redex ~operation env lets ((k, term info env u) :: args) t
+       | (TValu(VVdef d), args) when args <> [] && is_operation (info.terms d)
+                                     && operands (info.terms d) <= List.length args ->
+          redex ~operation:true env lets args (info.terms d)
        | _                                ->
           let n = List.length args in
           List.iteri (fun i (k,_) -> Hashtbl.add info.apps k (n - i)) args;

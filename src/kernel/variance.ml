@@ -68,7 +68,7 @@ let rec fix : type a. (a, a) bndr -> t list = fun f ->
     | HFun(_,_,f)      -> fn v (bndr_term f)
     | Memb(_,a)        -> fn v a
     | Rest(a,_)        -> fn v a
-    | Arra(i,a)        -> fn Inv i; fn v a
+    | Arra(_,i,a)      -> fn Inv i; fn v a
     | Impl(_,a)        -> fn v a
     | FixM(_,_,g,l)    -> fn v (bndr_term g); fn_args v (List.rev (fix g)) l
     | FixN(_,_,g,l)    -> fn v (bndr_term g); fn_args v (List.rev (fix g)) l

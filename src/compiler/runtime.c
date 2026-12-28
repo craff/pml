@@ -1917,10 +1917,10 @@ static inline word header(val v) {
 #define BIG 4096
 word pml_minor_size(word size) { return size < BIG ? size + 1 : 0; }
 
-/* A block for an array of [size] words, in the memory [hp] if it is small. A major GC may
-   be needed: it will start at the next allocation. */
+/* A block for an array of [size] words, in the memory [hp] if there is one and it is small.
+   A major GC may be needed: it will start at the next allocation. */
 static val array_block(val *hp, word size, word header) {
-  if (size < BIG) {
+  if (hp && size < BIG) {
     hp[0] = (val)header;
     return hp + 1;
   }
@@ -2032,6 +2032,50 @@ val pml_copy(val *hp, val t) {
     for (word i = START(w); i < WSIZE(w); i++) write_field(u, i, LOAD(F(t) + i));
   }
   return u;
+}
+
+/* The first index of an array. */
+static inline word first_index(val t) { return START(W(t)) == 2 ? ((word *)t)[1] : 0; }
+
+/* Copy the elements of [t] between two indexes in the array [u]. */
+static void copy_part(val u, val t, word lo, word hi, long bits) {
+  char *d = (char *)(F(u) + START(W(u))), *s = (char *)(F(t) + START(W(t)));
+  word i = lo - first_index(u), j = lo - first_index(t), n = hi - lo + 1;
+  if (HAS_VALUES(W(t)))
+    for (word k = 0; k < n; k++)
+      write_field(u, START(W(u)) + i + k, LOAD(F(t) + START(W(t)) + j + k));
+  else if (bits >= 8) memcpy(d + i * bits / 8, s + j * bits / 8, n * bits / 8);
+  else for (word k = 0; k < n; k++) {
+    word a = (i + k) * bits, b = (j + k) * bits, m = (1 << bits) - 1;
+    word e = (((uint8_t *)s)[b / 8] >> b % 8) & m;
+    uint8_t *p = (uint8_t *)d + a / 8;
+    *p = (*p & ~(m << a % 8)) | e << a % 8;
+  }
+}
+
+static val new_part(val t, word lo, word hi, long bits, long start) {
+  word n = hi - lo + 1;
+  return pml_new_array(0, pml_array_size(n, bits, start), W(t) & 0xfff00, n, lo);
+}
+
+/* The array with the elements of the part [t], which has these bounds. There is no copy if
+   [t] is a whole array. */
+val pml_whole(val t, word lo, word hi, long bits, long start) {
+  word n = hi - lo + 1;
+  if (((word *)t)[0] == n && (!n || first_index(t) == lo)) return t;
+  val u = new_part(t, lo, hi, bits, start);
+  copy_part(u, t, lo, hi, bits);
+  return u;
+}
+
+/* The part from [lo] to [hi], with the elements of [t] before [m] and then the ones of [u].
+   There is no copy if they are two parts of the same array. */
+val pml_join(val t, val u, word lo, word m, word hi, long bits, long start) {
+  if (t == u) return t;
+  val r = new_part(t, lo, hi, bits, start);
+  copy_part(r, t, lo, m - 1, bits);
+  copy_part(r, u, m, hi, bits);
+  return r;
 }
 
 /* Memory to put the element [p] in the array [t]. An array usually has the same

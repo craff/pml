@@ -53,11 +53,14 @@ let default_oracle = {
   }
 
 (* for technical reason due to OCaml typing, equalities
-   are in a record *)
+   are in a record. Equality is directed for the flow: [eq_expr a b] adds edges
+   from [a] to [b], or in the other direction, or both, according to the
+   variance (covariant by default). *)
 type eq =
-  { eq_expr     : 'a. ?oracle:oracle -> ?strict:bool ->
+  { eq_expr     : 'a. ?oracle:oracle -> ?strict:bool -> ?variance:Variance.t ->
                     'a ex loc -> 'a ex loc -> bool
-  ; eq_bndr     : 'a 'b. ?oracle:oracle -> ?strict:bool -> 'a sort ->
+  ; eq_bndr     : 'a 'b. ?oracle:oracle -> ?strict:bool ->
+                    ?variance:Variance.t -> 'a sort ->
                     ('a,'b) bndr ->
                     ('a,'b) bndr -> bool
   }
@@ -78,34 +81,28 @@ type 'a args =
   | Cns : 'a sort * 'a var * 'a ex loc * ('b -> 'c) args ->
           (('a -> 'b) -> 'c) args
 
-(* Equality is directed for the flow: [eq_expr a b] adds edges from [a] to [b],
-   or in the other direction, or both if the variance is not known. *)
-let variance = ref Variance.Co
-
-let with_variance : Variance.t -> (unit -> bool) -> bool = fun v f ->
-  let save = !variance in
-  variance := Variance.compose v save;
-  Fun.protect ~finally:(fun () -> variance := save) f
-
-let both_ways : (unit -> bool) -> bool = fun f -> with_variance Variance.Inv f
-
 (* Comparison function with unification variable instantiation,
    and optionnaly using the pool oracle. *)
 let {eq_expr; eq_bndr } =
 
-  let rec eq_expr : type a. oracle -> bool -> a ex loc -> a ex loc -> bool =
-    fun oracle strict e1 e2 ->
+  let rec eq_expr : type a. oracle -> bool -> Variance.t ->
+                              a ex loc -> a ex loc -> bool =
+    fun oracle strict variance e1 e2 ->
 
-    let ieq_expr e1 e2 =
+    (* for an argument of this variance *)
+    let ieq_arg v e1 e2 =
       eq_expr { oracle with leq_ord = (fun _ _ -> raise DontKnow) }
-        strict e1 e2
+        strict (Variance.compose v variance) e1 e2
+    and eq_arg v e1 e2 =
+      eq_expr oracle strict (Variance.compose v variance) e1 e2
     in
-    let eq_expr  e1 e2 = eq_expr oracle strict e1 e2 in
-    let eq_bndr  b1 b2 = eq_bndr oracle strict b1 b2 in
+    let ieq_expr e1 e2 = ieq_arg Variance.Co e1 e2 in
+    let eq_expr  e1 e2 = eq_arg Variance.Co e1 e2 in
+    let eq_bndr  b1 b2 = eq_bndr oracle strict variance b1 b2 in
     let link : type a. a sort -> (a,p) bndr -> (a,p) bndr -> unit =
       fun s b1 b2 -> if is_type_sort s then Flow.link (fst b1) (fst b2)
     in
-    let flow f1 f2 = match !variance with
+    let flow f1 f2 = match variance with
       | Variance.Co     -> Flow.sub f1 f2; true
       | Variance.Contra -> Flow.sub f2 f1; true
       | Variance.Inv    -> Flow.eq  f1 f2; true
@@ -140,7 +137,7 @@ let {eq_expr; eq_bndr } =
            match eq_args next l1 l2 with
            | Eq  ->
               let variance = match vs with lazy (v::_) -> v | _ -> Variance.Inv in
-              if a.elt == b.elt || with_variance variance (fun () -> eq_expr a b)
+              if a.elt == b.elt || eq_arg variance a b
               then Eq else NEq
            | NEq -> NEq
          end
@@ -263,7 +260,7 @@ let {eq_expr; eq_bndr } =
     | (HApp(s1,f1,a1), HApp(s2,f2,a2)) ->
         begin
           match eq_sort s1 s2 with
-          | Eq  -> eq_expr f1 f2 && both_ways (fun () -> ieq_expr a1 a2)
+          | Eq  -> eq_expr f1 f2 && ieq_arg Variance.Inv a1 a2
           | NEq -> false
         end
         (** deal with flexible case ... NOTE: the case with
@@ -290,7 +287,7 @@ let {eq_expr; eq_bndr } =
     | (ITag(_,i1)     , ITag(_,i2)     ) -> i1 = i2
     | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) ->
        (if strict then Effect.know_eq else Effect.eq) t1 t2
-       && eq_expr a2 a1 && with_variance Variance.Contra (fun () -> eq_expr b2 b1)
+       && eq_expr a2 a1 && eq_arg Variance.Contra b2 b1
        && l1 = l2 && flow f1 f2
     | (DSum(m1,f1)   , DSum(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
@@ -458,29 +455,29 @@ let {eq_expr; eq_bndr } =
     | (TPtr t1       , TPtr t2       ) -> Ptr.Ptr.compare t1 t2 = 0
     | _                                -> false)
 
-  and eq_bndr : type a b. oracle -> bool -> a sort ->
+  and eq_bndr : type a b. oracle -> bool -> Variance.t -> a sort ->
                             (a,b) bndr -> (a,b) bndr -> bool =
-    fun oracle strict s1 (_,b1) (_,b2) ->
+    fun oracle strict variance s1 (_,b1) (_,b2) ->
       if b1 == b2 then true else
-        eq_binder (eq_expr oracle strict) b1 b2
+        eq_binder (eq_expr oracle strict variance) b1 b2
   in
 
-  let eq_expr : type a. ?oracle:oracle -> ?strict:bool ->
+  let eq_expr : type a. ?oracle:oracle -> ?strict:bool -> ?variance:Variance.t ->
                           a ex loc -> a ex loc -> bool =
-    fun ?(oracle=default_oracle) ?(strict=true) e1 e2 ->
+    fun ?(oracle=default_oracle) ?(strict=true) ?(variance=Variance.Co) e1 e2 ->
         let is_oracle = oracle != default_oracle in
         log_equ "showing %a === %a (%b)" Print.ex e1 Print.ex e2 is_oracle;
         (*bug_msg "sizes: %i and %i" (binary_size e1) (binary_size e2);*)
-        let res = UTimed.pure_test (eq_expr oracle strict e1) e2 in
+        let res = UTimed.pure_test (eq_expr oracle strict variance e1) e2 in
         log_equ "we have %a %s %a"
           Print.ex e1 (if res then "=" else "≠") Print.ex e2;
         res
   in
 
-  let eq_bndr : type a b. ?oracle:oracle -> ?strict:bool ->
+  let eq_bndr : type a b. ?oracle:oracle -> ?strict:bool -> ?variance:Variance.t ->
                      a sort -> (a,b) bndr -> (a,b) bndr -> bool =
-    fun ?(oracle=default_oracle) ?(strict=true) s1 b1 b2 ->
-      UTimed.pure_test (eq_bndr oracle strict s1 b1) b2
+    fun ?(oracle=default_oracle) ?(strict=true) ?(variance=Variance.Co) s1 b1 b2 ->
+      UTimed.pure_test (eq_bndr oracle strict variance s1 b1) b2
   in
 
   {eq_expr; eq_bndr}

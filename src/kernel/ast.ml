@@ -734,13 +734,16 @@ let strict_prod : pos -> Flow.t -> (pos * pbox) A.t -> pbox =
     in
     build [] (List.map fst (A.bindings m))
 
+(** The type that only contains the empty record. *)
+let strict_unit = strict_prod no_pos Flow.Non A.empty
+
 let repl : pos -> tbox -> tbox -> tbox option -> tbox =
   fun p t u b ->
     let u = match b with
       | None -> u
       | Some b -> sequ no_pos
                     (coer no_pos VoT_T b
-                       (rest no_pos (strict_prod no_pos Flow.Non A.empty)
+                       (rest no_pos strict_unit
                           (equiv t true u))) u
     in
     box_apply2 (fun t u -> Pos.in_pos p (Repl(t,u))) t u
@@ -750,14 +753,14 @@ let eq_true : pos -> tbox -> pbox =
   fun _loc t ->
     let true_ = cons no_pos (Pos.none "true") (reco no_pos A.empty) in
     let cond = equiv t true (valu no_pos true_) in
-    rest _loc (strict_prod no_pos Flow.Non A.empty) cond
+    rest _loc strict_unit cond
 
 (** {5 Useful types} *)
 
 (** Type of the numbers given by the clock. *)
 let clock_nat : pbox =
   fixm no_pos P (conv no_pos) (Pos.none "nat") (fun r ->
-      let m = A.add "Zero" (no_pos, strict_prod no_pos Flow.Non A.empty)
+      let m = A.add "Zero" (no_pos, strict_unit)
                 (A.add "S" (no_pos, vari no_pos r) A.empty)
       in
       dsum no_pos Flow.clock_type m) (box Nil)

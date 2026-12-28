@@ -1,3 +1,10 @@
+// Exact real numbers, as streams of signed digits. The algorithms come from
+//   Martín Escardó, "Real number computation in Haskell with real numbers
+//   represented as infinite sequences of digits",
+//   https://martinescardo.github.io/papers/fun2011.lhs
+//
+// Cost for n digits: n for average, n² for big_average and mul_man, and n³ for i2.
+
 include lib.stream
 include lib.bool
 include lib.nat

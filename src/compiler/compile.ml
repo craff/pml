@@ -137,6 +137,10 @@ type op = Cst of const | Loc of string
 (** Type of the indexes of a new array: this one, or the one of another array. *)
 type index_type = Index of Prim.kind | Same_index of op
 
+(** Contents of a new array: an element, or nothing yet. In the second case, the array has
+    the representation of the given one if it is not known before. *)
+type contents = Element of op list | Like of op | Nothing
+
 type callee =
   | Direct  of string
   | Closure of op          (** also the last argument *)
@@ -193,7 +197,7 @@ type instr =
   | Fill_small of string * int * Repr.small * op (** in a new block *)
   | Size  of string * Prim.kind * op * op
   (** number of indexes between these bounds *)
-  | New_array of string * Repr.array * index_type * op * op * op list
+  | New_array of string * Repr.array * index_type * op * op * contents
   (** Number of elements, first index, and possibly an element that all the array contains.
       Without it, an array with several representations is empty. *)
   | Copy_array of string * op
@@ -337,6 +341,7 @@ let uses : string -> code -> bool = fun x c ->
     | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
     | Size(_,_,a,b)           -> op a || op b
     | New_array(_,_,k,a,b,l)  ->
+       let l = match l with Element l -> l | Like t -> [t] | Nothing -> [] in
        List.exists op (a::b::l) || (match k with Same_index t -> op t | Index _ -> false)
     | Copy_array(_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) -> op o
     | Get_elem(_,_,a,b)       -> op a || op b
@@ -1166,7 +1171,14 @@ let print_llvm :
        | New_array(x,a,k,n,first,l) ->
           let n = numb env n in
           let (repr, bits, values) = match (a.elements, l) with
-            | (Dynamic, p::_) ->
+            | (Dynamic, Like t) ->
+               let h = header (value env t) in
+               let r = set "and i64 %s, 15" (set "lshr i64 %s, 12" h) in
+               let is = set "icmp eq i64 %s, 0" r in
+               let b = set "shl i64 8, %s"
+                         (set "lshr i64 %s, 1" (set "sub i64 %s, 1" r)) in
+               (r, set "select i1 %s, i64 64, i64 %s" is b, set "zext i1 %s to i64" is)
+            | (Dynamic, Element(p::_)) ->
                let r = set "call i64 @pml_repr(ptr %s) #1" (raw (value env p)) in
                let is = set "icmp eq i64 %s, 0" r in
                let b = set "shl i64 8, %s"
@@ -1190,9 +1202,12 @@ let print_llvm :
           let t =
             set "call ptr @pml_new_array(ptr %s, i64 %s, i64 %s, i64 %s, i64 %s) #1"
               hp size flags n (numb env first) in
-          if l <> [] then
-            pr "  call void @pml_fill(ptr %s, i64 %d, i64 %s, i64 %s, i64 %s) #1\n"
-              t (first_elem a) n bits (elem_bits a l);
+          (match l with
+           | Element l ->
+              pr "  call void @pml_fill(ptr %s, i64 %d, i64 %s, i64 %s, i64 %s) #1\n"
+                t (first_elem a) n bits (elem_bits a l)
+           | Like _
+           | Nothing  -> ());
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
        | Copy_array(x,o) ->
           let nb = set "call i64 @pml_copy_size(ptr %s) #1" (raw (value env o)) in
@@ -1245,8 +1260,8 @@ let print_llvm :
                 (raw t) (first_elem a) i (bits a) n);
           next env
        | Fit(x,y,t,p,r) ->
-          let nb = set "call i64 @pml_fit_size(ptr %s, ptr %s) #1" (raw (value env t))
-                     (raw (value env p)) in
+          let t0 = value env t and p0 = value env p in
+          let nb = set "call i64 @pml_fit_size(ptr %s, ptr %s) #1" (raw t0) (raw p0) in
           let (l1, l2) = (label (), label ()) in
           let l0 = !block in
           pr "  br i1 %s, label %%%s, label %%%s, !prof !3\n"
@@ -1260,7 +1275,6 @@ let print_llvm :
           let b = !block in
           pr "  br label %%%s\n" l2;
           start l2;
-          let t0 = value env t and p0 = value env p in
           let u = phi gc [(t0,l0); (t1,b)] in
           let q = phi gc [(p0,l0); (p1,b)] in
           let hp = phi "ptr" [(hp,l0); (hp2,b)] in
@@ -1849,10 +1863,10 @@ let print : info -> out_channel -> unit = fun info ch ->
     values l (fun os -> match (a.elements, os) with
       | (Dynamic, o::_) ->
          (* the first element gives the representation *)
-         give Mixed o (fun l -> Seq(New_array(x, a, Index kd, numb n, numb first, l),
+         give Mixed o (fun l -> Seq(New_array(x, a, Index kd, numb n, numb first, Element l),
                                     put_all x a 0 os k))
       | _               ->
-         Seq(New_array(x, a, Index kd, numb n, numb first, []), put 0 os (fun () -> k (Loc x))))
+         Seq(New_array(x, a, Index kd, numb n, numb first, Nothing), put 0 os (fun () -> k (Loc x))))
 
   (* Put elements in an array which may change its representation. *)
   and put_all x a i os k = match os with
@@ -1910,7 +1924,12 @@ let print : info -> out_channel -> unit = fun info ch ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
            Seq(Size(n, kd, lo, hi),
              give (elem_kind a) v (fun l ->
-               Seq(New_array(x, a, Index kd, Loc n, lo, l), return ()))))
+               Seq(New_array(x, a, Index kd, Loc n, lo, Element l), return ()))))
+      | (New, [t;lo;hi])        ->
+         numbers [lo; hi] (fun l ->
+           let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
+           Seq(Size(n, kd, lo, hi),
+           Seq(New_array(x, a, Index kd, Loc n, lo, Like t), return ())))
       | ((Min | Max) , [t])     ->
          (* an empty array has the bounds 1 and 0 *)
          let n = temp () in
@@ -1997,7 +2016,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   and build k (a : Repr.array) index n lo call =
     let arr = temp () in
     let n = if a.elements = Dynamic then Cst (CNum(Prim.u64,0L)) else n in
-    Seq(New_array(arr, a, index, n, lo, []), result k Word (call (Loc arr)))
+    Seq(New_array(arr, a, index, n, lo, Nothing), result k Word (call (Loc arr)))
 
   (* Put the element number [j]. There are [m] elements from this one, and [first] gives
      the first index. *)
@@ -2007,7 +2026,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          | [p; r] ->
             let (x, y, z, q) = (temp (), temp (), temp (), temp ()) in
             let create = first (fun lo ->
-              Seq(New_array(y, a, index, Loc m, lo, [p; r]), Yield [Loc y])) in
+              Seq(New_array(y, a, index, Loc m, lo, Element [p; r]), Yield [Loc y])) in
             Join([(x, false)], If([(Zero (Loc j), create)], Yield [Loc arr]),
             Seq(Fit(z, q, Loc x, p, r),
             Seq(Put_elem(Loc z, a, Loc j, [Loc q; r]), k (Loc z))))

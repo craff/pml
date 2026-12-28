@@ -9,10 +9,12 @@ type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | Array of array_op
 
 (** Operations on arrays, which have two bounds. The type of the indexes is the kind for
-    [Make] and [Init], and it is the one of the array for the others. *)
+    [Make], [Init] and [New], and it is the one of the array for the others. *)
 and array_op =
   | Make         (** from the bounds and an element *)
   | Init         (** from the bounds and a function *)
+  | New          (** from an array and the bounds: the elements are not known, and they have
+                     the representation of the ones of the array *)
   | Min | Max    (** bounds *)
   | In           (** is an index between them ? *)
   | Get | Set
@@ -36,7 +38,8 @@ let ops =
   ; ("lt", Lt) ; ("leq", Leq) ; ("eq", Eq) ]
 
 (** The operations that create an array, and the others, for all the types of indexes. *)
-let array_new = [ ("array_make", Array Make) ; ("array_init", Array Init) ]
+let array_new = [ ("array_make", Array Make) ; ("array_init", Array Init)
+                ; ("array_new", Array New) ]
 let array_ops =
   [ ("array_min", Array Min) ; ("array_max", Array Max) ; ("array_in", Array In)
   ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map) ]
@@ -62,7 +65,7 @@ let find_op : string -> kind * op = fun s ->
 
 let arity = function
   | To_nat | Cast _ | Array(Min | Max) -> 1
-  | Array(Make | Init | Set)           -> 3
+  | Array(Make | Init | New | Set)           -> 3
   | _                                  -> 2
 
 (** Type of the result, if it is a machine integer. *)

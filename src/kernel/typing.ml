@@ -2123,7 +2123,7 @@ and bool_type pos =
 
 and type_array ctx t k o vs c =
   let i = match o with
-    | Prim.Make | Prim.Init -> none (Mach k)
+    | Prim.Make | Prim.Init | Prim.New -> none (Mach k)
     | _                     -> new_uvar ctx P
   in
   let a = new_uvar ctx P in
@@ -2148,6 +2148,9 @@ and type_array ctx t k o vs c =
   let (res, types) = match (o, vs) with
     | (Prim.Make, _)          -> (array a, [i; i; a])
     | (Prim.Init, [lo;hi;_])  -> (array a, [i; i; func (between lo hi) a])
+    | (Prim.New, _)           ->
+       let any = unbox (exis no_pos (none "b") P (fun b -> vari no_pos b)) in
+       (array any, [array a; i; i])
     | ((Prim.Min | Max), _)   -> (i, [array a])
     | (Prim.In, _)            -> (bool_type t.pos, [array a; i])
     | (Prim.Get, [t;x])       -> (a, [array a; index t x])

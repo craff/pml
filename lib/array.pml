@@ -41,6 +41,11 @@ val get_set_other : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x�
     (k ≡ l ⇒ ∀b, b) ⇒ array_get (array_set t k x) l ≡ array_get t l =
   fun t k x l h { axiom }
 
+val min_set : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
+    array_min (array_set t k x) ≡ array_min t = fun t k x { axiom }
+val max_set : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
+    array_max (array_set t k x) ≡ array_max t = fun t k x { axiom }
+
 val inside_map : ∀i a b, ∀f∈(a ⇒ b), ∀t∈array⟨i,a⟩, ∀k∈i,
     inside (array_map f t) k ≡ inside t k = fun f t k { axiom }
 val get_map : ∀i a b, ∀f∈(a ⇒ b), ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩,
@@ -65,3 +70,49 @@ val inside_init : ∀a, ∀lo hi∈uint64, ∀f∈(between⟨lo,hi⟩ ⇒ a), �
     inside (array_init lo hi f) i ≡ (lo ≤ i && i ≤ hi) = fun lo hi f i { axiom }
 val get_init : ∀a, ∀lo hi∈uint64, ∀f∈(between⟨lo,hi⟩ ⇒ a), ∀i∈between⟨lo,hi⟩,
     array_get (array_init lo hi f) i ≡ f i = fun lo hi f i { axiom }
+
+val min_init : ∀a, ∀lo hi∈uint64, ∀f∈(between⟨lo,hi⟩ ⇒ a), lo ≤ hi ⇒
+    array_min (array_init lo hi f) ≡ lo = fun lo hi f h { axiom }
+val max_init : ∀a, ∀lo hi∈uint64, ∀f∈(between⟨lo,hi⟩ ⇒ a), lo ≤ hi ⇒
+    array_max (array_init lo hi f) ≡ hi = fun lo hi f h { axiom }
+
+//// Arrays that are filled after their creation ////////////////////////////
+
+// The elements of a new array are not known. The first argument only gives their
+// representation in memory: it should be the one of the elements that will be written.
+type any = ∃b, b
+val array_new : ∀a, array⟨uint64,a⟩ ⇒ uint64 ⇒ uint64 ⇒ array⟨uint64,any⟩ =
+  primitive uint64_array_new
+
+val inside_new : ∀a, ∀t∈array⟨uint64,a⟩, ∀lo hi∈uint64, ∀i∈uint64,
+    inside (array_new t lo hi) i ≡ (lo ≤ i && i ≤ hi) = fun t lo hi i { axiom }
+val min_new : ∀a, ∀t∈array⟨uint64,a⟩, ∀lo hi∈uint64, lo ≤ hi ⇒
+    array_min (array_new t lo hi) ≡ lo = fun t lo hi h { axiom }
+val max_new : ∀a, ∀t∈array⟨uint64,a⟩, ∀lo hi∈uint64, lo ≤ hi ⇒
+    array_max (array_new t lo hi) ≡ hi = fun t lo hi h { axiom }
+
+// If all the elements have the type [a], the array is an array of [a]: it is equal to an
+// array that is built by [array_init]. Nothing is computed.
+type filled⟨a,t⟩ = ∀k∈index⟨uint64,t⟩, ∃x, x∈(a | x ≡ array_get t k)
+
+val eq_init : ∀a, ∀t∈array⟨uint64,any⟩, ∀lo hi∈uint64, ∀f∈(between⟨lo,hi⟩ ⇒ a),
+    lo ≡ array_min t ⇒ hi ≡ array_max t ⇒ lo ≤ hi ⇒
+    (∀k∈between⟨lo,hi⟩, f k ≡ array_get t k) ⇒ t ≡ array_init lo hi f =
+  fun t lo hi f e1 e2 e3 e {
+    let u = array_init lo hi f;
+    use min_init lo hi f {}; use max_init lo hi f {};
+    let g : (∀k∈index⟨uint64,t⟩, array_get t k ≡ array_get u k) = fun k {
+      use inside_law t k; use get_init lo hi f k; use e k; qed };
+    use array_ext t u {} {} g; qed
+  }
+val array_filled : ∀a, ∀t∈array⟨uint64,any⟩, array_min t ≤ array_max t ⇒
+    filled⟨a,t⟩ ⇒ array⟨uint64,a⟩ =
+  fun t ne h {
+    let a such that h : filled⟨a,t⟩;
+    let lo = array_min t; let hi = array_max t;
+    let f : (between⟨lo,hi⟩ ⇒ a) = fun k { use inside_law t k; h k };
+    check { array_init lo hi f } for { t } because {
+      let g : (∀k∈between⟨lo,hi⟩, f k ≡ array_get t k) = fun k {
+        use inside_law t k; let x = h k; qed };
+      use eq_init t lo hi f {} {} {} g; qed }
+  }

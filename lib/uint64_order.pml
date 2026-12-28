@@ -255,6 +255,11 @@ val leq_lt_trans64 : ∀x y z∈uint64, x ≤ y ⇒ y < z ⇒ x < z =
     use leq_nat x y; use lt_nat y z; use lt_nat x z;
     use nat_leq_lt_trans (to_nat x) (to_nat y) (to_nat z) {} {}; qed
   }
+val lt_leq_trans64 : ∀x y z∈uint64, x < y ⇒ y ≤ z ⇒ x < z =
+  fun x y z h1 h2 {
+    use lt_nat x y; use leq_nat y z; use lt_nat x z;
+    use nat_lt_leq_trans (to_nat x) (to_nat y) (to_nat z) {} {}; qed
+  }
 
 val leq_add3 : ∀m p r∈nat, m ≤ₙ (m +ₙ p) +ₙ r =
   fun m p r {
@@ -289,6 +294,21 @@ val nat_not_leq_lt : ∀m n∈nat, (n ≤ₙ m) ≡ false ⇒ m <ₙ n =
   }
 val not_leq_lt : ∀x y∈uint64, (y ≤ x) ≡ false ⇒ x < y =
   fun x y h { use leq_nat y x; use lt_nat x y; use nat_not_leq_lt (to_nat x) (to_nat y) {}; qed }
+
+// The converse of [shift_leq]: a distance from [p] to an integer before [p + n].
+val distance_leq : ∀p n i∈uint64, p ≤ i ⇒ i ≤ p + n ⇒ i - p ≤ n =
+  fun p n i h1 h2 {
+    let d = i - p;
+    if d ≤ n { qed } else {
+      use not_leq_lt n d {}; use not_leq d n {};
+      use sub_add i p; use add_comm p d;
+      use add_no_carry p d d (leq_refl64 d) {}; use add_no_carry p n d {} {};
+      use lt_nat n d; use lt_add (to_nat p) (to_nat n) (to_nat d) {};
+      show to_nat (p + d) ≡ to_nat i;
+      use lt_nat (p + n) i; use leq_nat i (p + n);
+      lt_leq_absurd (to_nat (p + n)) (to_nat i) {} {}
+    }
+  }
 
 val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
   fun x { use add_zero x; use add_comm x 0u64; use add_sub 0u64 x; qed }

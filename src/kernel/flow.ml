@@ -34,7 +34,8 @@ let loc : Pos.pos -> loc =
     else (incr c; ("", !c, 0))
 
 (** Nodes with the same position are identified, which is safe. A λ-abstraction
-    is identified by its variable, or by itself [q] if it is not in the source. *)
+    is identified by its variable. If this variable is not in the source, for instance in
+    [t; u] which means [(fun _ { u }) t], we use the position [q] of the λ-abstraction. *)
 let lam p q = Lam(loc (if Pos.has_pos p then p else q))
 let app p f = App(loc p, f)
 let reco p = Rec(loc p)
@@ -48,7 +49,8 @@ let var f c = match f with
   | Lam l | Cas l -> Var(l, c)
   | _             -> Non
 
-(** Edges are removed when typing backtracks. *)
+(** There is only one graph for the whole program. Edges are removed when typing
+    backtracks. *)
 let edges : (t * t) list ref = ref []
 
 let sub : t -> t -> unit = fun f g ->
@@ -79,7 +81,12 @@ let print : Format.formatter -> t -> unit = fun ch f ->
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e
 
-(** {5 Verification of the graph by evaluation} *)
+(** {5 Verification of the graph by evaluation}
+
+    [users] computes what the graph allows: all the nodes that may use a value. With it,
+    [Live] computes what is accessible in the program, and the sons of each node.
+    [uses] and [found] contain what a real evaluation did, only with [--check-flow].
+    [check_uses] tests that the evaluation did nothing more than what was computed. *)
 
 let check = ref false
 

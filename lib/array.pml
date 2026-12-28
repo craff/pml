@@ -5,6 +5,8 @@ include lib.nat
 include lib.uint64
 
 type array⟨i:ο,a:ο⟩ = primitive⟨array, i, a⟩
+// A part of an array, which has less operations: see lib/array_part.pml. An array is a part.
+type part⟨a:ο⟩ = primitive⟨part, uint64, a⟩
 
 // An empty array has the bounds 1 and 0.
 val array_min : ∀i a, array⟨i,a⟩ ⇒ i = primitive array_min
@@ -58,7 +60,7 @@ val array_ext : ∀i a, ∀t u∈array⟨i,a⟩,
 
 //// Laws for uint64 /////////////////////////////////////////////////////////
 
-val inside_law : ∀a, ∀t∈array⟨uint64,a⟩, ∀i∈uint64,
+val inside_law : ∀a, ∀t∈part⟨a⟩, ∀i∈uint64,
     inside t i ≡ (array_min t ≤ i && i ≤ array_max t) = fun t i { axiom }
 
 val inside_make : ∀a, ∀lo hi∈uint64, ∀x∈a, ∀i∈uint64,

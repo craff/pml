@@ -18,4 +18,5 @@ val _ : {} = delim {
   show_all (par_merge 3 less (odds 9u64) (evens 4u64));
   show_all (par_merge 5 less (evens 4u64) (odds 2u64));
   show_all (par_merge 2 less (evens 2u64) (odds 4u64));
+  show_all (par_merge 3 less (evens 40u64) (odds 60u64));
   show_all (par_merge 2 less (evens 12u64) (array_make 0u64 5u64 9u64)) }

@@ -85,12 +85,13 @@ let rec is_break = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> is_break e
   | _ -> false
 
-(* Is the origin of the error a [qed] for a relation that does not depend upon
-   unification variables? *)
-let rec qed_failed = function
-  | Type_error(E(T,t),_,Failed_to_prove(Equiv(u,_,v),_)) ->
-     Auto.is_qed t && uvars u = [] && uvars v = []
-  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
+(* Is the origin of the error a relation that only depends upon the unification variables
+   created after the first [n], for a [qed] or for the result of the term of type [c]? *)
+let rec goal_failed n c = function
+  | Type_error(E(T,t),ty,Failed_to_prove(Equiv(u,_,v),_)) ->
+     let is_new e = List.for_all (fun (U(_,v)) -> v.uvar_key >= n) (uvars e) in
+     is_new u && is_new v && (Auto.is_qed t || is_new ty && eq_expr ~strict:true ty c)
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> goal_failed n c e
   | _ -> false
 
 (* Log functions registration. *)
@@ -2191,6 +2192,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                  if is_singleton a <> None then (a0, false)
                  else (Pos.none (Memb(u,a0)), true)
                in
+               let goal = c and nb = !(ctx.uvarcount) in
                let c = Pos.none (Func(tot,a,c,l,k)) in
                let st = save_time ctx.equations in
                try
@@ -2202,7 +2204,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                                            warn_unreachable ctx f;
                                            (t,c,Typ_Scis)
                   | e when strong && (*can_infer VoT_T f &&*) not (chk_exc e) &&
-                             not (is_break e || qed_failed e) ->
+                             not (is_break e || goal_failed nb goal e) ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;

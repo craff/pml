@@ -1075,7 +1075,7 @@ let rec subtype =
       | (Univ(s,f)  , _          ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             (* the goals may be a consequence of the instance *)
             let b = rest_goals ctx b in
             let ctx = { ctx with goals = [] } in
@@ -1085,7 +1085,7 @@ let rec subtype =
       | (_          , Exis(s,f)  ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             Sub_Exis_r(subtype ctx t a (bndr_subst f u.elt))
           else gen_subtype ctx a b
       (* Mu right and Nu Left, infinite case. *)

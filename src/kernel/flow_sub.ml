@@ -22,18 +22,18 @@ open Compare
 type ctxt = { names : Bindlib.ctxt ; new_uvar : 'a. 'a sort -> 'a ex loc }
 
 (* The abstract type in head position. *)
-let rec head_wit : type a. a sort -> a ex loc -> Flow_abs.var option = fun s a ->
+let rec head_wit : type a. a sort -> a ex loc -> Flow_data.var option = fun s a ->
   let a = Norm.whnf a in
   match a.elt with
   | (UWit(w) | EWit(w)) ->
      let (_,_,f) = !(w.valu) in
-     if has_pos (fst f) then Some (Flow_abs.Var(Flow.loc (fst f), s, a)) else None
+     if has_pos (fst f) then Some (Flow_data.Var(Flow.loc (fst f), s, a)) else None
   | HApp(r,f,_)         -> head_wit (F(r,s)) f
   | _                   -> None
 
 (* Replace a witness by an instance of the same quantifier. *)
-let instance_wit : Flow_abs.var -> Flow_abs.var -> prop -> prop =
-  fun (Flow_abs.Var(_,s,w)) (Flow_abs.Var(_,r,u)) a ->
+let instance_wit : Flow_data.var -> Flow_data.var -> prop -> prop =
+  fun (Flow_data.Var(_,s,w)) (Flow_data.Var(_,r,u)) a ->
   let mapper : type b. Mapper.recall -> b ex loc -> b ebox = fun { default; _ } e ->
     match e.elt with
     | UWit _ | EWit _ ->
@@ -76,7 +76,7 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
   let inst : type a. a sort -> (a, p) bndr -> prop = fun s f ->
     if is_type_sort s then
       let u = ctx.new_uvar s in
-      Flow_abs.add_inst s f u; bndr_subst f u.elt
+      Flow_data.add_inst s f u; bndr_subst f u.elt
     else tag s f
   in
   let unroll a = match a.elt with
@@ -130,15 +130,15 @@ let rec subtype : ctxt -> (unit -> unit) -> prop -> prop -> unit =
          match List.filter_map (head_wit P) [a; b] with
          | [] -> lost ()
          | ws -> let cs = List.map (fun w -> (w,a,b)) ws in
-                 Flow_abs.add_csts cs
+                 Flow_data.add_csts cs
   in
   fn a b
 
 (** Add the edges for the constraints on abstract types, for all the instances of
     these types. This may add new constraints and new instances. It can not be in
-    [Flow_abs]: [Env] needs [Flow_abs], and [Compare] needs [Env]. *)
+    [Flow_data]: [Env] needs [Flow_data], and [Compare] needs [Env]. *)
 let apply_csts : ctxt -> unit = fun ctx ->
-  let open Flow_abs in
+  let open Flow_data in
   let classes = Hashtbl.create 101 in
   let rec repr l = match Hashtbl.find_opt classes l with
     | None   -> l

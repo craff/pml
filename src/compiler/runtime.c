@@ -1799,6 +1799,18 @@ static long option(const char *name, long def) {
   return def;
 }
 
+/* Greatest size of a minor heap, in kilobytes. All the minor heaps of several threads
+   must fit in the last cache, which they share. */
+static long max_heap(int threads) {
+  long max = 8 << 10;
+#ifdef _SC_LEVEL3_CACHE_SIZE
+  long cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
+  if (threads > 1 && cache > 0 && cache / (threads * gc.nb) < max)
+    max = cache / (threads * gc.nb);
+#endif
+  return max;
+}
+
 /* Recursive functions may need a lot of stack. */
 static void pml_init(char **argv) {
   const rlim_t want = STACK;
@@ -1816,7 +1828,6 @@ static void pml_init(char **argv) {
   gc.dynamic = option("dynamic", 1);
   gc.threshold = option("threshold", 30) * 1e-3;
   gc.min = option("min", 256) << 10;
-  gc.max = option("max", 8 << 10) << 10;
   gc.max_waiting = option("waiting", 4);
   if (gc.max_waiting < 1) gc.max_waiting = 1;
   if (gc.max_waiting > MAX_WAITING) gc.max_waiting = MAX_WAITING;
@@ -1827,6 +1838,8 @@ static void pml_init(char **argv) {
   if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
+  gc.max = option("max", max_heap(threads)) << 10;
+  if (gc.max < gc.min) gc.max = gc.min;
   init_sites();
   heaps.total = threads * SLOTS * REGION;
   heaps.base = reserve(heaps.total);
@@ -1872,6 +1885,25 @@ static inline word header(val v) {
   return w & 1 ? w : LOAD(&W(w));
 }
 
+/* The big arrays are allocated in the major heap: they are never copied, and the minor
+   heaps keep the size of a cache. */
+#define BIG 4096
+word pml_minor_size(word size) { return size < BIG ? size + 1 : 0; }
+
+/* A block for an array of [size] words, in the memory [hp] if it is small. A major GC may
+   be needed: it will start at the next allocation. */
+static val array_block(val *hp, word size, word header) {
+  if (size < BIG) {
+    hp[0] = (val)header;
+    return hp + 1;
+  }
+  val t = major_alloc(size);
+  __atomic_add_fetch(&major.used, size + 1, __ATOMIC_RELAXED);
+  if (need_major()) __atomic_store_n(&self.limit, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&W(t), header | major.color, __ATOMIC_RELEASE);
+  return t;
+}
+
 /* Number of words for [n] elements, with a small number of bits. */
 word pml_array_size(word n, long bits, long start) {
   if (n >> 32) pml_abort("array too big");
@@ -1881,8 +1913,7 @@ word pml_array_size(word n, long bits, long start) {
 /* Build an array where there is enough memory. The values are not initialised after a
    GC, so they must be. */
 val pml_new_array(val *hp, word size, word flags, word n, word first) {
-  val *t = hp + 1;
-  hp[0] = (val)(size << 20 | flags | ARRAY | 1);
+  val *t = (val *)array_block(hp, size, size << 20 | flags | ARRAY | 1);
   t[0] = (val)n;
   if (START(flags) == 2) t[1] = (val)first;
   if (HAS_VALUES(flags)) memset(t + START(flags), 0, (size - START(flags)) * sizeof(val));
@@ -1952,7 +1983,9 @@ void pml_put(val t, word i, val p, word n) {
 /* All the elements of a new array are the same. */
 void pml_fill(val t, word start, word nb, long bits, word n) {
   char *d = (char *)(F(t) + start);
-  if (bits == 8) memset(d, n, nb);
+  if (!in_minor(t) && HAS_VALUES(W(t)))
+    for (word i = 0; i < nb; i++) write_field(t, start + i, (val)n);
+  else if (bits == 8) memset(d, n, nb);
   else if (bits < 8) {
     long b = 0;
     for (long i = 0; i < 8; i += bits) b |= n << i;
@@ -1964,9 +1997,14 @@ word pml_copy_size(val t) { return WSIZE(header(t)); }
 
 val pml_copy(val *hp, val t) {
   word w = header(t);
-  hp[0] = (val)(w & ~(word)(MARK | COLOR));
-  memcpy(hp + 1, t, WSIZE(w) * sizeof(val));
-  return hp + 1;
+  val u = array_block(hp, WSIZE(w), w & ~(word)(MARK | COLOR));
+  if (in_minor(u) || !HAS_VALUES(w)) memcpy(u, t, WSIZE(w) * sizeof(val));
+  else {
+    memcpy(u, t, START(w) * sizeof(val));
+    memset(F(u) + START(w), 0, (WSIZE(w) - START(w)) * sizeof(val));
+    for (word i = START(w); i < WSIZE(w); i++) write_field(u, i, LOAD(F(t) + i));
+  }
+  return u;
 }
 
 /* Memory to put the element [p] in the array [t]. An array usually has the same

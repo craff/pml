@@ -399,6 +399,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
        | _ -> None
      in
      (match push c with Some c -> c | None -> Seq(i,c))
+  | Seq(Move(x,_) as i, c) -> let c = sink c in if uses x c then Seq(i,c) else c
   | Seq(i,c)    -> Seq(i, sink c)
   | Join(x,c,d) -> Join(x, sink c, sink d)
   | If _ | Switch _ -> map_branches sink c
@@ -429,6 +430,7 @@ declare void @pml_print(ptr)
 declare ptr @pml_tick(ptr, ptr)
 declare void @pml_abort(ptr)
 declare i64 @pml_array_size(i64, i64, i64)
+declare i64 @pml_minor_size(i64)
 declare ptr @pml_new_array(ptr, i64, i64, i64, i64)
 declare i64 @pml_repr(ptr)
 declare i64 @pml_index(ptr)
@@ -1176,7 +1178,7 @@ let print_llvm :
           in
           let size = set "call i64 @pml_array_size(i64 %s, i64 %s, i64 %d) #1"
                        n bits (first_elem a) in
-          let (hp, next_hp) = room hp (set "add i64 %s, 1" size) in
+          let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" size) in
           let flags = set "or i64 %s, %d" (set "shl i64 %s, 12" repr)
                         (if a.first then 512 else 0) in
           let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 8" values) in
@@ -1194,7 +1196,7 @@ let print_llvm :
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
        | Copy_array(x,o) ->
           let nb = set "call i64 @pml_copy_size(ptr %s) #1" (raw (value env o)) in
-          let (hp, next_hp) = room hp (set "add i64 %s, 1" nb) in
+          let (hp, next_hp) = room hp (set "call i64 @pml_minor_size(i64 %s) #1" nb) in
           let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
        | Length(x,o)    -> bind x (set "load i64, %s %s" gc (value env o))

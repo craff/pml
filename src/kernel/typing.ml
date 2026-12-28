@@ -180,7 +180,7 @@ type ctxt  =
   (* [None] for the real typing. It is only set by [flow_term], for the term [t] of
      [check u for t], after the real typing of [u]: [t] is visited to add its edges,
      nothing is proved and the result is not used. *)
-  ; flow      : flow_ctxt option }
+  ; flow_only : flow_ctxt option }
 
 and flow_ctxt =
   { flow_fixs : ((t, v) bndr * prop) list
@@ -208,7 +208,7 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   (* Loop and CallCC not allowed at toplevel *)
   ; totality  = Effect.(known[])
   ; macro     = no_pos
-  ; flow      = None }
+  ; flow_only = None }
 
 let add_pretty ctx known p =
   if known then ctx else { ctx with pretty = p :: ctx.pretty }
@@ -346,14 +346,14 @@ let in_macro : ctxt -> pos -> ctxt = fun ctx p ->
 
 let learn_nobox : ctxt -> valu -> ctxt = fun ctx v ->
   ctx.auto.last := Print.Rela (NoBox v) :: ctx.pretty;
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let (known, equations) = add_nobox v ctx.equations in
   let ctx = add_pretty ctx known (Print.Rela (NoBox v)) in
   { ctx with equations }
 
 let learn : ctxt -> rel -> ctxt = fun ctx c ->
   ctx.auto.last := Print.Rela c :: ctx.pretty;
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let (known, equations) = learn ctx.equations c in
   let ctx = add_pretty ctx known (Print.Rela c) in
   { ctx with equations }
@@ -428,7 +428,7 @@ type any_bndr = Any : ('a,'b) bndr -> any_bndr [@@unboxed]
    It also raises a Contradiction if a value of the wring type
    is in the pool. *)
 let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let adone = ref [] in
   let rec fn ctx wit a =
     let twit = Pos.none (Valu wit) in
@@ -677,7 +677,7 @@ let flow_var : ctxt -> prop -> Flow.t -> unit = fun ctx a x ->
     Flow_sub.subtype (flow_ctxt ctx) lost a (Pos.none (Prod(A.empty, x)))
   in
   if x <> Flow.Non then
-  match ctx.flow with
+  match ctx.flow_only with
   | Some f -> fn f.flow_lost ()
   | None   -> flow_later ctx (fn ignore)
 
@@ -687,7 +687,7 @@ let rec subtype =
      we would search again a schema for the same judgment. *)
   let rec subtype : ?induct:bool -> ctxt -> term -> prop -> prop -> sub_proof =
     fun ?(induct=true) ctx t a b ->
-    match ctx.flow with
+    match ctx.flow_only with
     | Some f -> Flow_sub.subtype (flow_ctxt ctx) f.flow_lost a b;
                 (t, a, b, Sub_Equal)
     | None   ->
@@ -1311,7 +1311,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
-    match ctx.flow with
+    match ctx.flow_only with
     | Some f -> Flow_sub.subtype (flow_ctxt ctx) f.flow_lost a b; Sub_Equal
     | None   ->
     let ctx = local_concls ctx in
@@ -1911,7 +1911,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
        begin
          try
            let _ = learn_neg_equivalences ctx v None c in
-           if ctx.flow <> None then raise Contradiction;
+           if ctx.flow_only <> None then raise Contradiction;
            raise Reachable
          with Contradiction -> Typ_Cont
        end
@@ -1955,7 +1955,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
               Typ_Cont
        end
     (* Subtyping judgement *)
-    | Chck(_,_,_,w) when ctx.flow <> None ->
+    | Chck(_,_,_,w) when ctx.flow_only <> None ->
        let (_,_,r) = type_valu ctx w c in r
     | Chck(_,v,a,w) ->
        let (ctx,p) = check_sub_proof ctx v a in
@@ -2210,13 +2210,13 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          | _         -> (c, ctx)
        in
        let (c, ctx) = break_univ ctx c in
-       begin match ctx.flow with
+       begin match ctx.flow_only with
        | Some f ->
           let fixs = f.flow_fixs in
           begin match List.find_opt (fun (b',_) -> eq_bndr T b b') fixs with
           | Some(_,a) -> ignore (subtype ctx t a c)
           | None      ->
-             let ctx = { ctx with flow = Some { f with flow_fixs = (b,c)::fixs }} in
+             let ctx = { ctx with flow_only = Some { f with flow_fixs = (b,c)::fixs }} in
              ignore (type_valu ctx (bndr_subst b t.elt) c)
           end; Typ_Cont
        | None   ->
@@ -2321,7 +2321,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
         let p = type_term ctx t c in
         Typ_TSuch(p)
     (* Subtyping judgement *)
-    | Chck(_,_,_,t) when ctx.flow <> None ->
+    | Chck(_,_,_,t) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Chck(_,v,p,t) ->
        let (ctx,p) = check_sub_proof ctx v p in
@@ -2345,7 +2345,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = gen_subtype ctx a c in
        Typ_Prnt(t, a, c, p)
     (* Replacement. *)
-    | Repl(t,_) when ctx.flow <> None ->
+    | Repl(t,_) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Repl(t,u) ->
         let p1 = type_term ctx u (Pos.none (Memb(t,c))) in
@@ -2359,7 +2359,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              Effect.log_eff "pure";
              let tot1 = Effect.create () in
              assert (Effect.sub ~except:[CallCC] tot1 ctx.totality);
-             if ctx.flow = None && not (Effect.absent CallCC ctx.totality) then
+             if ctx.flow_only = None && not (Effect.absent CallCC ctx.totality) then
                raise (Bad_delim (t,"Useless delim"));
              { ctx with totality = tot1 }
            end
@@ -2426,7 +2426,7 @@ and flow_term : ctxt -> term -> prop -> unit = fun ctx t c ->
       wrn_msg "flow: part of the flow is unknown at %a" print_wrn_pos t.pos;
     first := false
   in
-  let ctx = { ctx with flow = Some { flow_fixs = []; flow_lost }
+  let ctx = { ctx with flow_only = Some { flow_fixs = []; flow_lost }
                      ; equations = empty_pool ()
                      ; totality = Effect.create ()
                      ; memo = (empty_memo_tbl (), []) } in

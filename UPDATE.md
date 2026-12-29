@@ -143,8 +143,8 @@ allocated by the position `p` of this activation.
 ### Which construction?
 
 The flow gives for each variable `x` the set `flow x` of the constructions (records and
-constructors of the source) that may reach it, and for each construction `k` the set `sons k` of the
-ones that may be in its fields (for a field given by a variable `x`, this is `flow x`). Two constructions are in the same **class** if they may give
+constructors of the source) that may reach it, and for each construction `k` and each of its
+fields the set `sons k` of the ones that may be in this field (for a field given by a variable `x`, this is `flow x`). Two constructions are in the same **class** if they may give
 versions of the same block. This is the least equivalence such that:
 
 - the record of a constructor is in the class of this constructor, since they are one block;
@@ -158,8 +158,8 @@ the value of `y`, so its construction is in `flow y`, and `ℓ′` is built by t
 A place **may be** of the class `κ` when
 
 - `(x, whole)`: a construction of `flow x` is in `κ`;
-- `(x, π)`, for another path: a construction which is reached from `flow x` by one step of `sons` or
-  more is in `κ`;
+- `(x, π)`, for another path: a construction which is reached from `flow x` by the steps of `π` in
+  `sons` is in `κ`. If `π` is not exact, there are one or more other steps, by any field;
 - `Fresh`, `Shared` and `Top`: always.
 
 For a class `κ`, a place that may not be of this class is replaced by the empty place. This is done
@@ -234,6 +234,18 @@ where `P` is a place from its arguments and its captured variables. It contains:
 A captured variable of the function that is called has no meaning for the caller. It becomes
 `Captured x`, which is only compared by its class.
 
+There is a case where a captured variable has a meaning. A call is **local** if its function is, by
+definition, a closure `fun y { t }` built in the same activation (directly, or by a `let`). Then the
+variables captured by this closure are the variables of this activation: a captured `x` is replaced by
+`x` itself, in `expand`, in `reads` and in step 3 of the algorithm. The same holds for a task and
+the activation that creates it, since its call is its creation.
+
+*Proof.* The environment of the closure is the one of its construction. A variable has only one
+value in an activation (lemma 1), so it is the same at the call. ∎
+
+If the closure comes from an argument, a field or another call, it may be built by another
+activation of the same function: `x` stays `Captured`.
+
 The flow also gives the uses of a construction: **a read is a read of the class `κ` only if a
 construction of `κ` reaches its node** (the projection, the case analysis, or the old record of
 the update). The other reads are forgotten, even if their place is `Top`.
@@ -265,7 +277,8 @@ version can be read. If `out` is true, `P` is also added to the places of the re
    - `Fresh`: the block is born in this activation. If `out′`, then for each call `q`,
      `check(q, Fresh q, true)`, or `Shared s` if this function is a suspension. Otherwise it is
      dead: nothing;
-   - a captured variable, `Shared s` or `Top`: for each call `q`, `check(q, Captured x, out′)`,
+   - a captured variable, for a local call or the creation of a task `q`: `check(q, (x, π), out′)`;
+   - another captured variable, `Shared s` or `Top`: for each call `q`, `check(q, Captured x, out′)`,
      and the same with `Shared s` and `Top`.
 
 It starts with `check(p, y, out)` for `update y { … }` at `p`, where `out` is true if one of the new
@@ -403,7 +416,5 @@ continuation is refused.
 
 Known loss of precision:
 
-- a captured variable may be the same block as any place of its class. In a merge sort with tasks
-  (`tests/compute/update_young.pml`), one half is captured by a task, so it may be the other half,
-  and the updates of `merge` are refused. `temporal.ml` accepts them;
+- a captured variable may be the same block as any place of its class, if the call is not local;
 - a value which is already forced is read again by each `force`.

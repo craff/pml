@@ -216,6 +216,18 @@ let updates info consts =
         end
     in
     let results = find consts in
+    let results =
+      if not !Rest.decide then results else
+        let decisions = Rest.analyse info in
+        let decide (c, r) =
+          match List.find_opt (fun (u,_) -> u.Rest.value == c.Temporal.value) decisions with
+          | None                        -> (c, r)
+          | Some (u, Rest.Accepted)   ->
+             (c, Temporal.Reuse { old = u.record; changes = List.map fst u.changes })
+          | Some (_, Refused (s,p,_))   -> (c, Temporal.Refused (s, Some (p,p)))
+        in
+        List.map decide results
+    in
     let error (c, r) = match r with
       | Temporal.Refused(s,w) ->
          Output.err_msg "%s: no update, %s." (position_of c.Temporal.node) (reason (s,w));

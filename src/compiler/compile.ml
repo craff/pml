@@ -42,6 +42,30 @@ let print_temporal info =
   Output.out "records: %d built, %d in an old block, %d errors, analysis: %.3fs\n%!"
     s.built s.reused s.errors time
 
+let compare_updates = ref false
+
+(* the two analyses of the updates given by the user *)
+let print_rest info =
+  let time f = let t = Sys.time () in let r = f () in (r, Sys.time () -. t) in
+  let (old, t1) = time (fun () -> analyse ~all:false info) in
+  let (res, t2) = time (fun () -> Rest.analyse info) in
+  let place l = position_of (Flow.Ann l) in
+  let print (u, r) =
+    let node = match u.Rest.value with Con(_,_,Some (Rec(k,_))) | Con(k,_,_) | Rec(k,_) -> k | _ -> Flow.Non in
+    let before = match List.find_opt (fun (c,_) -> c.Temporal.node = node) old with
+      | Some (_, Temporal.Refused(s,w)) -> "no: " ^ reason (s,w)
+      | Some _                          -> "yes"
+      | None                            -> "?"
+    in
+    let now = match r with
+      | Rest.Accepted       -> "yes"
+      | Rest.Refused(s,p,q) -> Printf.sprintf "no: %s, %s then %s" s (place p) (place q)
+    in
+    Output.out "update %s\n  temporal %s\n  rest     %s\n%!" (position_of node) before now
+  in
+  List.iter print res;
+  Output.out "temporal: %.3fs, rest: %.3fs\n%!" t1 t2
+
 let compile : Flow_abs.edges -> unit = fun edges ->
   match !output with
   | None    -> ()
@@ -106,6 +130,7 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   List.iter (fun d -> if not (small info d) then ignore (glob info d)) (List.rev !roots);
   let t = Track.run info in
   track := Some t; info.local := t.local; info.partial := t.partial;
+  if !compare_updates then print_rest info else
   if !temporal then print_temporal info else
   let to_file fn =
     let ch = open_out fn in

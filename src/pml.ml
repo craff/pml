@@ -96,6 +96,12 @@ let files =
     ; ( "--constants"
       , Arg.Set_int Constants.max_size
       , "KB Greatest size of the values computed by the compiler (default 1024)." )
+    ; ( "--compare-updates"
+      , Arg.Set Compile.compare_updates
+      , " with -c, compare the analysis of the updates with the one of UPDATE.md." )
+    ; ( "--new-updates"
+      , Arg.Set Rest.decide
+      , " with -c, use the analysis of UPDATE.md for the updates of records." )
     ; ( "--temporal"
       , Arg.Set Compile.temporal
       , " with -c, print the records that can reuse the block of an older one.")

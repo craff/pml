@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PML and OCaml, for all the programs bench/*.ml.
+"""Compare PML and OCaml, for all the programs bench/*.ml, and C if there is a program bench/*.c.
 
 Usage: bench/compare.py [-r RUNS] [-f SWITCH] [-o FILE] [PROGRAM...], from the root of
 the repository. It needs matplotlib.
@@ -32,8 +32,12 @@ series = [
                                    ("PML, -O3", pml_with("-O3"))]),
     ("OCaml", "#00b894", "#99e3d4", [("OCaml", ocaml([], []))]
         + ([("OCaml, flambda, -O3", ocaml(ocaml3, ["-O3"]))] if ocaml3 else [])),
+    ("C", "#6c7a89", "#6c7a89",
+     [("clang, -O2", lambda n, exe: ["clang", "-O2", f"bench/{n}.c", "-o", exe])]),
 ]
-keys = [(i, j) for i, s in enumerate(series) for j in range(len(s[3]))]
+all_keys = [(i, j) for i, s in enumerate(series) for j in range(len(s[3]))]
+def keys(n):
+    return [k for k in all_keys if series[k[0]][0] != "C" or os.path.exists(f"bench/{n}.c")]
 
 def run(exe):
     with tempfile.TemporaryFile() as out:
@@ -49,7 +53,7 @@ times = {}
 with tempfile.TemporaryDirectory() as tmp:
     exe = lambda n, k: f"{tmp}/{n}{k[0]}{k[1]}"
     for n in names:
-        for k in keys:
+        for k in keys(n):
             with open(f"bench/{n}.ml") as src, open(exe(n, k) + ".ml", "w") as dst:
                 dst.write(src.read())
             r = subprocess.run(series[k[0]][3][k[1]][1](n, exe(n, k)),
@@ -60,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for _ in range(args.runs):
         for n in names:
             results = set()
-            for k in keys:
+            for k in keys(n):
                 t, out = run(exe(n, k))
                 results.add(out)
                 times[n, k] = min(t, times.get((n, k), t))
@@ -69,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 for n in names:
     print(f"{n:12}", "  ".join(f"{series[i][3][j][0]}: {times[n, (i, j)]:.2f}"
-                               for i, j in keys))
+                               for i, j in keys(n)))
 
 import matplotlib
 matplotlib.use("Agg")
@@ -82,14 +86,14 @@ for ax in axes.flat[len(names):]:
     ax.axis("off")
 colour = lambda k: series[k[0]][1 if k[1] else 2]
 for ax, n in zip(axes.flat, names):
-    top = max(times[n, k] for k in keys)
-    for i, j in keys:
+    top = max(times[n, k] for k in keys(n))
+    for i, j in keys(n):
         t, y = times[n, (i, j)], 2.6 * i + j
         ax.barh(y, t, height=.93, color=colour((i, j)), zorder=3)
         ax.text(t + top * .02, y, f"{t:.2f}", va="center", fontsize=9.5, zorder=4,
                 bbox=dict(facecolor="white", edgecolor="none", pad=1))
-    ax.set_yticks([2.6 * i + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
-                  [s[0] for s in series])
+    shown = [(i, series[i]) for i in sorted({i for i, _ in keys(n)})]
+    ax.set_yticks([2.6 * i + (len(s[3]) - 1) / 2 for i, s in shown], [s[0] for _, s in shown])
     ax.invert_yaxis()
     ax.set_xlim(0, top * 1.18)
     ax.locator_params(axis="x", nbins=4)
@@ -98,7 +102,7 @@ for ax, n in zip(axes.flat, names):
     ax.spines[:].set_visible(False)
     ax.set_title(n, loc="left", fontweight="bold")
 fig.suptitle("User time (s), one worker. Each graph has its own scale.", x=.045, ha="left")
-fig.legend(handles=[Patch(color=colour(k), label=series[k[0]][3][k[1]][0]) for k in keys],
-           loc="lower center", ncol=len(keys), frameon=False)
+fig.legend(handles=[Patch(color=colour(k), label=series[k[0]][3][k[1]][0]) for k in all_keys],
+           loc="lower center", ncol=len(all_keys), frameon=False)
 fig.tight_layout(rect=(0, .7 / (1.4 + 2.9 * rows), 1, .98))
 fig.savefig(args.output, facecolor="white")

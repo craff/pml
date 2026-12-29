@@ -59,6 +59,8 @@ In this order. Each one only shows its own changes, compared to its base.
 | 53 | [#98](https://github.com/craff/pml/pull/98) | Parallel programs in the comparison, with OCaml 5 and C | `compiler/annotations` (#97) | +533 −47 |
 | 54 | [#99](https://github.com/craff/pml/pull/99) | The minor heap is doubled when the collections cost too much | `bench/compare-parallel` (#98) | +12 −33 |
 | 55 | [#100](https://github.com/craff/pml/pull/100) | One bounds test for each index in fannkuch | `gc/heap-growth` (#99) | +12 −4 |
+| 56 | [#101](https://github.com/craff/pml/pull/101) | The operations on arrays are copied at each application | `bench/fannkuch-bounds` (#100) | +98 −17 |
+| 57 | [#102](https://github.com/craff/pml/pull/102) | Parallel programs of Sandmark, and arrays without bounds tests | `compiler/array-copies` (#101) | +588 −1 |
 
 ## Branches to delete
 

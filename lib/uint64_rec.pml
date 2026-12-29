@@ -10,8 +10,9 @@ type sized64⟨o⟩ = ∃x n, { int : x∈uint64 ; nat : n∈nat^o ; same : n �
 
 val sized : ∀x∈uint64, sized64⟨∞⟩ = fun x { { int = x, nat = to_nat x, same = {} } }
 
-// Case analysis, as for a unary integer: [s⟨p⟩] is the case of the successor of [p], where
-// [p] is smaller than [d]. A recursive function on [d] has a type [∀o, sized64⟨o⟩ ⇒ …].
+// Case analysis, as for a unary integer. This is also written
+//   case d { 0u64 → z | p + 1u64 → s }
+// where [p] is smaller than [d]. A recursive function on [d] has a type [∀o, sized64⟨o⟩ ⇒ …].
 def case64⟨d:ι,z:τ,s:ι→τ⟩ =
   let x = d.int; let n = d.nat; use d.same;
   if x =? 0u64 { z } else {

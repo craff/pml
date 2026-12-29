@@ -17,15 +17,21 @@ val rec safe : uint64 ⇒ uint64 ⇒ sol ⇒ bool = fun q d l {
 }
 val with_queen : uint64 ⇒ sol ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun q l acc { (q::l) :: acc }
 val rec add_queens : ∀o, sized64⟨o⟩ ⇒ sol ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun q l acc {
-  case64⟨q, acc, (p:ι ↦
-    let q = p.int + 1u64;
-    add_queens p l (if safe q 1u64 l { with_queen q l acc } else { acc }))⟩
+  case q {
+    0u64 → acc
+    p + 1u64 →
+      let q = p.int + 1u64;
+      add_queens p l (if safe q 1u64 l { with_queen q l acc } else { acc })
+  }
 }
 val rec extend : uint64 ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun size acc ls {
   case ls { [] → acc | l::ls → extend size (add_queens (sized size) l acc) ls }
 }
 val rec find : ∀o, uint64 ⇒ sized64⟨o⟩ ⇒ list⟨sol⟩ = fun size k {
-  case64⟨k, [] :: [], (k:ι ↦ extend size [] (find size k))⟩
+  case k {
+    0u64 → [] :: []
+    k + 1u64 → extend size [] (find size k)
+  }
 }
 val rec length64 : list⟨sol⟩ ⇒ uint64 ⇒ uint64 = fun l n {
   case l { [] → n | x::l → length64 l (n + 1u64) }

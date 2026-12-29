@@ -533,6 +533,13 @@ and [@cache] term_atom  =
       (ps::~* ((~? '|') (p::patt) arrow (t::term) => (p,t)))
       '}'
       => pattern_matching _pos t ps
+  (* Term (case analysis for a machine integer) *)
+  ; _case_ (t::term) '{' (~? '|') zero64 arrow (z::term)
+                         (~? '|') (x::succ64) arrow (s::term) '}'
+      => case64 _pos t z x s
+  ; _case_ (t::term) '{' (~? '|') (x::succ64) arrow (s::term)
+                         (~? '|') zero64 arrow (z::term) '}'
+      => case64 _pos t z x s
   (* Term (machine integers) *)
   ; _primitive_ (id::lid)
       => in_pos _pos (EOper(id.elt))
@@ -753,6 +760,10 @@ and patt =
   ; (c::luid)
                                    => (c                  , None )
   ; "0"                            => (in_pos _pos "Zero" , None)
+
+(* Patterns 0u64 and p + 1u64. *)
+and zero64 = (n::numb) => if n <> (Prim.u64, 0L) then Lex.give_up ()
+and succ64 = (x::lid_wc) "+" (n::numb) => (if n <> (Prim.u64, 1L) then Lex.give_up (); x)
 
 (* Common entry points. *)
 and term    = expr (Trm F)

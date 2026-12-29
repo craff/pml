@@ -146,7 +146,14 @@ type info =
   ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
   ; updates : (valu * var) list ref (** records with the old one, given by the user *)
   ; youngs : valu list ref (** those of [update young] *)
+  ; values : (Flow.t, valu * const) Hashtbl.t
+  (** constructions which are constants, from their nodes: see [value_const] *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
+
+(** The constant for this construction, if the compiler builds it. *)
+let value_const : info -> valu -> const option = fun info v -> match v with
+  | Con(k,_,Some _) | Rec(k,_) -> List.assq_opt v (Hashtbl.find_all info.values k)
+  | _                          -> None
 
 let alive info k p =
   try Hashtbl.find info.live.parts (k,p) with Not_found -> false

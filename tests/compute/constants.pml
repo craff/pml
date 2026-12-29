@@ -62,3 +62,13 @@ val rec repeat : nat ⇒ {} = fun n {
   case n { Zero → {} | S[n] → iter show_u64 (fresh 0u64); repeat n }
 }
 val _ : {} = repeat 3
+
+// Constants in a field, or as a result. The second one is sometimes updated.
+type pair = { a : list⟨uint64⟩ ; b : uint64 }
+val with_list : uint64 ⇒ pair = fun x { { a = 1u64 :: 2u64 :: [], b = x } }
+val first : uint64 ⇒ list⟨uint64⟩ = fun x { if x =? 0u64 { 3u64 :: 4u64 :: [] } else { x :: [] } }
+val show_all : uint64 ⇒ {} = fun x {
+  let p = with_list x;
+  iter show_u64 p.a; show_u64 p.b; iter show_u64 (incr (first x)); iter show_u64 (first x)
+}
+val _ : {} = show_all 0u64; show_all 5u64; show_all 0u64

@@ -1,6 +1,6 @@
 (** Values computed by the compiler and written in the executable, instead of being built by
-    the program: the global variables, and the terms without free variables which are given
-    to a variable. The evaluation stops at anything that is not pure. *)
+    the program: the global variables, the constructions without free variables, and the other
+    terms of this sort which are given to a variable. The evaluation stops at anything that is not pure. *)
 
 open Extra
 open Ir
@@ -140,9 +140,9 @@ let size : t -> (int, unit) Hashtbl.t -> const -> int = fun data seen c ->
   in
   fn [c] 0
 
-(** Find the constants, the smallest ones first. The result gives those of the local
-    variables, which are not kept if the program updates them. *)
-let find : info -> t -> glob list -> var list = fun info data defs ->
+(** Find the constants, the smallest ones first. The result gives functions that add and
+    remove those which are not global variables: the program may update them. *)
+let find : info -> t -> glob list -> ((unit -> unit) * (unit -> unit)) list = fun info data defs ->
   let evaluate = evaluate info data in
   let found = ref [] in
   let add set t = match evaluate t with
@@ -150,9 +150,18 @@ let find : info -> t -> glob list -> var list = fun info data defs ->
     | None   -> false
   in
   let locals = ref [] in
+  let local add remove = add (); locals := (add, remove) :: !locals in
+  let value k v c =
+    local (fun () -> Hashtbl.add info.values k (v, c))
+      (fun () ->
+        let l = List.filter (fun (w,_) -> w != v) (Hashtbl.find_all info.values k) in
+        while Hashtbl.mem info.values k do Hashtbl.remove info.values k done;
+        List.iter (Hashtbl.add info.values k) l) in
+  let is_update v = match v with
+    | Con(_,_,Some v) | v -> List.mem_assq v !(info.updates) in
   let rec term t = match t with
     | Let(x,t,u)     ->
-       let set c = x.const <- Some c; locals := x :: !locals in
+       let set c = local (fun () -> x.const <- Some c) (fun () -> x.const <- None) in
        let is_value = match t with Valu(Var _ | Glob _ | Lam _) -> true | _ -> false in
        if is_known x.const || is_value || fvs_term t [] <> [] || not (add set t) then term t;
        term u
@@ -168,6 +177,10 @@ let find : info -> t -> glob list -> var list = fun info data defs ->
     | Oper _ | Nat _ | Prnt _ | Clock _ | Fail _ -> ()
   and valu v = match v with
     | Lam l           -> term l.body
+    (* a record written in an old one *)
+    | (Rec(_,fs) | Con(_,_,Some (Rec(_,fs)))) when is_update v ->
+       List.iter (fun (_,v) -> valu v) fs
+    | (Con(k,_,Some _) | Rec(k,_)) when fvs_valu v [] = [] && add (value k v) (Valu v) -> ()
     | Con(_,_,Some v) -> valu v
     | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
     | Tab(_,_,_,l)    -> List.iter valu l

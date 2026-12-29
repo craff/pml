@@ -87,7 +87,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
-             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []
+             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
              ; no_callcc = Hashtbl.mem safe } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else

@@ -402,7 +402,9 @@ for the same cut as two different fields.
 
 **Updates in a task.** `parallel t` can write in the block of a variable of `t`, if the rest of
 the program does not use the variable after the creation of the task. The task may copy the
-block at any time, so the other threads do not write in it either. The result may also be
+block at any time, so the other threads do not write in it either. A thread that writes in a
+block which is in the minor heap of another one promotes it first, because the GC of this other
+thread may copy it at the same time. The result may also be
 updated, if the task is only forced once.
 
 **Lazy values** are the only blocks that change while several threads can reach them. A

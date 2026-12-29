@@ -202,7 +202,13 @@ void pml_set_lazy(val v, val r) {
   set_lazy(v, r);
 }
 val pml_global(val v) { return global(v); }
-val pml_last(val v) { return IS_ATOMIC(v) || !v ? v : resolve(v); }
+/* The last copy of a block that will be written. The GC of another thread may copy a block of
+   its own heap at the same time: we must write in the major heap. */
+val pml_last(val v) {
+  if (IS_ATOMIC(v) || !v) return v;
+  v = resolve(v);
+  return foreign(v) ? promote(v) : v;
+}
 void pml_write(val u, long i, val r) { write_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 

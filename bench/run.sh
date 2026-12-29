@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compare the programs compiled by PML and by OCaml: time (s) and memory (Mb).
 # Usage: bench/run.sh [pml options], from the root of the repository.
+# PML_WORKERS=1 is needed for a comparison with one thread, as in OCaml.
 ulimit -s unlimited 2> /dev/null
 dir=$(mktemp -d)
 printf "%-10s %14s %14s\n" "" "pml" "ocaml"

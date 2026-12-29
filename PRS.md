@@ -52,10 +52,10 @@ In this order. Each one only shows its own changes, compared to its base.
 | 46 | [#91](https://github.com/craff/pml/pull/91) | Mise à jour d'un bloc du tas mineur d'un autre thread | `bench/list-sort` (#90) | +10 −2 |
 | 47 | [#92](https://github.com/craff/pml/pull/92) | update young r t | `fix/foreign-update` (#91) | +211 −14 |
 | 48 | [#93](https://github.com/craff/pml/pull/93) | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |
-| 49 | [#94](https://github.com/craff/pml/pull/94) | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +603 −15 |
+| 49 | [#94](https://github.com/craff/pml/pull/94) | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +607 −17 |
 | 50 | [#95](https://github.com/craff/pml/pull/95) | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
 | 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
-| 52 | [#97](https://github.com/craff/pml/pull/97) | Annotations sur le code produit | `lib/sized64` (#96) | +372 −78 |
+| 52 | [#97](https://github.com/craff/pml/pull/97) | Annotations sur le code produit | `lib/sized64` (#96) | +380 −85 |
 
 ## Branches to delete
 

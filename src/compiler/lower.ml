@@ -299,7 +299,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let again g =
     let c = find_const g.gterm in if not (is_known g.gconst) then g.gconst <- c in
   List.iter (fun (_,defs) -> List.iter again defs) files;
-  let { arity; known } = calls info in
+  let { arity; known; by_address } = calls info in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
   let (constrs, repr, blocks) = representation info in
   (* functions already translated, and constant closures that are used *)
@@ -547,7 +547,8 @@ let print : info -> out_channel -> unit = fun info ch ->
     if closed l then k (const (clos_expr l)) else
       let (vars, size) = captured l in
       let slots = if l.laz <> NoLz then [Cst CUnit; Cst CUnit] else [] in
-      let start = List.mapi (fun i o -> (i,o)) (Cst (CCode (code_name l)) :: slots) in
+      let code = if by_address l then CCode (code_name l) else CUnit in
+      let start = List.mapi (fun i o -> (i,o)) (Cst code :: slots) in
       fields (List.map (fun (y,p) -> (p, Var y)) vars) (fun vals others ->
         let c = k (Loc x) in
         let c = if l.laz = Parallel && not !filling then Seq(Spawn x, c) else c in
@@ -993,7 +994,8 @@ let print : info -> out_channel -> unit = fun info ch ->
       let next c =
         if later = [] then result k (repr.value last) c else
           let x = temp () in
-          Seq(Call([x], c), fn (fun k -> k (Loc x)) (Valu Unit) later)
+          let (l, next) = receive c.res Word x in
+          Seq(Call(List.map fst l, c), next (fun () -> fn (fun k -> k (Loc x)) (Valu Unit) later))
       in
       match known n with
       | Some l when direct l ->

@@ -38,6 +38,25 @@ static void work(int *finished) {
 }
 static void join_task(task *t) { work(&t->done); }
 
+// Compute f(0), ..., f(n - 1), with a task for size of them.
+typedef struct { task t; int first, last; void (*f)(int); } block_task;
+static void run_block(task *t) {
+  block_task *p = (block_task *)t;
+  for (int i = p->first; i < p->last; i++) p->f(i);
+}
+__attribute__((unused)) static void parallel_for(int n, int size, void (*f)(int)) {
+  int nb = (n + size - 1) / size;
+  block_task *blocks = malloc(nb * sizeof(block_task));
+  for (int c = 0; c < nb; c++) {
+    blocks[c].first = c * size;
+    blocks[c].last = c == nb - 1 ? n : (c + 1) * size;
+    blocks[c].f = f;
+    fork_task(&blocks[c].t, run_block);
+  }
+  for (int c = 0; c < nb; c++) join_task(&blocks[c].t);
+  free(blocks);
+}
+
 static void *worker(void *arg) { work(&stopped); return arg; }
 static void run_pool(void (*f)(void)) {
   char *s = getenv("PML_WORKERS");

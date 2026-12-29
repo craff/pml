@@ -120,8 +120,10 @@ In an activation, a **place** is a set of locations, written `(x, π)`:
   strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. `C[]` is a
   step of the path, but it is not counted before a field.
 
-A path goes through records and constructors only. What is in a closure, a lazy value or an array
-is not followed: the place is `Top`, all the locations.
+The fields of a path are the ones of records and constructors only. But *inside* means everything
+that can be reached, also through the closures, the lazy values and the arrays: an old version that is
+hidden there may be read by the caller. What we get from an array, or from a closure that we do not
+know, is `Top`: all the locations.
 
 `expand` writes a place with the variables that the activation gets from outside (arguments and
 captured variables), and with the blocks built in it:
@@ -159,7 +161,9 @@ A place **may be** of the class `κ` when
 
 - `(x, whole)`: a construction of `flow x` is in `κ`;
 - `(x, π)`, for another path: a construction which is reached from `flow x` by the steps of `π` in
-  `sons` is in `κ`. If `π` is not exact, there are one or more other steps, by any field;
+  `sons` is in `κ`. If `π` is not exact, there are one or more other steps, by any field. The
+  variables of a closure or of a suspension are its fields here, and the elements of all the arrays of
+  the program are always added;
 - `Fresh`, `Shared` and `Top`: always.
 
 For a class `κ`, a place that may not be of this class is replaced by the empty place. This is done
@@ -188,6 +192,14 @@ the least relation such that it is true, **if `P` and `Q` may be of the class `�
    `same`, at any path;
 5. `cyclic`: an update of `y`, **in the class `κ`**, puts in a field a value that contains, at any
    path, the same block as `y`.
+
+The places are compared **before** they are expanded. If they start from the same value of the
+activation (a variable or the result of the same call), rule 3 is used. Otherwise, the one with the
+latest value is replaced by one step of `expand`, and we compare again. This is more precise than to
+expand both first. With `let h = split l` and `split l = { left = …, right = … }`, `h.left` and
+`h.right` are compared by `twice left right`, while the expansion gives twice some cells of `l`, and
+nothing says any more that they are different. The order of the steps changes the precision
+only: at each step, by lemma 3, a location of the place is in one of the new places.
 
 All of these relations depend on `κ`: there is one `cyclic` for each class.
 

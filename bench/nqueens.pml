@@ -4,6 +4,7 @@ include lib.bool
 include lib.nat
 include lib.list
 include lib.uint64
+include lib.uint64_rec
 
 type sol = list⟨uint64⟩
 
@@ -15,18 +16,22 @@ val rec safe : uint64 ⇒ uint64 ⇒ sol ⇒ bool = fun q d l {
   }
 }
 val with_queen : uint64 ⇒ sol ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun q l acc { (q::l) :: acc }
-// The unary integer is the same as [q].
-val rec add_queens : nat ⇒ uint64 ⇒ sol ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun n q l acc {
-  case n {
-    Zero → acc
-    S[n] → add_queens n (q - 1u64) l (if safe q 1u64 l { with_queen q l acc } else { acc })
+val rec add_queens : ∀o, sized64⟨o⟩ ⇒ sol ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun q l acc {
+  case q {
+    0u64 → acc
+    p + 1u64 →
+      let q = p.int + 1u64;
+      add_queens p l (if safe q 1u64 l { with_queen q l acc } else { acc })
   }
 }
-val rec extend : nat ⇒ uint64 ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun n size acc ls {
-  case ls { [] → acc | l::ls → extend n size (add_queens n size l acc) ls }
+val rec extend : uint64 ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ ⇒ list⟨sol⟩ = fun size acc ls {
+  case ls { [] → acc | l::ls → extend size (add_queens (sized size) l acc) ls }
 }
-val rec find : nat ⇒ uint64 ⇒ nat ⇒ list⟨sol⟩ = fun n size k {
-  case k { Zero → [] :: [] | S[k] → extend n size [] (find n size k) }
+val rec find : ∀o, uint64 ⇒ sized64⟨o⟩ ⇒ list⟨sol⟩ = fun size k {
+  case k {
+    0u64 → [] :: []
+    k + 1u64 → extend size [] (find size k)
+  }
 }
 val rec length64 : list⟨sol⟩ ⇒ uint64 ⇒ uint64 = fun l n {
   case l { [] → n | x::l → length64 l (n + 1u64) }
@@ -39,5 +44,5 @@ val rec print_digits : nat ⇒ uint64 ⇒ {} = fun k n {
       if n % 2u64 =? 0u64 { print "0" } else { print "1" } }
   }
 }
-close find length64 print_digits
-val main : {} = print_digits 64 (length64 (find 13 13u64 13) 0u64); print "\n"
+close find length64 sized print_digits
+val main : {} = print_digits 64 (length64 (find 13u64 (sized 13u64)) 0u64); print "\n"

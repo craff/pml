@@ -2,7 +2,6 @@
 // For each of them, how many times can we reverse the first elements, as many as the first one
 // says, before it is 0?
 include lib.bool
-include lib.nat
 include lib.uint64
 include lib.array
 include lib.uint64_rec
@@ -79,7 +78,7 @@ val rec print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {
       if n % 2u64 =? 0u64 { print "0" } else { print "1" } }
   }
 }
-close copy reverse flips shift times perms print_digits sized to_nat
+close copy reverse flips shift times perms print_digits sized
 val main : {} =
   let id = fun i { i };
   let s = perms (sized 9u64) 10u64 { p = array_init 0u64 9u64 id, q = array_init 0u64 9u64 id,

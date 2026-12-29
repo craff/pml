@@ -1,6 +1,5 @@
 // Sieve of Eratosthenes, in an array of booleans that changes in place.
 include lib.bool
-include lib.nat
 include lib.uint64
 include lib.array
 include lib.uint64_rec
@@ -42,7 +41,7 @@ val rec print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {
       if n % 2u64 =? 0u64 { print "0" } else { print "1" } }
   }
 }
-close sum sieve cross print_digits sized to_nat
+close sum sieve cross print_digits sized
 val main : {} =
   let max = 30000000u64; let root = 5478u64;
   let t = sieve (sized root) max 2u64 (array_make 0u64 max true);

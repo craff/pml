@@ -1683,10 +1683,14 @@ let pattern_matching _loc t ps =
 (* Case analysis on a machine integer [t], with the macro of lib/uint64_rec.pml: the
    predecessor is the variable [x] in the second case. *)
 let case64 _loc t zero x succ =
+  (* An argument of a macro loses its position, which would be the same for all the uses of
+     the macro, and the flow graph would mix them. So the position is inside a redex. *)
+  let inside t = in_pos t.pos (EAppl(in_pos t.pos (ELAbs(((none "_", None), []), t, NoLz)),
+                                     none (EReco []), NoLz)) in
   let expand t =
-    let succ = none (EHOFn(x, _sv, succ)) in
+    let succ = none (EHOFn(x, _sv, inside succ)) in
     in_pos _loc (EHOAp(evari (Some _loc) (in_pos _loc "case64"), new_sort_uvar None,
-                       [t; zero; succ]))
+                       [t; inside zero; succ]))
   in
   match t.elt with
   | EVari _ -> expand t

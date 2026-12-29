@@ -9,6 +9,8 @@ for f in "$@"; do
   step=compilation
   if dune exec -- pml -c "$f" -o "$dir/exe" 2> "$dir/log" \
      && step=run && "$dir/exe" > "$dir/out" && cmp "$dir/ref" "$dir/out" \
+     && step="compilation without constants" \
+     && dune exec -- pml --constants 0 -c "$f" -o "$dir/exe" 2> "$dir/log" \
      && step="run, GC stress" && PML_GC=stress "$dir/exe" > "$dir/out" && cmp "$dir/ref" "$dir/out" \
      && step="run, small heaps" && PML_GC=size=3,min=3,max=3 "$dir/exe" > "$dir/out" \
      && cmp "$dir/ref" "$dir/out" \

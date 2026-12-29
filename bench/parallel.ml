@@ -15,13 +15,13 @@ let rec print n = match n with Z -> print_string "0" | S p -> print_string "S"; 
 let rec down n acc = match n with Z -> acc | S p -> down p (S acc)
 let rec leaves n = match n with Z -> S Z | S p -> down (leaves p) (leaves p)
 let size7 n = modulo n (of_int 7)
-let rec seq n = match n with
-  | Z -> size7 (leaves (of_int 10)) | S p -> down (seq p) (seq p)
+let rec seq m n = match n with
+  | Z -> size7 (leaves m) | S p -> down (seq m p) (seq m p)
 (* the lazy values are not computed in parallel *)
-let rec par d n = match d with
-  | Z   -> seq n
+let rec par m d n = match d with
+  | Z   -> seq m n
   | S d ->
      match n with
-     | Z   -> seq n
-     | S p -> let a = lazy (par d p) in let b = par d p in down (Lazy.force a) b
-let _ = print (size7 (par (of_int 6) (of_int 17))); print_newline ()
+     | Z   -> seq m n
+     | S p -> let a = lazy (par m d p) in let b = par m d p in down (Lazy.force a) b
+let _ = print (size7 (par (of_int 10) (of_int 6) (of_int 17))); print_newline ()

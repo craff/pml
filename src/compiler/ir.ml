@@ -14,6 +14,7 @@ type const =
   | CCode of string        (** address of a function *)
   | CGlob of string * string (** file and name of a global variable *)
   | CNum  of Prim.kind * int64 (** machine integer *)
+  | CData of int           (** block computed by the compiler, see [Constants] *)
   | CMark of Prim.kind     (** instead of a value, when there is a raw integer *)
 
 type var =
@@ -77,6 +78,55 @@ let vname x = Printf.sprintf "%s_%d" (ascii x.name) x.id
 
 let lam fun_name node arg body =
   { node; arg; body; laz = NoLz; fun_name; fvs = None }
+
+(** {5 Free variables, constants excluded} *)
+
+let rec fvs_valu v acc = match v with
+  | Var x        -> if x.const <> None || List.memq x acc then acc else x :: acc
+  | Lam l        -> fvs_lam l acc
+  | Con(_,_,Some v) -> fvs_valu v acc
+  | Rec(_,fs)    -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc fs
+  | Tab(_,_,_,l) -> List.fold_left (fun acc v -> fvs_valu v acc) acc l
+  | Con(_,_,None)
+  | Glob _
+  | Num _
+  | Unit         -> acc
+
+(* The result is kept, and the variables that became constants are removed. *)
+and fvs_lam l acc =
+  let xs = match l.fvs with
+    | Some xs -> xs
+    | None    -> let xs = remove [l.arg] (fvs_term l.body []) in
+                 l.fvs <- Some xs; xs
+  in
+  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc xs
+
+and remove ys xs = List.filter (fun x -> not (List.memq x ys)) xs
+
+and under ys f acc =
+  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc (remove ys (f []))
+
+and fvs_term t acc = match t with
+  | Valu v        -> fvs_valu v acc
+  | Appl(t,l)     ->
+     List.fold_left (fun acc (_,u) -> fvs_term u acc) (fvs_term t acc) l
+  | Let(x,t,u)    -> fvs_term t (under [x] (fvs_term u) acc)
+  | Fix(x,v)      -> under [x] (fvs_valu v) acc
+  | Save l
+  | Delm l        -> fvs_lam l acc
+  | Rest(x,t)     -> fvs_valu (Var x) (fvs_term t acc)
+  | Proj(_,v,_)   -> fvs_valu v acc
+  | Case(_,v,bs)  ->
+     let fn acc (_,x,t) = under [x] (fvs_term t) acc in
+     List.fold_left fn (fvs_valu v acc) bs
+  | Oper(_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Arr(_,_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Nat(v,_,_)    -> fvs_valu v acc
+  | Prnt _
+  | Clock _
+  | Fail _        -> acc
+
+let closed l = fvs_lam l [] = []
 
 (** {5 Translation} *)
 
@@ -226,10 +276,16 @@ and term info env t : term = match t with
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
+(* A term without free variables has a name, which may be a constant. *)
+and name_closed t = match t with
+  | Valu(Con(_,_,Some _) | Rec _)
+  | Appl _ when fvs_term t [] = [] -> let x = new_var "cst" in Let(x, t, Valu(Var x))
+  | _                              -> t
+
 (* The arguments are evaluated from right to left, then the function. *)
 and appl info env args t = match t with
   | TAppl(k,t,u) ->
-     let u = if alive info k "arg" then term info env u else Valu Unit in
+     let u = if alive info k "arg" then name_closed (term info env u) else Valu Unit in
      appl info env ((k, u) :: args) t
   | TFrce(k,t)   -> appl info env ((k, Valu Unit) :: args) t
   | _            ->
@@ -310,55 +366,6 @@ let files : info -> (string * glob list) list = fun info ->
   List.iter (fun g -> add g.gfile) !(info.defs);
   List.rev !res
 
-(** {5 Free variables, constants excluded} *)
-
-let rec fvs_valu v acc = match v with
-  | Var x        -> if x.const <> None || List.memq x acc then acc else x :: acc
-  | Lam l        -> fvs_lam l acc
-  | Con(_,_,Some v) -> fvs_valu v acc
-  | Rec(_,fs)    -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc fs
-  | Tab(_,_,_,l) -> List.fold_left (fun acc v -> fvs_valu v acc) acc l
-  | Con(_,_,None)
-  | Glob _
-  | Num _
-  | Unit         -> acc
-
-(* The result is kept, and the variables that became constants are removed. *)
-and fvs_lam l acc =
-  let xs = match l.fvs with
-    | Some xs -> xs
-    | None    -> let xs = remove [l.arg] (fvs_term l.body []) in
-                 l.fvs <- Some xs; xs
-  in
-  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc xs
-
-and remove ys xs = List.filter (fun x -> not (List.memq x ys)) xs
-
-and under ys f acc =
-  List.fold_left (fun acc x -> fvs_valu (Var x) acc) acc (remove ys (f []))
-
-and fvs_term t acc = match t with
-  | Valu v        -> fvs_valu v acc
-  | Appl(t,l)     ->
-     List.fold_left (fun acc (_,u) -> fvs_term u acc) (fvs_term t acc) l
-  | Let(x,t,u)    -> fvs_term t (under [x] (fvs_term u) acc)
-  | Fix(x,v)      -> under [x] (fvs_valu v) acc
-  | Save l
-  | Delm l        -> fvs_lam l acc
-  | Rest(x,t)     -> fvs_valu (Var x) (fvs_term t acc)
-  | Proj(_,v,_)   -> fvs_valu v acc
-  | Case(_,v,bs)  ->
-     let fn acc (_,x,t) = under [x] (fvs_term t) acc in
-     List.fold_left fn (fvs_valu v acc) bs
-  | Oper(_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
-  | Arr(_,_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
-  | Nat(v,_,_)    -> fvs_valu v acc
-  | Prnt _
-  | Clock _
-  | Fail _        -> acc
-
-let closed l = fvs_lam l [] = []
-
 (** {5 Constants} *)
 
 let code_name l = Printf.sprintf "%s_%d" (ascii l.fun_name) l.arg.id
@@ -378,6 +385,9 @@ let constant : valu -> const option = fun v -> match v with
   | Tab _
   | Rec _           -> None
 
+(** A constant which is not a global variable: these variables may become constants. *)
+let is_known c = match c with None | Some (CGlob _) -> false | Some _ -> true
+
 (** Find the variables which are constants. The outer binders come first. *)
 let rec find_const : term -> const option = fun t -> match t with
   | Valu v      -> let c = constant v in find_const_valu v; c
@@ -388,7 +398,9 @@ let rec find_const : term -> const option = fun t -> match t with
        | _                                         -> ()
      end;
      find_const_valu v; x.const
-  | Let(x,t,u)  -> x.const <- find_const t; ignore (find_const u); None
+  | Let(x,t,u)  ->
+     let c = find_const t in
+     if not (is_known x.const) then x.const <- c; ignore (find_const u); None
   | Appl(t,l)   ->
      ignore (find_const t);
      List.iter (fun (_,u) -> ignore (find_const u)) l; None

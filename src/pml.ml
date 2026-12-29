@@ -36,12 +36,12 @@ let files =
       , Arg.String(fun fn -> output := Some fn)
       , "file Name of the executable (or of an LLVM file if it ends with \".ll\")." )
     ; ( "--clang"
-      , Arg.Set_string Compile.clang
+      , Arg.Set_string Link.clang
       , "cmd C compiler and its options for the runtime." )
     ]
     @ List.map (fun o ->
       ( o
-      , Arg.Unit(fun () -> Compile.level := o)
+      , Arg.Unit(fun () -> Llvm.level := o)
       , " Level of optimisation." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
     @
     [ ( "--log-file"

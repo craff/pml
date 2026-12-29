@@ -1,0 +1,439 @@
+/* {5 Major GC} */
+
+/* Visit all that can be reached from [major.todo] and [major.shaded]. A block of a
+   minor heap has been visited by the first collection, or is more recent. */
+static void mark_all(void) {
+  stack shaded = {0};
+  for (;;) {
+    while (major.todo.nb) {
+      val v = (val)major.todo.data[--major.todo.nb];
+      word w = LOAD(&W(v));
+      if (KIND(w) == CONT) mark_cont(v);
+      else if (KIND(w) == ARRAY) {
+        if (HAS_VALUES(w))
+          for (size_t i = START(w); i < WSIZE(w); i++) mark(LOAD(F(v) + i));
+      }
+      else {
+        for (size_t i = FIRST(w); i < LAST(w); i++) mark(LOAD(F(v) + i));
+        size_t i = LAST(w);
+        for (word m = MASK(w); m; m >>= 1, i++) if (m & 1) mark(LOAD(F(v) + i));
+      }
+    }
+    pthread_mutex_lock(&major.mutex);
+    stack s = major.shaded;
+    major.shaded = shaded;
+    shaded = s;
+    if (!s.nb) SET(&major.phase, SWEEPING);
+    pthread_mutex_unlock(&major.mutex);
+    if (!s.nb) break;
+    for (size_t i = 0; i < s.nb; i++) mark((val)s.data[i]);
+    shaded.nb = 0;
+  }
+  free(shaded.data);
+}
+
+/* Is it a dead block? The free blocks are already in a list. */
+static inline int is_dead(word w) { return (w & 1) && (w & COLOR) != major.color; }
+
+/* Give the free blocks of some pages. */
+static void give(size_t n, word *first, word *last) {
+  if (!first) return;
+  pthread_mutex_lock(&major.mutex);
+  last[0] = (word)major.free[n];
+  major.free[n] = first;
+  pthread_mutex_unlock(&major.mutex);
+}
+
+/* The program can allocate in the pages at the same time. */
+static void sweep(void) {
+  size_t freed = 0;
+  for (size_t n = 2; n < CLASSES; n++) {
+    pthread_mutex_lock(&major.mutex);
+    page *p = major.pages[n];
+    pthread_mutex_unlock(&major.mutex);
+    word *first = 0, *last = 0;
+    for (int k = 0; p; p = p->next) {
+      word *list = 0;
+      for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
+        word *c = p->cells + i * n;
+        if (!is_dead(LOAD(c))) continue;
+        if (gc.stress || GC_TEST) memset(c + 1, 0xaa, (n - 1) * sizeof(word));
+        c[1] = (word)list;
+        SET(c, 0);
+        list = c;
+        freed += n;
+      }
+      if (!list) continue;
+      if (last) last[0] = (word)list; else first = list;
+      last = list;
+      if (++k % 64 == 0) { give(n, first, last); first = last = 0; }
+    }
+    give(n, first, last);
+  }
+  pthread_mutex_lock(&major.mutex);
+  big *bigs = major.bigs, **end = &bigs;
+  major.bigs = 0;
+  pthread_mutex_unlock(&major.mutex);
+  while (*end) {
+    big *b = *end;
+    if (is_dead(LOAD(b->cells))) {
+      freed += b->size;
+      *end = b->next;
+      free(b);
+    } else end = &b->next;
+  }
+  pthread_mutex_lock(&major.mutex);
+  *end = major.bigs;
+  major.bigs = bigs;
+  pthread_mutex_unlock(&major.mutex);
+  major.last = __atomic_sub_fetch(&major.used, freed, __ATOMIC_SEQ_CST);
+}
+
+static void major_cycle(void) {
+  double start = now();
+  trace(-1, 'M');
+  mark_all();
+  sweep();
+  trace(-1, 'm');
+  major.cycles++;
+  major.time += now() - start;
+}
+
+/* The thread of the major GC. It must not use [self]. */
+static void *major_thread(void *arg) {
+  for (;;) {
+    pthread_mutex_lock(&major.mutex);
+    while (LOAD(&major.phase) != MARKING) pthread_cond_wait(&major.wake, &major.mutex);
+    pthread_mutex_unlock(&major.mutex);
+    major_cycle();
+    pthread_mutex_lock(&world.mutex);
+    SET(&major.phase, IDLE);
+    pthread_cond_broadcast(&world.resume);
+    pthread_mutex_unlock(&world.mutex);
+  }
+  return arg;
+}
+
+/* A cycle starts with a collection of the minor heaps of all the threads, which are
+   stopped: it marks all the blocks of the major heap that it finds. */
+static void start_snapshot(void) {
+  major.color ^= COLOR;
+  gc.snapshot = 1;
+}
+
+static void end_snapshot(void) {
+  THREADS(t) {
+    for (size_t i = 0; i < t->grey.nb; i++) mark((val)t->grey.data[i]);
+    for (size_t i = 0; i < t->fields.nb; i += 2) mark((val)t->fields.data[i]);
+    for (size_t i = 0; i < t->lazys.nb; i++) mark(F(t->lazys.data[i])[2]);
+  }
+  for (size_t i = 0; i < gc.statics.nb; i += 2)
+    for (size_t j = 0; j < gc.statics.data[i + 1]; j++)
+      mark(F(gc.statics.data[i])[j]);
+  gc.snapshot = 0;
+  if (!gc.sync && !major.started) {
+    pthread_t id;
+    pthread_attr_t attr;      /* the default size of its stack may be huge */
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 1 << 20);
+    if (pthread_create(&id, &attr, major_thread, 0)) gc.sync = 1;
+    else major.started = 1;
+  }
+  pthread_mutex_lock(&major.mutex);
+  SET(&major.phase, MARKING);
+  pthread_cond_signal(&major.wake);
+  pthread_mutex_unlock(&major.mutex);
+  if (gc.sync) {
+    major_cycle();
+    SET(&major.phase, IDLE);
+  }
+}
+
+/* Keep only the tasks which are not started. */
+static void clean_tasks(thread *t) {
+  long n = 0;
+  val old[TASKS];
+  memcpy(old, t->tasks, sizeof(old));
+  for (long i = t->first; i < t->last; i++) {
+    val v = old[i & (TASKS - 1)];
+    if (STATE(resolve(v)) == UNIT) t->tasks[n++] = v;
+  }
+  memset(t->tasks + n, 0, (TASKS - n) * sizeof(val));
+  t->first = 0;
+  t->last = n;
+}
+
+/* Search of the best size by trichotomy, from the last three collections. [size] is
+   the size of the heap that has just been filled, and [rate] the number of visited
+   words divided by the number of allocated words. */
+static size_t trichotomy(thread *t, size_t size, double rate) {
+  t->sizes[2] = t->sizes[1];
+  t->sizes[1] = t->sizes[0];
+  t->sizes[0].size = size;
+  t->sizes[0].rate = rate;
+  size_t s;
+  if (rate < gc.threshold) s = size - size / 4;
+  else {
+    int lo = 0, hi = 0, best = 0;
+    for (int i = 1; i < 3; i++) {
+      if (!t->sizes[i].size) continue;
+      if (t->sizes[i].size < t->sizes[lo].size) lo = i;
+      if (t->sizes[i].size > t->sizes[hi].size) hi = i;
+      double a = t->sizes[i].rate, b = t->sizes[best].rate;
+      int larger = t->sizes[i].size > t->sizes[best].size;
+      if (a < b * 0.9 || (a < b * 1.1 && !larger)) best = i;
+    }
+    size_t l = t->sizes[lo].size, h = t->sizes[hi].size, b = t->sizes[best].size;
+    if (b == h) s = 2 * h;
+    else if (b == l) s = l / 2;
+    else s = h - b > b - l ? (h + b) / 2 : (b + l) / 2;
+  }
+  if (s < gc.min) s = gc.min;
+  if (s > gc.max) s = gc.max;
+  return s;
+}
+
+/* A thread that has seen the copy of a block must not use it before what it contains
+   is copied too, maybe by other threads: it waits until nobody copies, and no new copy
+   starts in the meantime. A thread never waits when it copies. A private collection does
+   not see unfinished copies, and nobody sees its own ones. */
+static void wait_copies(void) {
+  if (self.alone) return;
+  FENCE();
+  if (!LOAD(&world.copying)) return;
+  __atomic_add_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
+  while (__atomic_load_n(&world.copying, __ATOMIC_SEQ_CST)) sched_yield();
+  __atomic_sub_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
+}
+
+static void end_copies(void) {
+  if (self.alone) return;
+  __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+  wait_copies();
+}
+static void start_copies(void) {
+  if (self.alone) return;
+  for (;;) {
+    __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&world.waiting, __ATOMIC_SEQ_CST)) return;
+    __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+    while (LOAD(&world.waiting)) sched_yield();
+  }
+}
+
+/* Collect the minor heaps of [t]: this thread or a stopped one. The other threads
+   can run, and do the same. During a major GC, [new_active] is done later. */
+static void collect(thread *t, size_t need) {
+  double start = now();
+  trace(self.id, 'G');
+  size_t from = t->hp - t->start, seen = self.seen;
+  long nb_tasks = 0;
+  val tasks[TASKS];
+  lock();
+  if (t->tasks) {
+    clean_tasks(t);
+    nb_tasks = t->last;
+    memcpy(tasks, t->tasks, nb_tasks * sizeof(val));
+  }
+  t->private = !self.collecting;
+  THREADS(u) if (u->horizon != NEVER) t->private = 0;
+  self.alone = t->private || self.collecting;
+  unlock();
+  start_copies();
+  for (fiber *f = t->fibers; f; f = f->link) visit_stack(t, f);
+  t->restored = visit(t, t->restored, 0);
+  for (long i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
+  if (world.nb == 1)
+    for (size_t i = 0; i < gc.statics.nb; i += 2) {
+      val *p = (val *)gc.statics.data[i];
+      for (size_t j = 0; j < gc.statics.data[i + 1]; j++) p[j] = visit(t, p[j], 0);
+    }
+  for (size_t i = 0; i < t->fields.nb; i += 2) {
+    val *u = (val *)t->fields.data[i];
+    size_t j = t->fields.data[i + 1];
+    u[j] = visit(t, u[j], 0);
+  }
+  /* the other threads can see these results: they are changed at the end */
+  size_t nb = t->grey.nb;
+  self.results.nb = 0;
+  for (size_t i = 0; i < nb; i++) {
+    val r = LOAD(F(t->grey.data[i]) + 2);
+    push(&self.results, (word)r);
+    push(&self.results, (word)visit(t, r, 0));
+  }
+  visit_blocks(t, 0);
+  end_copies();
+  self.alone = world.nb == 1;
+  for (size_t i = 0; i < nb; i++) {
+    val old = (val)self.results.data[2 * i], new = (val)self.results.data[2 * i + 1];
+    if (old != new) CAS(F(t->grey.data[i]) + 2, &old, new);
+  }
+  /* what still points to a minor heap remains in the lists */
+  size_t n = 0;
+  for (size_t i = 0; i < t->grey.nb; i++) {
+    val r = LOAD(F(t->grey.data[i]) + 2);
+    if (!IS_ATOMIC(r) && r && in_minor(r) && heap_of(r) / SLOTS == t->id)
+      t->grey.data[n++] = t->grey.data[i];
+  }
+  t->grey.nb = n;
+  n = 0;
+  for (size_t i = 0; i < t->fields.nb; i += 2) {
+    word u = t->fields.data[i], j = t->fields.data[i + 1];
+    val r = F(u)[j];
+    if (IS_ATOMIC(r) || !r || !in_minor(r)) continue;
+    t->fields.data[n++] = u;
+    t->fields.data[n++] = j;
+  }
+  t->fields.nb = n;
+  /* a field that is often written may be several times in the list */
+  if (n > t->max_fields) {
+    unique_pairs(&t->fields);
+    t->max_fields = 2 * t->fields.nb + 1024;
+  }
+  /* a heap filled by half, because of another thread, says nothing about the size */
+  if (gc.dynamic && from >= t->size / 2)
+    t->size = trichotomy(t, t->size,
+                         (double)(self.seen - seen) * sizeof(val) / (from + 1));
+  while (t->size < need) t->size *= 2;
+  if (t->size > REGION) pml_abort("block too big");
+  t->minors++;
+  t->allocated += from / sizeof(val);
+  __atomic_add_fetch(&major.used, self.promoted - self.counted, __ATOMIC_RELAXED);
+  self.counted = self.promoted;
+  lock();
+  for (long i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
+  int old = gc.nb == 2 ? t->static_ : t->active;
+  heaps.state[old] = RETIRED;
+  heaps.date[old] = heaps.clock++;
+  push(&heaps.retired, old);
+  if (gc.nb == 2) t->static_ = t->active;
+  t->horizon = NEVER;
+  if (t->private)             /* the other threads could not take these tasks */
+    for (long i = t->first; i < t->last && world.hungry; i++) wake_one();
+  t->private = 0;
+  if (!self.collecting) {
+    release();
+    new_active(t);
+  }
+  unlock();
+  double pause = now() - start;
+  trace(self.id, 'g');
+  t->minor_time += pause;
+  if (pause > t->max_pause) t->max_pause = pause;
+}
+
+/* The values that [v] contains are copied in the major heap. */
+static NOINLINE val promote(val v) {
+  start_copies();
+  v = visit(&self, v, 1);
+  visit_blocks(&self, 1);
+  end_copies();
+  return v;
+}
+
+/* A thread that waits is stopped. The next functions are called with the mutex. */
+static void stop(void) {
+  self.stopped = 1;
+  world.stopped++;
+  if (world.stopping) pthread_cond_signal(&world.all_stopped);
+}
+
+static void restart(void) {
+  while (world.stopping || self.busy) pthread_cond_wait(&world.resume, &world.mutex);
+  self.stopped = 0;
+  world.stopped--;
+}
+
+/* Stop all the threads, and collect all the heaps. */
+static void collect_all(size_t need, int is_major) {
+  double start = now();
+  world.stopping = 1;
+  stop();
+  THREADS(t) __atomic_store_n(&t->limit, 0, __ATOMIC_RELAXED);
+  while (world.stopped < world.nb)
+    pthread_cond_wait(&world.all_stopped, &world.mutex);
+  self.collecting = 1;
+  gc.stops++;
+  if (is_major) start_snapshot();
+  THREADS(t) collect(t, t == &self ? need : 0);
+  THREADS(t) if (t->static_ >= 0) heaps.horizon[t->static_] = NEVER;
+  release();
+  THREADS(t) new_active(t);
+  if (is_major) end_snapshot();
+  world.stopping = 0;
+  self.collecting = 0;
+  self.stopped = 0;
+  world.stopped--;
+  pthread_cond_broadcast(&world.resume);
+  double pause = now() - start;
+  if (pause > gc.max_pause) gc.max_pause = pause;
+}
+
+/* Too many heaps are retired: ask the threads that may use them to do a GC, or do it
+   if they wait. */
+static void collect_others(void) {
+  THREADS(t) {
+    if (t == &self || t->horizon == NEVER || t->busy) continue;
+    if (!t->stopped) __atomic_store_n(&t->limit, 0, __ATOMIC_RELAXED);
+    else if (!world.stopping && free_slot(t) >= 0) {
+      t->busy = 1;
+      unlock();
+      collect(t, 0);
+      lock();
+      t->busy = 0;
+      pthread_cond_broadcast(&world.resume);
+    }
+  }
+}
+
+static int need_major(void) {
+  if (LOAD(&major.phase) != IDLE) return 0;
+  if (gc.stress || GC_TEST) return self.minors % 8 == 0;
+  return LOAD(&major.used) > major.last + major.last / 2 + (4 << 20);
+}
+
+/* The program allocates faster than the major GC: wait for the end of the cycle. */
+static void wait_major(void) {
+  if (LOAD(&major.phase) == IDLE
+      || LOAD(&major.used) < 2 * major.last + (16 << 20)) return;
+  double start = now();
+  pthread_mutex_lock(&world.mutex);
+  stop();
+  while (LOAD(&major.phase) != IDLE) pthread_cond_wait(&world.resume, &world.mutex);
+  restart();
+  gc.wait_time += now() - start;
+  pthread_mutex_unlock(&world.mutex);
+}
+
+/* The heap is full, or another thread asks for a GC by changing [limit]: free at
+   least [need] bytes. */
+static NOINLINE void pml_gc(size_t need) {
+  wait_major();
+  if (world.nb == 1) {
+    double start = now();
+    int is_major = need_major();
+    if (is_major) start_snapshot();
+    collect(&self, need);
+    if (is_major) end_snapshot();
+    if (now() - start > gc.max_pause) gc.max_pause = now() - start;
+    return;
+  }
+  lock();
+  do {
+    if (world.stopping) {
+      stop();
+      restart();
+    } else if (free_slot(&self) < 0) collect_all(need, 0);
+    else {
+      unlock();
+      collect(&self, need);
+      lock();
+      int n = 0;
+      for (int i = 0; i < SLOTS; i++)
+        n += heaps.state[self.id * SLOTS + i] == RETIRED;
+      if (n > 2) collect_others();
+      if (need_major() && !world.stopping) collect_all(need, 1);
+    }
+  } while (self.hp + need > self.start + self.size);
+  unlock();
+}

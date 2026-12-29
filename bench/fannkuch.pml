@@ -1,5 +1,6 @@
-// Fannkuch, as in the shootout (the permutations are given by a recursive function): for all the permutations, how many times can we reverse the
-// first elements, as many as the first one says, before it is 0?
+// Fannkuch, as in the shootout, with a recursive function that gives all the permutations.
+// For each of them, how many times can we reverse the first elements, as many as the first one
+// says, before it is 0?
 include lib.bool
 include lib.nat
 include lib.uint64

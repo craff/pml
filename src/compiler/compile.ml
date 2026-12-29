@@ -100,11 +100,12 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
-             ; annots; erased = ref []; copy = ref 0; copies; higher = tbl ()
+             ; annots; erased = ref []; copy = ref 0; copies; local = ref (fun _ -> false); higher = tbl ()
              ; no_callcc = (fun k -> Hashtbl.mem safe (Flow.source k)) } in
   (* the functions which are copied are only added when they are used *)
   List.iter (fun d -> if not (small info d) then ignore (glob info d)) (List.rev !roots);
-  track := Some (Track.run info);
+  let t = Track.run info in
+  track := Some t; info.local := t.local;
   if !temporal then print_temporal info else
   let to_file fn =
     let ch = open_out fn in

@@ -50,6 +50,7 @@ type point =
      whose value may still be examined *)
   ; mutable late   : why M.t
   ; mutable others : S.t
+  ; mutable name   : bool (** a variable of a function: another name for a value *)
   ; mutable shared : string option (** we know nothing, for this reason *) }
 
 and origin =
@@ -162,7 +163,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   let point () =
     let p = { uses = []; next = []; inside = []; born = tick (); origin = None; shape = Nothing
             ; now = S.empty; later = S.empty; kept = S.empty
-            ; late = M.empty; others = S.empty; shared = None } in
+            ; late = M.empty; others = S.empty; name = false; shared = None } in
     points := p :: !points; p
   in
   let share p why =
@@ -239,26 +240,35 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Lam l           ->
        dest.shape <- Other;
        if l.laz <> NoLz then dest.inside <- (func l).result :: dest.inside;
-       let env' = capture fn env branch loc at l in
-       let f = func l in
-       let rec body env l ps = match (ps, l.body) with
-         | ([p]  , t)            -> (I.add l.arg.id p env, t)
-         | (p::ps, Valu(Lam l')) -> body (I.add l.arg.id p env) l' ps
-         | _                     -> assert false
-       in
-       let (env', t) = body env' l f.params in
-       term f env' [] (ref max_int) loc f.result t
+       body (capture fn env branch loc at l) loc l
+
+  and body env loc l =
+    let f = func l in
+    let rec body env l ps = match (ps, l.body) with
+      | ([p]  , t)            -> (I.add l.arg.id p env, l, t)
+      | (p::ps, Valu(Lam l')) -> body (I.add l.arg.id p env) l' ps
+      | _                     -> assert false
+    in
+    let (env, last, t) = body env l f.params in
+    match t with
+    (* the next arguments of this function are also given before the end of the call *)
+    | Valu(Lam m) when !(info.local) last && !(info.local) m -> f.result.shape <- Other; local f env [] loc (tick ()) m
+    | _                                                      -> term f env [] (ref max_int) loc f.result t
+
+  (* This function only reads its variables during the current call. *)
+  and local fn env branch loc at l =
+    body (capture ~why:in_loop ~call:true fn env branch loc at l) loc l
 
   (* The variables in the body of a function, which is maybe called several times. The
      constants are free variables too. *)
-  and capture ?(why="variable of a closure") fn env branch loc at l =
+  and capture ?(why="variable of a closure") ?(call=false) fn env branch loc at l =
     let add env' x =
       let p = I.find x.id env in
       if Hashtbl.mem conts x.id then I.add x.id p env' else
         let q = point () in
         (* the body of a lazy value is only evaluated once, but we do not know when *)
         if l.laz = NoLz then share q why;
-        use p { (flow fn at branch loc) with targets = [q]; task = l.laz = Parallel };
+        use p { (flow fn at branch loc) with targets = [q]; call; task = l.laz = Parallel };
         I.add x.id q env'
     in
     List.fold_left add env (remove [l.arg] (fvs_term l.body []))
@@ -289,6 +299,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Let(x,t,u)   ->
        (match t with Valu(Num(_,n)) -> Hashtbl.replace numbers x.id n | _ -> ());
        let p = point () in
+       p.name <- true;
        bind fn env branch stop loc p t;
        term fn (I.add x.id p env) branch stop loc dest u
     | Fix(x,v)     ->
@@ -389,8 +400,12 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        read fn env branch loc v [(forced, List.map (fun f -> f.result) fs, dest)]
     | Appl(t,args) ->
        (* the arguments are evaluated from right to left, then the function *)
+       let locals = ref [] in
        let arg (k,u) acc = match u with
          | Valu(Var x) -> (k, I.find x.id env) :: acc
+         | Valu(Lam l) when !(info.local) l && calls.arity (fst (List.hd args)) >= List.length args ->
+            locals := l :: !locals;
+            let p = point () in p.shape <- Other; (k,p) :: acc
          | _           ->
             let p = point () in
             bind fn env branch stop loc p u; (k,p) :: acc
@@ -399,7 +414,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match t with
         | Valu(Var _) -> ()
         | _           -> term fn env branch stop loc (point ()) t);
-       apply fn branch stop loc dest args
+       let closures at = List.iter (local fn env branch loc at) !locals in
+       apply ~closures fn branch stop loc dest args
 
   and read fn env branch loc v reads =
     let p = match v with
@@ -409,7 +425,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     List.iter (fun (_,from,q) -> List.iter (fun r -> r.next <- q :: r.next) from) reads;
     use p { (flow fn (tick ()) branch loc) with reads }
 
-  and apply fn branch stop loc dest args =
+  and apply ?(closures=ignore) fn branch stop loc dest args =
     let k = fst (List.hd args) in
     let loc = match Flow.source k with Flow.App(l,_) -> l | _ -> loc in
     match calls.arity k with
@@ -423,7 +439,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
          let targets = List.map (fun f -> List.nth f.params i) fs in
          use p { (flow fn at branch loc) with call = true; targets }
        in
-       List.iteri give now;
+       List.iteri give now; closures at;
        fn.events <- { time = at; path = branch; stop; what = `Call fs } :: fn.events;
        let res = if later = [] then dest else point () in
        List.iter (fun f -> f.result.next <- res :: f.result.next) fs;
@@ -451,10 +467,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
 let read_now u =
   let now = List.fold_left (fun s (l,_,_) -> S.add l s) S.empty u.reads in
   let now = if u.writes = None then now else S.add write now in
-  if u.call then List.fold_left (fun s p -> S.union p.now s) now u.targets else now
+  let fn s p = if u.call || p.name then S.union (S.map (above u.part) p.now) s else s in
+  List.fold_left fn now u.targets
 
 let read_later u =
-  let fn s p = S.union p.later (if u.call then s else S.union p.now s) in
+  let fn s p = S.union p.later (if u.call || p.name then s else S.union p.now s) in
   let s = S.map (above u.part) (List.fold_left fn S.empty u.targets) in
   if u.task then S.add threads s else s
 

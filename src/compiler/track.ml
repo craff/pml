@@ -14,7 +14,96 @@ type dest = Escape | Cell of set ref
 
 type t =
   { uses  : (Flow.t, Flow.t list) Hashtbl.t (** all the applications of a function *)
-  ; funs  : (Flow.t, Flow.t list) Hashtbl.t (** all the functions of an application *) }
+  ; funs  : (Flow.t, Flow.t list) Hashtbl.t (** all the functions of an application *)
+  ; local : lam -> bool
+  (** Given as an argument, this function is not used after the end of the call. *) }
+
+(** The direct parts of a term, and the values in it. *)
+let parts : term -> term list * valu list = fun t -> match t with
+  | Valu v | Fix(_,v) | Proj(_,v,_)
+  | Nat(v,_,_)            -> ([], [v])
+  | Let(_,t,u)            -> ([t;u], [])
+  | Appl(t,l)             -> (t :: List.map snd l, [])
+  | Case(_,v,bs)          -> (List.map (fun (_,_,t) -> t) bs, [v])
+  | Save l | Delm l       -> ([l.body], [])
+  | Rest(x,t)             -> ([t], [Var x])
+  | Oper(_,_,vs,_)
+  | Arr(_,_,_,vs,_)       -> ([], vs)
+  | Prnt _ | Clock _
+  | Fail _                -> ([], [])
+
+let rec iter fn t =
+  fn t;
+  let rec valu v = match v with
+    | Lam l           -> iter fn l.body
+    | Con(_,_,Some v) -> valu v
+    | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
+    | Tab(_,_,_,l)    -> List.iter valu l
+    | Con _ | Var _ | Glob _ | Num _ | Unit -> ()
+  in
+  let (ts, vs) = parts t in
+  List.iter (iter fn) ts; List.iter valu vs
+
+(** Is the lazy value [x] always forced by [t], without any other use ? *)
+let is_forced x t =
+  let force t = match t with
+    | Appl(Valu(Var y),[(_,Valu Unit)]) -> x == y
+    | _                                 -> false
+  in
+  let rec always t = force t || match t with
+    | Case(_,_,bs)      -> bs <> [] && List.for_all (fun (_,_,t) -> always t) bs
+    | Let _ | Appl _    -> List.exists always (fst (parts t))
+    | _                 -> false
+  in
+  let rec only t = force t || match t with
+    | Valu(Var y) -> x != y
+    | _           ->
+       let (ts, vs) = parts t in
+       List.for_all only ts && not (List.memq x (List.fold_right fvs_valu vs []))
+  in
+  always t && only t
+
+(** A function is not local if it escapes, if another one returns it, or if it is captured by
+    a function which is not local or by a lazy value which is maybe computed later. With
+    continuations, a function may leave before the end: then we know nothing. *)
+let find_local info escaped seen vars results =
+  let bad = Hashtbl.copy escaped in
+  let continuations = ref false in
+  let forced = Hashtbl.create 101 and lams = ref [] in
+  let content c = match !c with All -> [] | Set s -> s in
+  let term t = match t with
+    | Save _ | Delm _ | Rest _                      -> continuations := true
+    | Let(x,Valu(Lam l),u) when l.laz <> NoLz && is_forced x u -> Hashtbl.replace forced l.arg.id ()
+    | _                                             -> ()
+  in
+  List.iter (fun g -> iter term g.gterm) !(info.defs);
+  Hashtbl.iter (fun _ l -> lams := l :: !lams) info.lams;
+  let is_child (l : lam) id = match l.body with Valu(Lam m) -> m.arg.id = id | _ -> false in
+  let returned (l : lam) =
+    match Hashtbl.find_opt results l.arg.id with
+    | None   -> ()
+    | Some c ->
+       List.iter (fun (m : lam) ->
+         if not (is_child l m.arg.id) then Hashtbl.replace bad m.arg.id ()) (content c)
+  in
+  List.iter returned !lams;
+  let captured (l : lam) =
+    let xs = remove [l.arg] (fvs_term l.body []) in
+    List.concat_map (fun (x : var) ->
+      match Hashtbl.find_opt vars x.id with Some c -> content c | None -> []) xs in
+  let all = List.map (fun l -> (l, captured l)) !lams in
+  let is_bad (l : lam) = Hashtbl.mem bad l.arg.id || not (Hashtbl.mem seen l.arg.id) in
+  let changed = ref true in
+  let set (l : lam) =
+    if not (Hashtbl.mem bad l.arg.id) then (Hashtbl.add bad l.arg.id (); changed := true) in
+  let fn (l, ms) =
+    let dies = if l.laz = NoLz then not (is_bad l) else Hashtbl.mem forced l.arg.id in
+    if not dies then List.iter set ms;
+    (* the next arguments of the same function *)
+    match l.body with Valu(Lam m) when is_bad m -> set l | _ -> ()
+  in
+  while !changed do changed := false; List.iter fn all done;
+  fun l -> l.laz = NoLz && not !continuations && not (is_bad l)
 
 let run : info -> t = fun info ->
   let changed = ref true in
@@ -108,7 +197,8 @@ let run : info -> t = fun info ->
     changed := false;
     List.iter (fun g -> term (Cell (find globs g.gname)) g.gterm) !(info.defs)
   done;
-  let res = { uses = table (); funs = table () } in
+  let local = find_local info escaped seen vars results in
+  let res = { uses = table (); funs = table (); local } in
   let node (l : lam) = l.node in
   let nodes c = match !c with
     | All   -> assert false

@@ -153,6 +153,7 @@ type info =
   ; copy   : int ref (** number of the current copy of a definition, or 0 *)
   ; copies : (Flow.t, Flow.t) Hashtbl.t (** copies of a function or of an application *)
   ; local  : (lam -> bool) ref (** see [Track.find_local] *)
+  ; partial : (lam -> bool) ref (** see [Track.t] *)
   ; higher : (string * Flow.loc, int option) Hashtbl.t (** see [higher_order] *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 

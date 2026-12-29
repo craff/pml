@@ -128,9 +128,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TValu(VVdef(d))   , pi         ) -> eval (TValu(Lazy.force d.value_eval)) pi
   | (TValu(VLAbs(f,b)) , SPush(k,v,pi)) ->
      Flow.use f k; Flow.use (node v) (Flow.var f ""); eval (subst b v) pi
-  | (TClck(v)          , pi         ) ->
-     eval t (SPush(Flow.Non, VReco(Flow.Non, A.add "1" (read_clock ())
-                        (A.add "2" v A.empty)), pi))
+  | (TClck(_)          , pi         ) -> eval (TValu(read_clock ())) pi
   | (TValu(VLazy(f,_,e)) , SPush(k,_,pi)) ->
      Flow.use f k;
      let v =

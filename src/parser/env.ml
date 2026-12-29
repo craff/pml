@@ -148,7 +148,7 @@ let save_file : string -> unit = fun fn ->
   output_value ch (deps:string list);
   output_value ch !env.local_infix;
   output_value ch ((!env.local_sorts, !env.local_exprs, !env.local_values)
-                  , Flow_abs.current ());
+                  , Flow_data.current ());
   close_out ch
 
 (* Obtain the modification time of a file as a float (neg_infinity is return
@@ -204,7 +204,7 @@ let load_infix : string -> unit = fun fn ->
 
 (* The flow of a file is needed even if it is not directly included. *)
 let load_flow : string -> unit = fun fn ->
-  if not (Flow_abs.loaded fn) then
+  if not (Flow_data.loaded fn) then
     begin
       let ch = open_in (Filename.chop_suffix fn ".pml" ^ ".pmi") in
       let _ = input_value ch in
@@ -212,7 +212,7 @@ let load_flow : string -> unit = fun fn ->
       let _infix = input_value ch in
       let (_, flow) = input_value ch in
       close_in ch;
-      Flow_abs.load fn flow
+      Flow_data.load fn flow
     end
 
 let load_file : string -> unit = fun fn ->
@@ -240,7 +240,7 @@ let load_file : string -> unit = fun fn ->
     in
     close_in ch;
     List.iter load_flow deps;
-    Flow_abs.load fn flow;
+    Flow_data.load fn flow;
     let global_sorts  = SMap.fold SMap.add local_sorts !env.global_sorts  in
     let global_exprs  = SMap.fold SMap.add local_exprs !env.global_exprs  in
     let global_values = SMap.fold SMap.add local_values !env.global_values in

@@ -9,21 +9,30 @@ type table = array⟨uint64,bool⟩
 
 // The next [d] multiples of [p].
 val rec cross : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d p i t {
-  case64⟨d, t, (d:ι ↦ if inside t i { cross d p (i + p) (array_update t i false) } else { t })⟩
+  case d {
+    0u64 → t
+    d + 1u64 → if inside t i { cross d p (i + p) (array_update t i false) } else { t }
+  }
 }
 val rec sieve : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d max p t {
-  case64⟨d, t, (d:ι ↦
-    if inside t p {
-      if array_get t p { sieve d max (p + 1u64) (cross (sized max) p (p * p) t) }
-      else { sieve d max (p + 1u64) t }
-    } else { t })⟩
+  case d {
+    0u64 → t
+    d + 1u64 →
+      if inside t p {
+        if array_get t p { sieve d max (p + 1u64) (cross (sized max) p (p * p) t) }
+        else { sieve d max (p + 1u64) t }
+      } else { t }
+  }
 }
 val rec sum : ∀o, sized64⟨o⟩ ⇒ table ⇒ uint64 ⇒ uint64 = fun d t acc {
-  case64⟨d, acc, (p:ι ↦
-    let i = p.int + 1u64;
-    if inside t i {
-      sum p t (if array_get t i { (acc * 31u64 + i) % 1099511627776u64 } else { acc })
-    } else { acc })⟩
+  case d {
+    0u64 → acc
+    p + 1u64 →
+      let i = p.int + 1u64;
+      if inside t i {
+        sum p t (if array_get t i { (acc * 31u64 + i) % 1099511627776u64 } else { acc })
+      } else { acc }
+  }
 }
 val rec print_digits : nat ⇒ uint64 ⇒ {} = fun k n {
   case k {

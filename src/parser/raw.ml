@@ -1665,6 +1665,19 @@ let pattern_matching _loc t ps =
   let ps = List.map fn ps in
   in_pos _loc (ECase(t, ref `T, ps))
 
+(* Case analysis on a machine integer [t], with the macro of lib/uint64_rec.pml: the
+   predecessor is the variable [x] in the second case. *)
+let case64 _loc t zero x succ =
+  let expand t =
+    let succ = none (EHOFn(x, _sv, succ)) in
+    in_pos _loc (EHOAp(evari (Some _loc) (in_pos _loc "case64"), new_sort_uvar None,
+                       [t; zero; succ]))
+  in
+  match t.elt with
+  | EVari _ -> expand t
+  | _       -> let y = none "$int$" in
+               let_binding _loc `Non (`LetArgVar(y, None)) t (expand (evari None y))
+
 (* (strloc * (strloc * raw_ex option) option) * raw_ex *)
 
 (* Boolean values. *)

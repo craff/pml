@@ -14,13 +14,19 @@ val put : perm ⇒ uint64 ⇒ uint64 ⇒ perm = fun t i x {
 
 // Copy the elements before [d].
 val rec copy : ∀o, sized64⟨o⟩ ⇒ perm ⇒ perm ⇒ perm = fun d t u {
-  case64⟨d, u, (i:ι ↦ copy i t (put u i.int (get t i.int)))⟩
+  case d {
+    0u64 → u
+    i + 1u64 → copy i t (put u i.int (get t i.int))
+  }
 }
 // Reverse the elements between [i] and [j], with [d] exchanges.
 val rec reverse : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ perm ⇒ perm = fun d i j t {
-  case64⟨d, t, (d:ι ↦
-    let x = get t i; let y = get t j;
-    reverse d (i + 1u64) (j - 1u64) (put (put t i y) j x))⟩
+  case d {
+    0u64 → t
+    d + 1u64 →
+      let x = get t i; let y = get t j;
+      reverse d (i + 1u64) (j - 1u64) (put (put t i y) j x)
+  }
 }
 type flipped = { count : uint64 ; perm : perm }
 // The number of steps is at most [n].
@@ -34,7 +40,10 @@ val rec flips : nat ⇒ uint64 ⇒ perm ⇒ flipped = fun n count t {
 }
 // Move the first element after the [d] next ones.
 val rec shift : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ perm ⇒ perm = fun d i x t {
-  case64⟨d, put t i x, (d:ι ↦ let j = i + 1u64; shift d j x (put t i (get t j)))⟩
+  case d {
+    0u64 → put t i x
+    d + 1u64 → let j = i + 1u64; shift d j x (put t i (get t j))
+  }
 }
 
 type state = { p : perm ; q : perm ; max : uint64 ; sum : uint64 ; even : bool }

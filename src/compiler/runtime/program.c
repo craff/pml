@@ -208,14 +208,17 @@ _Bool pml_young(val v) { return in_minor(v) && !foreign(v) && (LOAD(&W(v)) & 1);
    its own heap at the same time: we must write in the major heap. */
 val pml_last(val v) {
   if (IS_ATOMIC(v) || !v) return v;
-  v = resolve(v);
+  word w = LOAD(&W(v));
+  /* a branch: the processor reads the fields without waiting for the header */
+  if (__builtin_expect(!(w & 1), 0)) v = (val)w;
   return foreign(v) ? promote(v) : v;
 }
 /* Can any block of a minor heap of this thread point to this value? */
 _Bool pml_own(val v) { return IS_ATOMIC(v) || !foreign(v); }
 /* Fill a block that only this thread knows. This is rare, so it saves the registers itself. */
 NOINLINE __attribute__((cold, preserve_most)) void pml_plug(val u, long i, val r) { write_field(pml_last(u), i, r); }
-void pml_write(val u, long i, val r) { write_field(u, i, r); }
+static NOINLINE __attribute__((preserve_most)) void change_field(val u, long i, val r) { write_field(u, i, r); }
+void pml_write(val u, long i, val r) { if (LOAD(F(u) + i) != r) change_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 
 static NOINLINE _Noreturn void restore_stack(cont *k) {

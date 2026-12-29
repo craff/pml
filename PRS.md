@@ -53,3 +53,4 @@ In this order. Each one only shows its own changes, compared to its base.
 | 47 | [#90](https://github.com/craff/pml/pull/90) | Benchmarks : tri de listes comparé à OCaml | `bench/sort-in-place` (#89) | +164 −0 |
 | 48 | [#91](https://github.com/craff/pml/pull/91) | Mise à jour d'un bloc du tas mineur d'un autre thread | `bench/list-sort` (#90) | +10 −2 |
 | 49 | [#92](https://github.com/craff/pml/pull/92) | update young r t | `fix/foreign-update` (#91) | +211 −14 |
+| 50 | [#93](https://github.com/craff/pml/pull/93) | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |

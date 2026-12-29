@@ -209,6 +209,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
 
   (* [at] is the time when the value goes to [dest] *)
   and valu ?con fn env branch loc at dest v = match v with
+    | Var { const = Some (CData _); _ } -> share dest "constant value"
     | Var x           -> use (I.find x.id env) { (flow fn at branch loc) with targets = [dest] }
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
     | Num _

@@ -199,9 +199,25 @@ let reuses results =
   | _             -> None
 
 (** The program is refused if an update is not possible. *)
-let updates info =
+let updates info consts =
   if !(info.updates) = [] then (fun _ -> None) else
-    let results = analyse ~all:false info in
+    let refused results =
+      List.exists (function (_, Temporal.Refused _) -> true | _ -> false) results in
+    (* the program cannot write in a constant *)
+    let find consts =
+      let results = analyse ~all:false info in
+      if consts = [] || not (refused results) then results else
+        begin
+          let values = List.map (fun x -> (x, x.const)) consts in
+          List.iter (fun x -> x.const <- None) consts;
+          let test (x, c) =
+            x.const <- c;
+            if refused (analyse ~all:false info) then x.const <- None in
+          if not (refused (analyse ~all:false info)) then List.iter test values;
+          analyse ~all:false info
+        end
+    in
+    let results = find consts in
     let error (c, r) = match r with
       | Temporal.Refused(s,w) ->
          Output.err_msg "%s: no update, %s." (position_of c.Temporal.node) (reason (s,w));
@@ -225,7 +241,13 @@ let print : info -> out_channel -> unit = fun info ch ->
   List.iter (fun (_,defs) ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
   let used = used_vars files in
-  let update = updates info in
+  let data = Constants.create info in
+  let consts = Constants.find info data (List.concat_map snd files) in
+  let update = updates info consts in
+  (* there are fewer free variables *)
+  let again g =
+    let c = find_const g.gterm in if not (is_known g.gconst) then g.gconst <- c in
+  List.iter (fun (_,defs) -> List.iter again defs) files;
   let { arity; known } = calls info in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
   let (constrs, repr, blocks) = representation info in
@@ -239,11 +261,42 @@ let print : info -> out_channel -> unit = fun info ch ->
   let boxed = ref M.empty in
   (* the raw integers of the variables with two registers *)
   let mixed = ref M.empty in
-  let const c = Hashtbl.replace closures c (); Cst c in
+  (* the blocks of the constants, last first *)
+  let statics = ref [] in
   (* Is the closure useless for a direct call ? *)
   let direct l = l.laz = NoLz && closed l in
   let name k = match k with Bind(Some x,_,_) -> x | _ -> temp () in
-  let rec valu ?x v (k : op -> code) : code =
+  let rec const c =
+    if not (Hashtbl.mem closures c) then
+      begin
+        Hashtbl.add closures c ();
+        match c with
+        | CData id ->
+           let b = static (Hashtbl.find data.blocks id) in statics := (id, b) :: !statics
+        | CClos f  -> Option.iter (fun l -> func (arity l.node) l) (Hashtbl.find_opt data.lams f)
+        | _        -> ()
+      end;
+    Cst c
+
+  (* A block that the compiler writes, as [record] and [block] do. *)
+  and static b =
+    let place r fs = List.map (fun (i,c) -> (blocks.position r i, c)) fs in
+    let (index, size, fs) = match b with
+      | Constants.Record(r,fs) -> (0, blocks.sizes r, place r fs)
+      | Constants.Cons(c,n,a)  ->
+         let n = if constrs.tagged c then n else 0 in
+         let s = match c with Flow.Con(_,s) -> s | _ -> "" in
+         match (a, constrs.merged c s) with
+         | (CData id, true) ->
+            (match Hashtbl.find data.blocks id with
+             | Record(r,fs) -> (n, blocks.sizes r, place r fs)
+             | Cons _       -> assert false)
+         | _                -> let (size, p) = con_arg c in (n, size, [(p, a)])
+    in
+    List.iter (fun (_,c) -> ignore (const c)) fs;
+    static_block size index fs
+
+  and valu ?x v (k : op -> code) : code =
     let x () = match x with Some x -> x | None -> temp () in
     match v with
     | Var y           ->
@@ -499,6 +552,7 @@ let print : info -> out_channel -> unit = fun info ch ->
                        | _              -> valu v (return k))
     | Fix(x,v)     -> fix k x v
     | Appl(t,args) -> apply k t args
+    | Let(y,t,Valu(Var z)) when y == z && y.const = None -> term k t
     | Let(y,t,u)   ->
        let u () = term k u in
        if y.const <> None then (constant t; u ())
@@ -877,7 +931,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          let c = call (Direct (code_name l)) args (`Fun (code_name l)) in
          begin
            match t with
-           | Valu(Var _ | Glob _) -> next c
+           | Valu(Var _ | Glob _) -> func (arity l.node) l; next c
            | Valu(Lam l)          -> func (arity l.node) l; next c
            | _                    -> head (fun _ -> next c)
          end
@@ -983,4 +1037,4 @@ let print : info -> out_channel -> unit = fun info ch ->
     | CNum(_,n) when not (List.mem n l) -> n::l
     | _                                 -> l) closures [] in
   let funs = add_last is_used funs in
-  llvm_program allocates has_hp is_used parallel (index_bits info) nums funs (List.rev !main) ch
+  llvm_program allocates has_hp is_used parallel (index_bits info) nums !statics funs (List.rev !main) ch

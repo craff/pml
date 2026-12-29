@@ -92,9 +92,10 @@ for ax, n in zip(axes.flat, names):
         ax.barh(y, t, height=.93, color=colour((i, j)), zorder=3)
         ax.text(t + top * .02, y, f"{t:.2f}", va="center", fontsize=9.5, zorder=4,
                 bbox=dict(facecolor="white", edgecolor="none", pad=1))
-    shown = [(i, series[i]) for i in sorted({i for i, _ in keys(n)})]
-    ax.set_yticks([2.6 * i + (len(s[3]) - 1) / 2 for i, s in shown], [s[0] for _, s in shown])
-    ax.invert_yaxis()
+    # the same place for all the languages, even without a program in C
+    ax.set_yticks([2.6 * i + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
+                  [s[0] for s in series])
+    ax.set_ylim(2.6 * (len(series) - 1) + len(series[-1][3]) - .4, -.6)
     ax.set_xlim(0, top * 1.18)
     ax.locator_params(axis="x", nbins=4)
     ax.grid(axis="x", color="#e6e6e6", zorder=0)

@@ -93,6 +93,9 @@ let files =
     ; ( "--check-flow"
       , Arg.Set Flow.check
       , " check the flow graph of values during evaluation.")
+    ; ( "--constants"
+      , Arg.Set_int Constants.max_size
+      , "KB Greatest size of the values computed by the compiler (default 1024)." )
     ; ( "--temporal"
       , Arg.Set Compile.temporal
       , " with -c, print the records that can reuse the block of an older one.")

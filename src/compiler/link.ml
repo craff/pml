@@ -85,7 +85,12 @@ let remove_structures : string list -> string list = fun lines ->
   let after s k = String.trim (String.sub s k (String.length s - k)) in
   (* the content of the brackets at the beginning of [s], and what is after *)
   let inside s =
-    let k = String.index s (if s.[0] = '{' then '}' else ']') in
+    let rec close depth i = match s.[i] with
+      | '(' | '{' | '[' -> close (depth + 1) (i + 1)
+      | ')' | '}' | ']' -> if depth = 1 then i else close (depth - 1) (i + 1)
+      | _               -> close depth (i + 1)
+    in
+    let k = close 0 0 in
     (String.sub s 1 (k - 1), after s (k + 1))
   in
   (* [prefix ty rest], when [ty] is a structure with addresses *)
@@ -125,7 +130,8 @@ let remove_structures : string list -> string list = fun lines ->
        | None ->
        if String.length d > 7 && String.sub d 0 7 = "select " && contains d "{" then
          match split_commas (after d 7) with
-         | [c; a; b] ->
+         (* there may be metadata after *)
+         | c :: a :: b :: _ ->
             (match (operand "" a, operand "" b) with
              | (Some (tys,a), Some (_,b)) -> add tys (Choice (c, a, b))
              | _                          -> ())

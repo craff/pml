@@ -220,6 +220,51 @@ let word (values, raws) kind =
     (Output.err_msg "A block with too many fields is needed."; exit 1);
   (index lsl 32) lor (raws lsl 18) lor (values lsl 8) lor k lor 1
 
+(** Word of a block that the compiler writes. *)
+type static_word = Const of const | Int of int64
+
+(** Header and words of such a block, from its size, its index and its fields: this is the
+    same as [Alloc], and then [Fill], [Pack], etc. *)
+let static_block : int * int -> int -> (Repr.position * const) list -> int64 * static_word list =
+  fun (n, m) index fields ->
+    let header = ref (Int64.of_int (word (n,m) (Values index) lor word (0,0) Static)) in
+    let words = Array.init (n + m) (fun i -> if i < n then Const CUnit else Int 0L) in
+    let add_bits i n = header := Int64.(logor !header (shift_left n i)) in
+    let number c = match c with CNum(_,n) -> n | CUnit -> 0L | _ -> assert false in
+    let atom c = match c with CAtom n -> Int64.of_int n | CUnit -> 0L | _ -> assert false in
+    let packed = ref [] in
+    let add (p, c) = match (p : Repr.position) with
+      | At_value i     -> words.(i) <- Const c
+      | At_raw i       -> words.(i) <- Int (number c)
+      | At_small(i,s)  ->
+         let n = match s with Repr.Number _ -> number c | Atoms _ -> atom c in
+         add_bits (32 + i) Int64.(logand n (sub (shift_left 1L (Repr.bits s)) 1L))
+      | At_mixed(i,b)  ->
+         (match c with
+          | CNum(_,n) -> words.(i) <- Int n
+          | _         -> words.(i) <- Const c; add_bits (24 + b) 1L)
+      | At_packed p    -> packed := (p, c) :: !packed
+    in
+    List.iter add fields;
+    let pack nb ((f : Repr.packed), c) =
+      let add_code q code = add_bits (32 + f.bit) Int64.(logor (shift_left q 4) (of_int code)) in
+      match c with
+      | CNum(k,n) when k.bits <= f.room ->
+         add_code Int64.(logand n (sub (shift_left 1L f.room) 1L)) (Repr.code k lor 8); nb
+      | CNum(k,n)                       ->
+         add_code 0L (Repr.code k - 1); words.(f.nb + nb) <- Int n; nb + 1
+      | CAtom n when n < 1 lsl f.room   -> add_code (Int64.of_int n) 15; nb
+      | _                               ->
+         add_bits (24 + nb) 1L; words.(f.nb + nb) <- Const c; nb + 1
+    in
+    let packed = List.sort (fun ((p : Repr.packed),_) ((q : Repr.packed),_) ->
+      compare p.rank q.rank) !packed in
+    let nb = List.fold_left pack 0 packed in
+    (* the unused words of these fields are removed, but a block is never empty *)
+    let free = List.length packed - (if n = 0 && packed <> [] then max nb 1 else nb) in
+    (Int64.sub !header (Int64.of_int (free lsl 18))
+    , Array.to_list (Array.sub words 0 (n + m - free)))
+
 (** Constants, except the global variables. *)
 let llvm_const c = match c with
   | CUnit      -> "null"
@@ -229,6 +274,8 @@ let llvm_const c = match c with
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
   | CNum(_,n)  ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%Lu, i64 8) to %s)" n gc
+  | CData id   ->
+     Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @data.%d, i64 8) to %s)" id gc
   | CMark k    -> Printf.sprintf "inttoptr (i64 %d to %s)" (- 2 * Repr.code k - 3) gc
   | CGlob _    -> assert false
 
@@ -966,7 +1013,7 @@ let print_llvm :
 
 (** Print the whole program: functions, and definitions of the global variables in their
     order. *)
-let llvm_program allocates has_hp is_used parallel index_bits nums funs main ch =
+let llvm_program allocates has_hp is_used parallel index_bits nums statics funs main ch =
   let b = Buffer.create 100000 in
   let data = Buffer.create 10000 in
   let pr fmt = Printf.bprintf b fmt in
@@ -1026,6 +1073,17 @@ let llvm_program allocates has_hp is_used parallel index_bits nums funs main ch 
       n (word (0,1) Static lor boxed_flag) n
   in
   List.iter num nums;
+  let static (id, (header, words)) =
+    let word w = match w with
+      | Const c -> (gc, llvm_const c)
+      | Int n   -> ("i64", Int64.to_string n)
+    in
+    let words = ("i64", Int64.to_string header) :: List.map word words in
+    let list f = String.concat ", " (List.map f words) in
+    Printf.bprintf data "@data.%d = private constant { %s } { %s }\n" id
+      (list fst) (list (fun (t,w) -> t ^ " " ^ w))
+  in
+  List.iter static statics;
   List.iter print funs;
   let global e = match e with
     | CGlob(f,x) -> Printf.sprintf "@%s.%s" f x

@@ -10,21 +10,21 @@ val rec leaves : nat ⇒ nat = fun n {
   case n { 0 → 1 | S[p] → down (leaves p) (leaves p) }
 }
 val rec size7 : nat ⇒ nat = fun n { n % 7 }
-// the result is kept small
-val rec seq : nat ⇒ nat = fun n {
-  case n { 0 → size7 (leaves 10) | S[p] → down (seq p) (seq p) }
+// The result is kept small. The compiler does not know [m]: it would compute the leaves.
+val rec seq : nat ⇒ nat ⇒ nat = fun m n {
+  case n { 0 → size7 (leaves m) | S[p] → down (seq m p) (seq m p) }
 }
-val rec par : nat ⇒ nat ⇒ nat = fun d n {
+val rec par : nat ⇒ nat ⇒ nat ⇒ nat = fun m d n {
   case d {
-    0    → seq n
+    0    → seq m n
     S[d] → case n {
-      0    → seq n
+      0    → seq m n
       S[p] →
-        let a = parallel { par d p };
-        let b = par d p;
+        let a = parallel { par m d p };
+        let b = par m d p;
         down (force a) b
     }
   }
 }
 close leaves seq par
-val main : {} = println_nat (size7 (par 6 17))
+val main : {} = println_nat (size7 (par 10 6 17))

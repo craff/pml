@@ -76,6 +76,10 @@ The stack
 The GC moves blocks, so it must find, and update, all the values which are used by the
 functions being executed. They are in the native stack, where LLVM wants to put them.
 
+**Constants.** The compiler writes some values in the executable (see `constants.ml`). They are
+static blocks: they are never moved or marked, and they only point to other ones. The program
+never updates them in place.
+
 **Two registers.** These tables cannot say that a register is a value or a raw integer
 according to the call. So a variable that may be both has two registers: a value, and a raw
 integer. When it is an integer, the first one contains the odd number `CRaw` (-13), that the

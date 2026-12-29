@@ -56,12 +56,11 @@ val rec shift : ∀n∈nat, ∀d∈uint64, n ≡ to_nat d ⇒ uint64 ⇒ uint64 
     }
   }
 
-// There are always less than 2^6 steps. This is computed only once.
-val steps : nat = 64
 type state = { p : perm ; q : perm ; max : uint64 ; sum : uint64 ; even : bool }
 val visit : uint64 ⇒ state ⇒ state = fun size s {
   let p = s.p;
-  let f = flips steps 0u64 (copy (to_nat size) size {} p s.q);
+  // there are always less than 2^6 steps
+  let f = flips 64 0u64 (copy (to_nat size) size {} p s.q);
   let n = f.count;
   { p = p, q = f.perm, max = if s.max < n { n } else { s.max },
     sum = if s.even { s.sum + n } else { s.sum - n }, even = not s.even }

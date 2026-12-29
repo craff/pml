@@ -392,6 +392,9 @@ the first step (see `add_last` in `code.ml`). If the block is in the major heap,
   already in the list;
 - with several threads, the new field is promoted, as the results of the tasks.
 
+A field that already contains the new value is not written: when a function rebuilds a path of a
+tree, most of the children are the same.
+
 `update young r t` only writes in `r` if it is in a minor heap. Otherwise a new block is
 allocated: it will be promoted next to the blocks around it, whereas an old list which is
 updated remains scattered in the memory. The conditions and the result are the same.

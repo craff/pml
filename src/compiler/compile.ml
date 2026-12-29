@@ -77,18 +77,33 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   Layout.log layout;
   let tbl () = Hashtbl.create 1001 in
   let copies = tbl () in
-  let users k = match Hashtbl.find_all copies k with
-    | [] -> List.filter (Hashtbl.mem live.nodes) (users k)
-    | l  -> l
+  let track = ref None in
+  let users k =
+    let all () =
+      let us = List.filter (Hashtbl.mem live.nodes) (users (Flow.source k)) in
+      List.concat_map (fun u -> u :: Hashtbl.find_all copies u) us
+    in
+    match !track with
+    | None                     -> all ()
+    | Some Track.{ uses; funs } ->
+       match Hashtbl.find_opt uses k with
+       | Some l -> l
+       | None   ->
+          let possible u = match Hashtbl.find_opt funs u with
+            | Some l -> List.mem k l
+            | None   -> true
+          in
+          List.filter possible (all ())
   in
   let safe = tbl () in
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
-             ; annots; erased = ref []; copies; locals = ref []
-             ; no_callcc = Hashtbl.mem safe } in
+             ; annots; erased = ref []; copy = ref 0; copies; higher = tbl ()
+             ; no_callcc = (fun k -> Hashtbl.mem safe (Flow.source k)) } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
+  track := Some (Track.run info);
   if !temporal then print_temporal info else
   let to_file fn =
     let ch = open_out fn in

@@ -150,9 +150,9 @@ type info =
   (** constructions which are constants, from their nodes: see [value_const] *)
   ; annots : Annots.t (** annotations in the source *)
   ; erased : (var * Flow.t) list ref (** local variables with [#erased] *)
-  ; copies : (Flow.t, Flow.t) Hashtbl.t
-  (** application of this function by the copy of an operation: this is its only use *)
-  ; locals : (var * lam) list ref (** functions given to these copies *)
+  ; copy   : int ref (** number of the current copy of a definition, or 0 *)
+  ; copies : (Flow.t, Flow.t) Hashtbl.t (** copies of a function or of an application *)
+  ; higher : (string * Flow.loc, int option) Hashtbl.t (** see [higher_order] *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 
 (** The constant for this construction, if the compiler builds it. *)
@@ -180,18 +180,77 @@ let rec is_operation info t = match t with
   | TValu(VVdef d)                                   -> is_operation info (info.terms d)
   | _                                                -> false
 
+(** The node [k] in the copy [n]. *)
+let copy_node info n k =
+  if n = 0 || k = Flow.Non then k else
+    let c = Flow.Copy(k, n) in
+    if not (List.mem c (Hashtbl.find_all info.copies k)) then Hashtbl.add info.copies k c; c
+
+let node info k = copy_node info !(info.copy) k
+
+(** The parts of a term which are in the program. *)
+let live_parts info t =
+  let body b = snd (unbind b) in
+  match t with
+  | TValu(VLAbs(k,b))                                 -> if alive info k "body" then [body b] else []
+  | TValu(VLazy(k,_,{ contents = Frz t }))            -> if alive info k "body" then [t] else []
+  | TValu(VCons(k,c,v))                               -> if alive info k c then [TValu v] else []
+  | TValu(VReco(k,m))                                 ->
+     A.fold (fun l v acc -> if alive info k l then TValu v :: acc else acc) m []
+  | TAppl(k,t,u)                                      -> if alive info k "arg" then [t;u] else [t]
+  | TFrce(_,t) | TName(_,t) | TDelm t                 -> [t]
+  | TFixY b                                           -> [TValu (body b)]
+  | TMAbs b                                           -> [body b]
+  | TCase(k,v,m)                                      ->
+     let bs = List.filter (fun (c,_) -> alive info k c) (Live.branches m) in
+     TValu v :: List.map (fun (_,b) -> body b) bs
+  | TValu _ | TVari _ | TProj _ | TOper _ | TPrnt _
+  | TClck _                                           -> []
+
+(** If a definition is a function that applies one of its arguments, or that gives it to such
+    a function: the size of the definition. *)
+let rec higher_order info d =
+  let id = Live.value_id d in
+  try Hashtbl.find info.higher id with Not_found ->
+    Hashtbl.add info.higher id None;
+    let (size, higher) = (ref 0, ref false) in
+    let is_param xs t = match t with
+      | TValu(VVari x) -> List.mem (uid_of x) xs
+      | _              -> false
+    in
+    let rec head t = match t with TAppl(_,t,_) -> head t | _ -> t in
+    let rec fn xs t =
+      incr size;
+      (match t with
+       | TAppl(_,t,u) ->
+          let h = head t in
+          if is_param xs h then higher := true;
+          (match h with
+           | TValu(VVdef d) when is_param xs u && higher_order info d <> None -> higher := true
+           | _                                                                -> ())
+       | _            -> ());
+      List.iter (fn xs) (live_parts info t)
+    in
+    let rec params xs t = match t with
+      | TFixY b           -> params xs (TValu (snd (unbind b)))
+      | TValu(VLAbs(k,b)) when alive info k "body" ->
+         let (x, t) = unbind b in params (uid_of x :: xs) t
+      | _                 -> if xs <> [] then fn xs t
+    in
+    params [] (info.terms d);
+    let res = if !higher then Some !size else None in
+    Hashtbl.replace info.higher id res; res
+
+(** There is a copy of these functions for each application, up to this size. *)
+let max_copy = 1000
+
 let rec operands t = match t with
   | TValu(VLAbs(_,b)) -> 1 + operands (snd (unbind b))
   | _                 -> 0
 
 let rec valu info env v : valu = match v with
   | VVari(x)     -> Var(List.assoc (uid_of x) env)
-  | VVdef(d)     ->
-     let g = glob info d in
-     let f = !(info.file) in
-     if f <> g.gfile && not (List.mem g.gfile (Hashtbl.find_all info.deps f)) then
-       Hashtbl.add info.deps f g.gfile;
-     Glob g
+  | VVdef(d)     -> use_glob info (glob info d)
   | VScis        -> Unit
   | VNumb(k,n)   -> Num(k,n)
   | VArry(k,n,t) -> Tab(new_id (), k, n, List.map (valu info env) (Array.to_list t))
@@ -201,7 +260,7 @@ let rec valu info env v : valu = match v with
      begin
        match !r with
        | Frz t when alive info k "body" ->
-          let l = lam !(info.name) k (new_var "_") (term info env t) in
+          let l = lam !(info.name) (node info k) (new_var "_") (term info env t) in
           add_lam info { l with laz = z }
        | _ -> Unit
      end
@@ -220,12 +279,18 @@ let rec valu info env v : valu = match v with
      | [(_,v)] when info.single k -> v
      | fs -> Rec(k,fs)
 
+and use_glob info g =
+  let f = !(info.file) in
+  if f <> g.gfile && not (List.mem g.gfile (Hashtbl.find_all info.deps f)) then
+    Hashtbl.add info.deps f g.gfile;
+  Glob g
+
 and add_lam info l = Hashtbl.add info.lams l.node l; Lam l
 
 and func info env k b =
   let (x, t) = unbind b in
   let y = new_var (name_of x) in
-  lam !(info.name) k y (term info ((uid_of x, y) :: env) t)
+  lam !(info.name) (node info k) y (term info ((uid_of x, y) :: env) t)
 
 and term info env t : term = match t with
   | TVari(x)      -> Valu(Var(List.assoc (uid_of x) env))
@@ -273,7 +338,8 @@ and term info env t : term = match t with
           let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
           Arr(new_id (), k, o, vs @ [bool "true"; bool "false"], Flow.Non)
        | _            ->
-          let node = array_app info p o vs in
+          (* the uses of this operation have different functions *)
+          let node = copy_node info (new_id ()) (Flow.App(p,"array")) in
           let o = if o = Prim.Get_part then Prim.Get else o in
           if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
           Arr(new_id (), k, o, vs, node)
@@ -290,19 +356,6 @@ and term info env t : term = match t with
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
-(* The application of the function of [array_init] or [array_map]. If we know this function,
-   it is only used here, and the node is new. *)
-and array_app info p o vs =
-  let f = match (o, vs) with
-    | (Prim.Init, [_;_;f]) | (Prim.Map, [f;_]) -> f
-    | _                                        -> Unit
-  in
-  match (match f with Var x -> List.assq_opt x !(info.locals) | Lam l -> Some l | _ -> None) with
-  | None   -> Flow.App(p,"array")
-  | Some l ->
-     let node = Flow.App(("", new_id (), 0), "copy") in
-     Hashtbl.add info.copies l.node node; node
-
 (* A term without free variables has a name, which may be a constant. *)
 and name_closed t = match t with
   | Valu(Con(_,_,Some _) | Rec _)
@@ -313,8 +366,8 @@ and name_closed t = match t with
 and appl info env args t = match t with
   | TAppl(k,t,u) ->
      let u = if alive info k "arg" then name_closed (term info env u) else Valu Unit in
-     appl info env ((k, u) :: args) t
-  | TFrce(k,t)   -> appl info env ((k, Valu Unit) :: args) t
+     appl info env ((node info k, u) :: args) t
+  | TFrce(k,t)   -> appl info env ((node info k, Valu Unit) :: args) t
   | _            ->
      (* the last argument is evaluated first *)
      let close lets t =
@@ -351,37 +404,48 @@ and appl info env args t = match t with
               redex ~operation ((uid_of x, y) :: env) lets args t
            | _           ->
               let y = new_var (name_of x) in
-              (match u with
-               | Valu(Lam f) when operation -> info.locals := (y, f) :: !(info.locals)
-               | _                          -> ());
               if Annots.has info.annots "erased" l then info.erased := (y, l) :: !(info.erased);
               redex ~operation ((uid_of x, y) :: env) ((y,u) :: lets) args t)
        | (TAppl(k,t,u), args) when operation ->
           let u = if alive info k "arg" then term info env u else Valu Unit in
-          redex ~operation env lets ((k, u) :: args) t
+          redex ~operation env lets ((node info k, u) :: args) t
        | (TValu(VVdef d), args) when args <> [] && is_operation info (info.terms d)
                                      && operands (info.terms d) <= List.length args ->
           redex ~operation:true env lets args (info.terms d)
        | _                                ->
           let n = List.length args in
           List.iteri (fun i (k,_) -> Hashtbl.add info.apps k (n - i)) args;
-          let t = term info env t in
+          let t = match t with
+            | TValu(VVdef d) when args <> [] && small info d -> Valu(use_glob info (copy info d))
+            | _                                              -> term info env t
+          in
           let t = close lets t in
           if args = [] then t else Appl(t, args)
      in
      redex env [] args t
 
 and glob info d =
-  let (name, (gfile, gpos, _)) as id = Live.value_id d in
+  let id = Live.value_id d in
   try Hashtbl.find info.globs id with Not_found ->
-    let (file, def) = (!(info.file), !(info.name)) in
-    info.file := gfile; info.name := name;
-    let gterm = term info [] (info.terms d) in
-    info.file := file; info.name := def;
-    let gname = Printf.sprintf "%s_%d" (ascii name) (new_id ()) in
-    let g = { gname; gfile; gpos; gterm; gconst = None } in
-    Hashtbl.add info.globs id g;
-    info.defs := g :: !(info.defs); g
+    let g = definition info 0 d in
+    Hashtbl.add info.globs id g; g
+
+(* A copy of a definition, or the usual one for the number 0. *)
+and definition info n d =
+  let (name, (gfile, gpos, _)) = Live.value_id d in
+  let (file, def, old) = (!(info.file), !(info.name), !(info.copy)) in
+  info.file := gfile; info.name := name; info.copy := n;
+  let gterm = term info [] (info.terms d) in
+  info.file := file; info.name := def; info.copy := old;
+  let gname = Printf.sprintf "%s_%d" (ascii name) (new_id ()) in
+  let g = { gname; gfile; gpos; gterm; gconst = None } in
+  info.defs := g :: !(info.defs); g
+
+and small info d = match higher_order info d with
+  | Some size -> size <= max_copy
+  | None      -> false
+
+and copy info d = definition info (new_id ()) d
 
 (** The files with their definitions, after the files that they use. *)
 let files : info -> (string * glob list) list = fun info ->

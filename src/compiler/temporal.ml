@@ -291,7 +291,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        stop := tick ()
     | Rest(x,t)    -> term fn env branch stop loc (I.find x.id env) t
     | Arr(_,_,o,vs,k) ->
-       let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+       let loc = match Flow.source k with Flow.App(l,_) -> l | _ -> loc in
        (match o with
         | Get | Get_part          -> share dest "element of an array"
         | Min | Max | In          -> dest.shape <- Other
@@ -363,7 +363,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        in
        List.iter one bs
     | Appl(Valu v,[(k,_)]) when is_force k ->
-       let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+       let loc = match Flow.source k with Flow.App(l,_) -> l | _ -> loc in
        let fs = List.map func (calls.funs k) in
        fn.events <- { time = tick (); path = branch; stop; what = `Call fs } :: fn.events;
        read fn env branch loc v [(forced, List.map (fun f -> f.result) fs, dest)]
@@ -391,7 +391,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
 
   and apply fn branch stop loc dest args =
     let k = fst (List.hd args) in
-    let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+    let loc = match Flow.source k with Flow.App(l,_) -> l | _ -> loc in
     match calls.arity k with
     | exception Not_found -> ()
     | n                   ->
@@ -594,7 +594,7 @@ let analyse : all:bool -> info -> calls
   in
   let use c p changes =
     let same l = not (is_write l) && not (changed c changes l) in
-    let loc = match c.node with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0) in
+    let loc = match Flow.source c.node with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0) in
     { fn = c.fn; at = c.time; branch = c.path; loc; reads = []; writes = Some (c.dest, same)
     ; call = false; part = None; task = false; targets = [] }
   in

@@ -25,6 +25,7 @@ type call =
   ; args  : op list
   ; raws  : op list        (** arguments that are raw integers *)
   ; res   : Repr.kind
+  ; from  : Flow.t         (** the application in the source *)
   ; alloc : [ `Yes | `No | `Fun of string ]
   (** may this call allocate ? If it depends on a function, we give its name *) }
 
@@ -136,7 +137,8 @@ type low_fun =
   ; lazy_  : laz
   ; callcc : bool        (** may it use continuations ? *)
   ; fresh  : string option
-  (** parameter which is a block that has just been allocated, see [Modcons] *) }
+  (** parameter which is a block that has just been allocated, see [Modcons] *)
+  ; origin : string option (** the function of which this is a version *) }
 
 (** The registers for a kind: do they contain raw integers ? *)
 let parts : Repr.kind -> bool list = fun k -> match k with

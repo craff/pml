@@ -8,13 +8,13 @@ include lib.uint64_rec
 type table = array⟨uint64,bool⟩
 
 // The next [d] multiples of [p].
-val rec cross : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d p i t {
+val rec #loop cross : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d p i t {
   case d {
     0u64 → t
     d + 1u64 → if inside t i { cross d p (i + p) (array_update t i false) } else { t }
   }
 }
-val rec sieve : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d max p t {
+val rec #loop sieve : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table = fun d max p t {
   case d {
     0u64 → t
     d + 1u64 →
@@ -24,7 +24,7 @@ val rec sieve : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ table ⇒ table =
       } else { t }
   }
 }
-val rec sum : ∀o, sized64⟨o⟩ ⇒ table ⇒ uint64 ⇒ uint64 = fun d t acc {
+val rec #loop sum : ∀o, sized64⟨o⟩ ⇒ table ⇒ uint64 ⇒ uint64 = fun d t acc {
   case d {
     0u64 → acc
     p + 1u64 →
@@ -34,10 +34,10 @@ val rec sum : ∀o, sized64⟨o⟩ ⇒ table ⇒ uint64 ⇒ uint64 = fun d t acc
       } else { acc }
   }
 }
-val rec print_digits : nat ⇒ uint64 ⇒ {} = fun k n {
+val rec print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {
   case k {
-    Zero → {}
-    S[k] → if n =? 0u64 { {} } else {
+    0u64 → {}
+    k + 1u64 → if n =? 0u64 { {} } else {
       print_digits k (n / 2u64);
       if n % 2u64 =? 0u64 { print "0" } else { print "1" } }
   }
@@ -46,4 +46,4 @@ close sum sieve cross print_digits sized to_nat
 val main : {} =
   let max = 30000000u64; let root = 5478u64;
   let t = sieve (sized root) max 2u64 (array_make 0u64 max true);
-  print_digits 64 (sum (sized max) t 0u64); print "\n"
+  print_digits (sized 64u64) (sum (sized max) t 0u64); print "\n"

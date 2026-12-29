@@ -226,6 +226,8 @@ and raw_ex' =
   | ERepl of raw_ex * raw_ex * raw_ex option
   | EDelm of raw_ex
   | EHint of strloc hint * raw_ex
+  | EAnno of string * pos * raw_ex
+  (** annotation for the compiler, about what is at this position *)
   | ECoer of raw_sort * raw_ex * raw_ex
   | ESuch of raw_sort * (strloc * raw_sort) ne_list
              * (strloc option * raw_ex) * raw_ex
@@ -295,6 +297,7 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | ERepl(t,u,p)  -> fprintf ch "ERepl(%a,%a,%a)"
                          print t print u aux_opt p
     | EDelm(u)      -> fprintf ch "EDelm(%a)" print u
+    | EAnno(a,_,u)  -> fprintf ch "EAnno(%S,%a)" a print u
     | EHint(h,u)    -> fprintf ch "EHint(%a,%a)" Print.lhint h.elt print u
     | EClck(v)      -> fprintf ch "EClck(%a)" print v
     | EMach(s)      -> fprintf ch "EMach(%s)" s
@@ -682,6 +685,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
     | (EDelm(u)     , SUni(r)  ) -> sort_uvar_set r _st;
                                     infer vars u _st;
     | (EDelm(_)     , _        ) -> sort_clash e s
+    | (EAnno(_,_,u) , _        ) -> infer vars u s
     | (EHint(_,u)   , ST       ) -> infer vars u _st;
     | (EHint(_,u)   , SUni(r)  ) -> sort_uvar_set r _st;
                                     infer vars u _st;
@@ -1129,6 +1133,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (EDelm(u)     , ST       ) ->
         let u = to_term (unsugar env vars u _st) in
         Box(T, delm e.pos u)
+    | (EAnno(a,p,u)   , _        ) -> Flow.annot p a; unsugar env vars u s
     | (EHint(h,u)     , ST       ) ->
         let u = to_term (unsugar env vars u _st) in
         let h = in_pos h.pos (match h.elt with
@@ -1384,7 +1389,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
                           | Some p -> fn p stack bounded
                         end
       | EDelm(u) -> fn u stack bounded
-      | EHint(_,u) -> fn u stack bounded
+      | EHint(_,u) | EAnno(_,_,u) -> fn u stack bounded
       | ECoer(u,t,a) -> fn t stack bounded; fn a stack bounded
       | EChck(u,v,a,t) -> begin
                             match v with
@@ -1512,6 +1517,16 @@ let val_def
     let id = in_pos id.pos (match id.elt with None -> "_" | Some x -> x) in
     let t = if r = `Non then t else in_pos t.pos (EFixY(id, t)) in
     Valu_def(id, ch, oc, a, t)
+
+(** The annotation #erased on some arguments of a function. *)
+let annotated_args args t =
+  List.fold_left (fun t (erased, ((x : strloc),_)) ->
+    if erased then in_pos t.pos (EAnno("erased", x.pos, t)) else t) t args
+
+(** The annotation #loop: the position is the one of the first argument. *)
+let loop_annot t = match t.elt with
+  | ELAbs(((x,_),_),_,_) -> in_pos t.pos (EAnno("loop", x.pos, t))
+  | _                    -> Lex.give_up ()
 
 let clos_def : bool -> strloc list -> toplevel = fun b lids ->
   Clos_def(b, lids)

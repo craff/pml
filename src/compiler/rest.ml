@@ -349,10 +349,10 @@ type prim =
 
 (** All the constructions that may build versions of the same block have the same class. *)
 type classes =
-  { find : update -> Flow.t
-  ; all  : Flow.t -> Flow.t list        (** constructions of a class *)
-  ; may  : Flow.t -> prim -> bool       (** may this place be a block of this class? *)
-  ; read : Flow.t -> Flow.t list }      (** classes of the blocks that are read at this node *)
+  { find : update -> int
+  ; all  : int -> Flow.t list        (** constructions of a class *)
+  ; may  : int -> prim -> bool       (** may this place be a block of this class? *)
+  ; read : Flow.t -> int list }      (** classes of the blocks that are read at this node *)
 
 let classes : info -> terms -> classes = fun info terms ->
   let tbl () = Hashtbl.create 101 in
@@ -360,11 +360,12 @@ let classes : info -> terms -> classes = fun info terms ->
   let nodes = List.filter is_block (List.of_seq (Hashtbl.to_seq_keys info.live.nodes)) in
   let sons = tbl () and flow = tbl () and at = tbl () in
   let used = tbl () in
-  let add k u = match u with
-    | Flow.Var(l,_) -> Hashtbl.add flow l k
-    | _             -> Hashtbl.add used (Flow.source u) k
+  (* for a function, [info.users] only gives its calls *)
+  let add k =
+    List.iter (function Flow.Var(l,_) -> Hashtbl.add flow l k | _ -> ()) (info.reached k);
+    List.iter (fun u -> Hashtbl.add used (Flow.source u) k) (info.users k)
   in
-  List.iter (fun k -> Hashtbl.add at (node_loc k) k; List.iter (add k) (info.users k)) nodes;
+  List.iter (fun k -> Hashtbl.add at (node_loc k) k; add k) nodes;
   (* a son may be a variable, for all the values that reach it *)
   let fields = tbl () in
   let add k l s = Hashtbl.add sons k s; Hashtbl.add fields (k,l) s in
@@ -386,6 +387,13 @@ let classes : info -> terms -> classes = fun info terms ->
   let update u =
     List.iter (union (node u)) (Hashtbl.find_all at u.from @ Hashtbl.find_all flow u.from) in
   List.iter update !(terms.updates);
+  let numbers = tbl () in
+  let number k =
+    let k = find k in
+    match Hashtbl.find_opt numbers k with
+    | Some n -> n
+    | None   -> let n = Hashtbl.length numbers in Hashtbl.add numbers k n; n
+  in
   (* what is reached from these constructions, by the steps that satisfy [test] *)
   let reach test ks =
     let seen = tbl () in
@@ -439,7 +447,7 @@ let classes : info -> terms -> classes = fun info terms ->
     in
     List.fold_right add !(terms.arrays) (Some [])
   in
-  let in_arrays = Option.map (fun ks -> List.sort_uniq compare (List.map find ks)) arrays in
+  let in_arrays = Option.map (fun ks -> List.sort_uniq compare (List.map number ks)) arrays in
   let cache = tbl () in
   let holds x path = match Hashtbl.find_opt cache (x, path) with
     | Some r -> r
@@ -449,7 +457,7 @@ let classes : info -> terms -> classes = fun info terms ->
          | (Some ks, Some l)            -> Some (l @ ks)
          | _                            -> None
        in
-       let r = Option.map (fun ks -> List.sort_uniq compare (List.map find ks)) ks in
+       let r = Option.map (fun ks -> List.sort_uniq compare (List.map number ks)) ks in
        Hashtbl.add cache (x, path) r; r
   in
   let may c p = match p with
@@ -466,10 +474,10 @@ let classes : info -> terms -> classes = fun info terms ->
          | Flow.Var(l,_) -> Hashtbl.find_all flow l
          | _             -> Hashtbl.find_all used (Flow.source k)
        in
-       let cs = List.sort_uniq compare (List.map find ks) in
+       let cs = List.sort_uniq compare (List.map number ks) in
        Hashtbl.add reads k cs; cs
   in
-  { read; find = (fun u -> find (node u)); all = (fun c -> List.filter (fun k -> find k = c) nodes); may }
+  { read; find = (fun u -> number (node u)); all = (fun c -> List.filter (fun k -> number k = c) nodes); may }
 
 (** The result of a call or of the update, in the frame where we ask the question. *)
 type result =
@@ -484,11 +492,11 @@ type place =
 
 (** The first argument is the class of the block: the other blocks are forgotten. *)
 type tools =
-  { expand  : Flow.t -> body -> result -> place -> prim list
-  ; same    : Flow.t -> body -> result -> place -> place -> bool
-  ; callees : Flow.t -> lam list
-  ; reads   : Flow.t -> lam -> (prim * field) list
-  ; tasks   : Flow.t -> lam -> (prim * field) list (** by the tasks that are started *)
+  { expand  : int -> body -> result -> place -> prim list
+  ; same    : int -> body -> result -> place -> place -> bool
+  ; callees : int -> lam list (** functions of the call at this time *)
+  ; reads   : int -> lam -> (prim * field) list
+  ; tasks   : int -> lam -> (prim * field) list (** by the tasks that are started *)
   ; import  : body -> int -> prim -> place
   (** from a function to the caller, for a call at this time *)
   ; captured : bool -> int -> path -> place
@@ -505,11 +513,13 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   let tbl () = Hashtbl.create 101 in
   let changed = ref false in
   let round = tbl () in
+  (* what is used by a round without change is known for ever *)
+  let final = tbl () in
   let sets = tbl () and facts = tbl () in
   (* a set, or a relation, computed once in each round *)
   let set key fn =
     let old = Option.value (Hashtbl.find_opt sets key) ~default:[] in
-    if Hashtbl.mem round (`Set key) then old else
+    if Hashtbl.mem final (`Set key) || Hashtbl.mem round (`Set key) then old else
       begin
         Hashtbl.add round (`Set key) ();
         let r = List.sort_uniq compare (old @ fn ()) in
@@ -519,7 +529,7 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   in
   let fact key fn =
     let old = Hashtbl.mem facts key in
-    if old || Hashtbl.mem round (`Fact key) then old else
+    if old || Hashtbl.mem final (`Fact key) || Hashtbl.mem round (`Fact key) then old else
       begin
         Hashtbl.add round (`Fact key) ();
         let r = fn () in
@@ -530,6 +540,7 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   let rec stable fn =
     changed := false; Hashtbl.reset round;
     let r = fn () in
+    if not !changed then Hashtbl.iter (fun k () -> Hashtbl.replace final k ()) round;
     if !changed && not r then stable fn else r
   in
   let callees =
@@ -537,10 +548,10 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
     Hashtbl.iter (fun _ b -> match b.lam with
         | None   -> ()
         | Some l -> List.iter (fun k -> Hashtbl.add t k l) (info.users l.node)) terms.bodies;
-    Hashtbl.find_all t
+    let at = tbl () in
+    Hashtbl.iter (fun k (p : pos) -> Hashtbl.replace at p.at (Hashtbl.find_all t k)) terms.apps;
+    Hashtbl.find at
   in
-  let call_node = tbl () in
-  Hashtbl.iter (fun k (p : pos) -> Hashtbl.replace call_node p.at k) terms.apps;
   let is_label l = Layout.M.mem l info.layout.labels in
   let at k l i = is_label l && Hashtbl.mem info.live.parts (Flow.source k, l)
                  && Layout.field info.layout k l = i in
@@ -566,7 +577,7 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
     | From (x, path)            ->
        (* the function which is called: the one with this variable in its arguments *)
        let find (l : lam) = argument terms (Hashtbl.find terms.bodies l.arg.id) x in
-       match List.filter_map find (callees (Hashtbl.find call_node t)) with
+       match List.filter_map find (callees t) with
        | []   -> captured (is_local terms b t) x path
        | n::_ -> Value (given terms n t, path)
   in
@@ -611,7 +622,7 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
       let prims = set (`Results (c, l.arg.id, path)) all in
       List.concat_map (function `P p -> [import b t (leave l p)] | _ -> []) prims
     in
-    match callees (Hashtbl.find call_node t) with
+    match callees t with
     | [] -> [Prim Top]
     | ls -> List.concat_map one ls
   and expand c b res place = match place with
@@ -725,8 +736,8 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
          let ends = List.filter (fun (_,q) -> compatible p q) (Hashtbl.find_all terms.ends b.id) in
          let over = kind = `Tasks && List.for_all (fun (_,q) -> finished terms p l q) ends in
          List.concat_map (up b p.at true) (if over then tasks c l else reads c l)
-      | Call k                        ->
-         List.concat_map (fun l -> List.concat_map (up b p.at false) (items kind c l)) (callees k)
+      | Call _                        ->
+         List.concat_map (fun l -> List.concat_map (up b p.at false) (items kind c l)) (callees p.at)
     in
     let all () =
       let l = List.concat_map event (Hashtbl.find_all terms.events (b.id, b.name)) in
@@ -793,9 +804,9 @@ let analyse : info -> (update * verdict) list = fun info ->
                      | From(x,path) -> found q f (t.captured true x path)
                      | _            -> item q (i,f))
                    (if finished terms q l p then t.tasks c l else t.reads c l)
-            | Call k                ->
-               if after then List.iter (fun l -> List.iter (item q) (t.reads c l)) (t.callees k)
-               else if compatible p q then List.iter (fun l -> List.iter (item q) (t.tasks c l)) (t.callees k)
+            | Call _                ->
+               if after then List.iter (fun l -> List.iter (item q) (t.reads c l)) (t.callees q.at)
+               else if compatible p q then List.iter (fun l -> List.iter (item q) (t.tasks c l)) (t.callees q.at)
           in
           List.iter event (Hashtbl.find_all terms.events (b.id, b.name));
           (* 2 *)

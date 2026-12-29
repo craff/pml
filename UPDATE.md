@@ -434,4 +434,7 @@ continuation is refused.
 Known loss of precision:
 
 - a captured variable may be the same block as any place of its class, if the call is not local;
-- a value which is already forced is read again by each `force`.
+- a value which is already forced is read again by each `force`, if it is not local.
+
+`tests/random_suspensions.py` hides blocks in closures, lazy values, tasks, records and arrays, and
+compares the results with and without updates. `tests/random_updates.py` does it for trees.

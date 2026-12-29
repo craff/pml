@@ -19,8 +19,17 @@
 
 (rule
   (targets runtime.ml)
-  (deps compiler/runtime.c)
+  ; the parts of the runtime are only one file for the C compiler
+  (deps (glob_files compiler/runtime/*.c))
   (action (with-stdout-to runtime.ml (progn
     (echo "let code = {runtime|")
-    (cat compiler/runtime.c)
+    (cat compiler/runtime/state.c)
+    (cat compiler/runtime/heaps.c)
+    (cat compiler/runtime/lazy.c)
+    (cat compiler/runtime/visit.c)
+    (cat compiler/runtime/gc.c)
+    (cat compiler/runtime/program.c)
+    (cat compiler/runtime/tasks.c)
+    (cat compiler/runtime/arrays.c)
+    (cat compiler/runtime/main.c)
     (echo "|runtime}\n")))))

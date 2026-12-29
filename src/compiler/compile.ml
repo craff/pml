@@ -62,6 +62,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   in
   let root d = TValu(VVdef(d)) in
   let roots_t = List.rev_map root !roots in
+  let annots = Annots.create (List.concat_map snd edges) in
   (* we only use the edges of accessible definitions *)
   let edges ids =
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
@@ -88,6 +89,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
+             ; annots; erased = ref []
              ; no_callcc = Hashtbl.mem safe } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else

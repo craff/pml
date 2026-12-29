@@ -3,7 +3,12 @@
 
     A function [f] gets another version for each position of a field that it fills: it has
     this block as first argument, and its result is not used. Nothing else knows the block
-    before the end. *)
+    before the end.
+
+    This is an old idea (Risch 1973, Friedman and Wise 1975). See F. Bour, B. Clément and
+    G. Scherer, "Tail modulo cons" (JFLA 2021) for OCaml, and D. Leijen and A. Lorenzen, "Tail
+    recursion modulo context" (POPL 2023) for a proof, and the problem of the continuations
+    that are used several times. *)
 
 open Extra
 open Ir
@@ -44,23 +49,43 @@ let calls : low_fun -> call list = fun f ->
   in
   fn [] f.code
 
-let transform : low_fun list -> low_fun list = fun funs ->
+(** The functions that a function calls directly, and the ones that they call, etc. *)
+let reachable : low_fun list -> string -> (string, unit) Hashtbl.t = fun funs ->
   let tbl = Hashtbl.create 101 in
-  List.iter (fun f -> Hashtbl.replace tbl f.name (f, calls f)) funs;
-  let direct f = List.filter_map (fun (c : call) -> match c.fn with
-    | Direct g when Hashtbl.mem tbl g -> Some g
-    | _                               -> None) (snd (Hashtbl.find tbl f)) in
+  let add f =
+    let direct (c : call) = match c.fn with Direct g -> Some g | _ -> None in
+    Hashtbl.replace tbl f.name (List.filter_map direct (calls f)) in
+  List.iter add funs;
+  let direct f = try Hashtbl.find tbl f with Not_found -> [] in
   let reach = Hashtbl.create 101 in
-  let reachable f =
+  fun f ->
     try Hashtbl.find reach f with Not_found ->
       let seen = Hashtbl.create 11 in
       let rec visit g =
         if not (Hashtbl.mem seen g) then (Hashtbl.add seen g (); List.iter visit (direct g)) in
       List.iter visit (direct f); Hashtbl.add reach f seen; seen
-  in
+
+(** Why is this call of the function [f] not transformed? *)
+let reason : low_fun list -> string -> call -> string = fun funs f c -> match c.fn with
+  | Runtime _ -> "it is not a call of a function"
+  | Closure _ -> "the function is not known"
+  | Direct g  ->
+     match List.find_opt (fun h -> h.name = g) funs with
+     | None                         -> "the function is not known"
+     | Some h when h.callcc         ->
+        "the type of the function allows continuations, use ⇒ or ⇏"
+     | Some h when h.res <> Repr.Word -> "the result is a machine integer"
+     | Some _ when not (Hashtbl.mem (reachable funs g) f) -> "it is not a recursive call"
+     | Some _                       ->
+        "the result must be returned, or be in a single field of a constructor that is returned"
+
+let transform : low_fun list -> low_fun list = fun funs ->
+  let tbl = Hashtbl.create 101 in
+  List.iter (fun f -> Hashtbl.replace tbl f.name f) funs;
+  let reachable = reachable funs in
   (* A continuation may be used several times, and each time would fill the same block. *)
   let ok f g = match Hashtbl.find_opt tbl g with
-    | Some (g, _) -> g.res = Repr.Word && not g.callcc
+    | Some g      -> g.res = Repr.Word && not g.callcc
                      && Hashtbl.mem (reachable g.name) f && Hashtbl.mem (reachable f) g.name
     | None        -> false
   in
@@ -71,16 +96,16 @@ let transform : low_fun list -> low_fun list = fun funs ->
   let temp s = Printf.sprintf "%s.%d" s (new_id ()) in
   let rec version g i =
     try Hashtbl.find versions (g,i) with Not_found ->
-      let f = fst (Hashtbl.find tbl g) in
+      let f = Hashtbl.find tbl g in
       let name = Printf.sprintf "%s_dst%d" g i in
       Hashtbl.add versions (g,i) name;
       let dst = temp "dst" in
       let code = code f (Some (dst, i)) f.code in
-      news := { f with name; params = dst :: f.params; code; closed = None; fresh = Some dst } :: !news;
+      news := { f with name; params = dst :: f.params; code; closed = None; fresh = Some dst; origin = Some g } :: !news;
       name
   and call g cell i (c : call) =
     let g = version g i in
-    { c with fn = Direct g; args = Loc cell :: c.args; alloc = `Fun g }
+    { c with fn = Direct g; args = Loc cell :: c.args; from = Flow.Non; alloc = `Fun g }
   and code f dst c = match (c, dst) with
     | (Seq(Call([r], ({ fn = Direct g; _ } as cl)) as i, c), _) when ok f.name g ->
        (match (split r c, dst) with

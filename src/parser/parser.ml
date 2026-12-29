@@ -232,6 +232,10 @@ let%parser [@layout Blank.none] str_index =
     => (try (s, fst (Prim.numb (string_of_int (max 0 (String.length s - 1)) ^ i)))
         with Failure _ -> Lex.give_up ())
 
+(* Annotations for the compiler. *)
+let%parser annot = (s::RE"#\\(tailcons\\|tail\\|const\\)") => String.sub s 1 (String.length s - 1)
+let%parser erased = () => false ; "#erased" => true
+
 (* Bool. *)
 let%parser bool = "true" => true ; "false" => false
 
@@ -495,8 +499,10 @@ and [@cache] prop_full =
 
 and [@cache] term_atom  =
     (* Term (lambda abstraction) *)
-    _fun_ (args::~+ arg) '{' (t::term) '}'
-      => in_pos _pos (ELAbs((List.hd args, List.tl args),t,NoLz))
+    _fun_ (args::~+ ((e::erased) (a::arg) => (e,a))) '{' (t::term) '}'
+      => (let t = annotated_args args t in
+          let args = List.map snd args in
+          in_pos _pos (ELAbs((List.hd args, List.tl args),t,NoLz)))
   (* Term (printing) *)
   ; _print_ (s::str_lit)
       => in_pos _pos (EPrnt(s))
@@ -542,10 +548,11 @@ and [@cache] term_atom  =
   ; (t::expr (Trm A)) "." (l::((l::lid) => l ; (l::lnum) => l))
       => in_pos _pos (EProj(t, ref `T, l))
   (* Term (case analysis) *)
-  ; _case_ (t::term) '{'
+  ; _case_ (e::erased) (t::term) '{'
       (ps::~* ((~? '|') (p::patt) arrow (t::term) => (p,t)))
       '}'
-      => pattern_matching _pos t ps
+      => (let t = pattern_matching _pos t ps in
+          if e then in_pos _pos (EAnno("erased", _pos, t)) else t)
   (* Term (case analysis for a machine integer) *)
   ; _case_ (t::term) '{' (~? '|') zero64 arrow (z::term)
                          (~? '|') (x::succ64) arrow (s::term) '}'
@@ -641,9 +648,14 @@ and [@cache] term_seq =
   ; _suppose_ (props::~+ [comma] (expr (Prp F))) ';' (t::expr (Trm S))
       => suppose _pos props t
   (* Term (let binding) *)
-  ; _let_ (r::v_rec) (arg::let_arg) '='
+  ; _let_ (r::v_rec) (e::erased) (arg::let_arg) '='
           (t::expr (Trm R)) ';' (u::expr (Trm S))
-      => let_binding _pos r arg t u
+      => (let u = match (e, arg) with
+            | (false, _)              -> u
+            | (_, `LetArgVar(id,_))   -> in_pos u.pos (EAnno("erased", id.pos, u))
+            | _                       -> Lex.give_up ()
+          in
+          let_binding _pos r arg t u)
   (* Local definition *)
   ; _def_ (id::lid) (args::s_args) (s::~?(':' (s::sort) => s)) '=' (e::any)
           ';' (u::expr (Trm S))
@@ -683,6 +695,9 @@ and [@cache] term_infix =
   (* Term (name) *)
     _restore_ (s::stack) (t::expr (Trm P))
       => in_pos _pos (EName(s,t))
+  (* Term (annotation for the compiler) *)
+  ; (a::annot) (t::expr (Trm P))
+      => in_pos _pos (EAnno(a, t.pos, t))
   (* Term (infix symbol) *)
   ; ((pl',t)>:term_iprio)
       (s::(s::"::" => (let p = 5.0 in
@@ -833,8 +848,10 @@ let%parser rec toplevel =
       => (fun () -> type_def _pos r id args e)
 
   (* Definition of a value (to be computed). *)
-  ; _val_ (r::v_rec) (oc::oc) (ch::check) (id::lid_opt) ':' (a::prop) '=' (t::term)
-      => (fun () -> val_def r id ch oc a t)
+  ; _val_ (r::v_rec) (l::(() => false ; "#loop" => true)) (oc::oc) (ch::check)
+          (id::lid_opt) ':' (a::prop) '=' (t::term)
+      => (let t = if l then loop_annot t else t in
+          fun () -> val_def r id ch oc a t)
 
   (* Check of a subtyping relation. *)
   ; _assert_ (ch::check) (a::prop) (t::~? ('=' (t::term) => t))

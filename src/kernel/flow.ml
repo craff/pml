@@ -28,6 +28,7 @@ type t =
   | Non        (** empty record, or value which is not followed *)
   | Pure       (** functions linked to this node have no effect, except [print] *)
   | No_callcc  (** and these ones do not use continuations *)
+  | Annot of string (** annotation of the code at a position [Ann], see [Annots] *)
 
 (** Without position, we always get a new node. *)
 let loc : Pos.pos -> loc =
@@ -72,6 +73,9 @@ let edges : (t * t) list ref = ref []
 let sub : t -> t -> unit = fun f g ->
   if f <> g && f <> Non && g <> Non then UTimed.(edges := (f,g) :: !edges)
 
+(** The term at this position has an annotation for the compiler. *)
+let annot : Pos.pos -> string -> unit = fun p a -> sub (ann p) (Annot a)
+
 let eq : t -> t -> unit = fun f g -> sub f g; sub g f
 
 (** Functions with their effects, which are only known at the end of the definition. *)
@@ -110,6 +114,7 @@ let print : Format.formatter -> t -> unit = fun ch f ->
     | Non       -> ("_", ("",0,0))
     | Pure      -> ("pure", ("",0,0))
     | No_callcc -> ("no callcc", ("",0,0))
+    | Annot s   -> ("#" ^ s, ("",0,0))
   in
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e

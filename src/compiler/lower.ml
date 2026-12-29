@@ -208,12 +208,10 @@ let updates info consts =
       let results = analyse ~all:false info in
       if consts = [] || not (refused results) then results else
         begin
-          let values = List.map (fun x -> (x, x.const)) consts in
-          List.iter (fun x -> x.const <- None) consts;
-          let test (x, c) =
-            x.const <- c;
-            if refused (analyse ~all:false info) then x.const <- None in
-          if not (refused (analyse ~all:false info)) then List.iter test values;
+          List.iter (fun (_, remove) -> remove ()) consts;
+          let test (add, remove) =
+            add (); if refused (analyse ~all:false info) then remove () in
+          if not (refused (analyse ~all:false info)) then List.iter test consts;
           analyse ~all:false info
         end
     in
@@ -298,6 +296,7 @@ let print : info -> out_channel -> unit = fun info ch ->
 
   and valu ?x v (k : op -> code) : code =
     let x () = match x with Some x -> x | None -> temp () in
+    match value_const info v with Some c -> k (const c) | None ->
     match v with
     | Var y           ->
        k (match y.const with Some c -> const c | None -> Loc (vname y))

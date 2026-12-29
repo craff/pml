@@ -211,6 +211,8 @@ val pml_last(val v) {
   v = resolve(v);
   return foreign(v) ? promote(v) : v;
 }
+/* Fill a block that only this thread knows. */
+void pml_plug(val u, long i, val r) { write_field(pml_last(u), i, r); }
 void pml_write(val u, long i, val r) { write_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 

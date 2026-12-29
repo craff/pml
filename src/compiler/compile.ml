@@ -68,17 +68,20 @@ let compile : Flow_abs.edges -> unit = fun edges ->
     let news = List.filter (fun id -> not (Hashtbl.mem ids id))
                  (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
     List.iter (fun id -> Hashtbl.add ids id ()) news;
-    if news <> [] then fixpoint ids else (users, live)
+    if news <> [] then fixpoint ids else (ids, users, live)
   in
-  let (users, live) = fixpoint (Hashtbl.create 11) in
+  let (ids, users, live) = fixpoint (Hashtbl.create 11) in
   let links = Live.links users live in
   let layout = Layout.compute links in
   Layout.log layout;
   let users k = List.filter (Hashtbl.mem live.nodes) (users k) in
   let tbl () = Hashtbl.create 1001 in
+  let safe = tbl () in
+  List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
-             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref [] } in
+             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []
+             ; no_callcc = Hashtbl.mem safe } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else
   let to_file fn =

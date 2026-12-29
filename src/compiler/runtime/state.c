@@ -179,7 +179,6 @@ struct thread {
                                  no other thread can start to use them */
   int alone;                  /* no other thread visits the same blocks */
   int collecting;             /* it collects the heaps of all the threads */
-  struct { size_t size; double rate; } sizes[3]; /* the last collections */
   /* see [choose_mode] */
   int keep;                   /* the blocks of the active heap are not promoted */
   size_t kept;                /* words of these blocks in the last collection */

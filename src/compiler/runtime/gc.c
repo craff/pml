@@ -163,32 +163,12 @@ static void clean_tasks(thread *t) {
   t->last = n;
 }
 
-/* Search of the best size by trichotomy, from the last three collections. [size] is
-   the size of the heap that has just been filled, and [rate] the number of visited
-   words divided by the number of allocated words. */
-static size_t trichotomy(thread *t, size_t size, double rate) {
+/* The next size of the heap: larger if the collections cost too much. When all the blocks
+   survive, this gains nothing, but it costs nothing and the next phase of the program may be
+   different. [rate] is the number of visited words divided by the number of allocated words. */
+static size_t next_size(thread *t, double rate) {
   size_t max = gc.nb == 2 && !t->keep ? 2 * gc.max : gc.max; /* there is no static heap */
-  t->sizes[2] = t->sizes[1];
-  t->sizes[1] = t->sizes[0];
-  t->sizes[0].size = size;
-  t->sizes[0].rate = rate;
-  size_t s;
-  if (rate < gc.threshold) s = size - size / 4;
-  else {
-    int lo = 0, hi = 0, best = 0;
-    for (int i = 1; i < 3; i++) {
-      if (!t->sizes[i].size) continue;
-      if (t->sizes[i].size < t->sizes[lo].size) lo = i;
-      if (t->sizes[i].size > t->sizes[hi].size) hi = i;
-      double a = t->sizes[i].rate, b = t->sizes[best].rate;
-      int larger = t->sizes[i].size > t->sizes[best].size;
-      if (a < b * 0.9 || (a < b * 1.1 && !larger)) best = i;
-    }
-    size_t l = t->sizes[lo].size, h = t->sizes[hi].size, b = t->sizes[best].size;
-    if (b == h) s = 2 * h;
-    else if (b == l) s = l / 2;
-    else s = h - b > b - l ? (h + b) / 2 : (b + l) / 2;
-  }
+  size_t s = rate < gc.threshold ? t->size - t->size / 4 : 2 * t->size;
   if (s < gc.min) s = gc.min;
   if (s > max) s = max;
   return s;
@@ -305,8 +285,7 @@ static void collect(thread *t, size_t need) {
   }
   /* a heap filled by half, because of another thread, says nothing about the size */
   if (gc.dynamic && from >= t->size / 2)
-    t->size = trichotomy(t, t->size,
-                         (double)(self.seen - seen) * sizeof(val) / (from + 1));
+    t->size = next_size(t, (double)(self.seen - seen) * sizeof(val) / (from + 1));
   promoted = self.promoted - promoted;
   if (gc.nb == 2) choose_mode(t, promoted, self.seen - seen - promoted, from / sizeof(val));
   while (t->size < need) t->size *= 2;

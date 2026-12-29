@@ -202,6 +202,8 @@ void pml_set_lazy(val v, val r) {
   set_lazy(v, r);
 }
 val pml_global(val v) { return global(v); }
+/* Is it in a minor heap of this thread, without a copy in the major heap? */
+_Bool pml_young(val v) { return in_minor(v) && !foreign(v) && (LOAD(&W(v)) & 1); }
 /* The last copy of a block that will be written. The GC of another thread may copy a block of
    its own heap at the same time: we must write in the major heap. */
 val pml_last(val v) {

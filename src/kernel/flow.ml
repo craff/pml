@@ -43,6 +43,9 @@ let reco p = Rec(loc p)
 
 (** Name of the variable that contains [r] in [update r t]. *)
 let update = "$update"
+
+(** The same in [update young r t]. *)
+let update_young = "$young"
 let proj p l = Prj(loc p, l)
 let cons p c = Con(loc p, c)
 let case p = Cas(loc p)

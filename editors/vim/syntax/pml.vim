@@ -18,7 +18,7 @@ highlight link Str Character
 
 " Keywords
 syntax keyword Keyword fun save restore case of fix let rec corec using use
-syntax keyword Keyword type def val sort if else deduce show qed such that
+syntax keyword Keyword type def val warning sort if else deduce show qed such that
 syntax keyword Keyword check for because delim set assume suppose take print
 syntax keyword Keyword auto log showing force lazy parallel
 syntax match   Keyword "λ"

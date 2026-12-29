@@ -65,6 +65,9 @@ In this order. Each one only shows its own changes, compared to its base.
 | 59 | [#104](https://github.com/craff/pml/pull/104) | Matrices in a single array, which change in place | `compiler/hof-copies` (#103) | +345 −22 |
 | 60 | [#105](https://github.com/craff/pml/pull/105) | A function given as an argument does not read its variables after the call | `lib/matrix` (#104) | +262 −54 |
 | 61 | [#106](https://github.com/craff/pml/pull/106) | Pairs and constructors are returned in registers when they are only read | `compiler/local-closures` (#105) | +354 −57 |
+| 62 | [#107](https://github.com/craff/pml/pull/107) | update dans un arbre : quels champs du nœud sont relus | `compiler/unboxed-results` (#106) | +259 −17 |
+| 63 | [#108](https://github.com/craff/pml/pull/108) | Écritures en place moins chères | `compiler/nested-fields` (#107) | +8 −2 |
+| 64 | [#109](https://github.com/craff/pml/pull/109) | bench : arbre rouge-noir qui réutilise ses nœuds | `compiler/cheap-writes` (#108) | +113 −0 |
 
 ## Branches to delete
 

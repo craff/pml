@@ -15,6 +15,18 @@ type index_type = Index of Prim.kind | Same_index of op
     the representation of the given one if it is not known before. *)
 type contents = Element of op list | Like of op | Nothing
 
+(** The words of a block, in registers: number of values, and positions of the integers. *)
+type pieces = { values : int; words : int list }
+
+type register = Address | Hidden_address | Integer
+
+(** The values, the header, and the integers. The processor only has three registers for the
+    results that are addresses, and one is for the allocation pointer: the next values are
+    in the registers of the floating point numbers, as the integers. *)
+let registers : pieces -> register list = fun p ->
+  List.init p.values (fun i -> if i < 2 then Address else Hidden_address)
+  @ Integer :: List.map (fun _ -> Integer) p.words
+
 type callee =
   | Direct  of string
   | Closure of op          (** also the last argument *)
@@ -25,6 +37,7 @@ type call =
   ; args  : op list
   ; raws  : op list        (** arguments that are raw integers *)
   ; res   : Repr.kind
+  ; pieces : pieces option (** the result is not in a block, see [Pieces] *)
   ; from  : Flow.t         (** the application in the source *)
   ; alloc : [ `Yes | `No | `Fun of string ]
   (** may this call allocate ? If it depends on a function, we give its name *) }
@@ -73,6 +86,10 @@ type instr =
   | Load_small of string * op * int * Repr.small * bool
   (** raw integer, or constructor: position in the header, and is it possibly atomic ? *)
   | Fill_small of string * int * Repr.small * op (** in a new block *)
+  | Header of string * (int * int) * int * (int * Repr.small * op) list
+  (** raw integer: the header of a block, with its size, its index and its small fields *)
+  | Group of string * pieces * string list
+  (** This variable is a block which does not exist: we only read its fields. *)
   | Size  of string * Prim.kind * op * op
   (** number of indexes between these bounds *)
   | New_array of string * Repr.array * index_type * op * op * contents
@@ -130,6 +147,7 @@ type low_fun =
   ; params : string list
   ; raws   : string list (** parameters that are raw integers *)
   ; res    : Repr.kind
+  ; pieces : pieces option (** the result is not in a block, see [Pieces] *)
   ; env    : bool        (** is the closure an argument ? *)
   ; where  : string      (** comment *)
   ; code   : code
@@ -208,7 +226,7 @@ let keeps_young : (string -> bool) -> instr -> bool = fun allocates i -> match i
   | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _ | Load_mixed _
   | Load_packed _ | Load_small _ | Open _ | Prim _ | Store _ | Fill _ | Fill_mixed _
   | Fill_small _ | Pack _ | Length _ | Index_mark _ | First _ | Get_elem _ | Plug _
-  | Alloc _ | Box _ -> true
+  | Alloc _ | Box _ | Header _ | Group _ -> true
   | _               -> false
 
 (** The same for some code, where the allocations are not accepted. *)
@@ -241,6 +259,8 @@ let uses : string -> code -> bool = fun x c ->
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
     | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
     | Load_mixed(_,_,o,_,_,_,_) | Load_packed(_,_,o,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
+    | Header(_,_,_,l)         -> List.exists (fun (_,_,o) -> op o) l
+    | Group(_,_,l)            -> List.mem x l
     | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
     | Size(_,_,a,b)           -> op a || op b
     | New_array(_,_,k,a,b,l)  ->
@@ -367,7 +387,7 @@ module S = Set.Make(String)
 let may_move : (string -> bool) -> instr -> bool = fun moves i -> match i with
   | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _
   | Load_mixed _ | Load_packed _ | Open _ | Load_small _ | Size _ | Length _ | Index_mark _
-  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) -> false
+  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) | Header _ | Group _ -> false
   | Put_elem(_,a,_,_)           ->
      (match a.elements with Numbers _ | Small _ -> false | Values | Dynamic -> true)
   | Call(_, { fn = Direct f; _ }) -> moves f
@@ -414,7 +434,7 @@ let add_last : (low_fun -> bool) -> low_fun list -> low_fun list = fun is_used f
              ((fun c -> before (Seq(Last(x,o), c))), i+1, Loc x :: args)
          in
          let (before, _, args) = List.fold_left arg ((fun c -> c), 0, []) c.args in
-         (before, { c with args = List.rev args }, c.res = Repr.Word && not (Hashtbl.mem old_result g))
+         (before, { c with args = List.rev args }, c.res = Repr.Word && c.pieces = None && not (Hashtbl.mem old_result g))
       | _        -> ((fun c -> c), c, false)
     in
     match c with

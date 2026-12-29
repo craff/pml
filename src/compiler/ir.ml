@@ -371,6 +371,18 @@ and appl info env args t = match t with
   | _            ->
      (* the last argument is evaluated first *)
      let close lets t =
+       (* the function given to [array_init] or [array_map] has no other use *)
+       let body v = match v with
+         | Var y -> (match List.assq_opt y lets with Some (Valu(Lam _ as l)) -> l | _ -> v)
+         | _     -> v
+       in
+       let (lets, t) = match t with
+         | Arr(i,kd,(Prim.(Init | Map) as o),vs,k) ->
+            let vs' = List.map body vs in
+            let other (_,u) = match u with Valu l -> not (List.memq l vs') | _ -> true in
+            (List.filter other lets, Arr(i,kd,o,vs',k))
+         | _                                       -> (lets, t)
+       in
        List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets)
      in
      (* the arguments of an operation do not need another name *)

@@ -150,6 +150,9 @@ let forced = "()[]"
 
 (** {5 Points and uses of a program} *)
 
+(** Such a value is not changed in the loop, but the other threads do not see it. *)
+let in_loop = "variable of a loop"
+
 let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> block)
               -> point list * construction list = fun info calls block ->
   let points = ref [] in
@@ -162,7 +165,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
             ; late = M.empty; others = S.empty; shared = None } in
     points := p :: !points; p
   in
-  let share p why = if p.shared = None then p.shared <- Some why in
+  let share p why =
+    if p.shared = None || p.shared = Some in_loop then p.shared <- Some why in
   let slots = Hashtbl.create 101 in
   let slot k i =
     try Hashtbl.find slots (k,i) with Not_found ->
@@ -235,18 +239,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Lam l           ->
        dest.shape <- Other;
        if l.laz <> NoLz then dest.inside <- (func l).result :: dest.inside;
-       let capture env' x =
-         let p = I.find x.id env in
-         if Hashtbl.mem conts x.id then I.add x.id p env' else
-           let q = point () in
-           (* the body of a lazy value is only evaluated once, but we do not know when *)
-           if l.laz = NoLz then share q "variable of a closure";
-           use p { (flow fn at branch loc) with targets = [q]; task = l.laz = Parallel };
-           I.add x.id q env'
-       in
-       let xs = remove [l.arg] (fvs_term l.body []) in
-       (* the constants are free variables too *)
-       let env' = List.fold_left capture env xs in
+       let env' = capture fn env branch loc at l in
        let f = func l in
        let rec body env l ps = match (ps, l.body) with
          | ([p]  , t)            -> (I.add l.arg.id p env, t)
@@ -255,6 +248,27 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        in
        let (env', t) = body env' l f.params in
        term f env' [] (ref max_int) loc f.result t
+
+  (* The variables in the body of a function, which is maybe called several times. The
+     constants are free variables too. *)
+  and capture ?(why="variable of a closure") fn env branch loc at l =
+    let add env' x =
+      let p = I.find x.id env in
+      if Hashtbl.mem conts x.id then I.add x.id p env' else
+        let q = point () in
+        (* the body of a lazy value is only evaluated once, but we do not know when *)
+        if l.laz = NoLz then share q why;
+        use p { (flow fn at branch loc) with targets = [q]; task = l.laz = Parallel };
+        I.add x.id q env'
+    in
+    List.fold_left add env (remove [l.arg] (fvs_term l.body []))
+
+  (* The body of a loop is a part of the current function. *)
+  and loop fn env branch stop loc l =
+    let (p, res) = (point (), point ()) in
+    share p "element of an array"; share res "element of an array";
+    let env = I.add l.arg.id p (capture ~why:in_loop fn env branch loc (tick ()) l) in
+    term fn env branch stop loc res l.body
 
   (* Values that are in an array are never changed. *)
   and stored fn env branch loc at v =
@@ -297,6 +311,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
         | Min | Max | In          -> dest.shape <- Other
         | Make | Init | New | Set | Set_part | Map | Left | Right | Join | Whole ->
            dest.shape <- join dest.shape (Block array));
+       let (body, vs) = match (o, vs) with
+         | (Init, [a;b;Lam l]) -> (Some l, [a;b])
+         | (Map , [Lam l;t])   -> (Some l, [t])
+         | _                   -> (None, vs)
+       in
        let (arrays, others) = match (o, vs) with
          | (Map, [f;t])       -> ([t], [f])
          | (Join, t::u::_)    -> ([t;u], [])
@@ -332,7 +351,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
          List.iter (fun p -> share p "element of an array") (f.result :: f.params);
          f
        in
-       let fs = List.map (fun l -> give (func l)) (calls.funs k) in
+       Option.iter (loop fn env branch stop loc) body;
+       let fs = if body <> None then [] else List.map (fun l -> give (func l)) (calls.funs k) in
        if fs <> [] then
          fn.events <- { time = tick (); path = branch; stop; what = `Call fs } :: fn.events
     | Prnt _
@@ -422,7 +442,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   while !changed do changed := false; Hashtbl.iter fn functions done;
   (* what several threads can reach *)
   if Hashtbl.fold (fun _ l b -> b || l.laz = Parallel) info.lams false then
-    List.iter (fun p -> if p.shared <> None then p.later <- S.add thread p.later) !points;
+    List.iter (fun p -> if p.shared <> None && p.shared <> Some in_loop then p.later <- S.add thread p.later) !points;
   (!points, !constructions)
 
 (** {5 Propagation} *)

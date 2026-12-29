@@ -1105,9 +1105,9 @@ let print : info -> out_channel -> unit = fun info ch ->
   let funs = sink_all funs in
   let annots = check_calls info funs in
   let funs = Modcons.transform funs in
-  let funs = Pieces.transform funs in
   annots funs; check_functions info sources funs;
   Annots.finish info.annots;
+  let funs = Pieces.transform funs in
   let allocates = allocating funs in
   let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in

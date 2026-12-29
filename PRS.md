@@ -56,6 +56,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 50 | [#95](https://github.com/craff/pml/pull/95) | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
 | 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
 | 52 | [#97](https://github.com/craff/pml/pull/97) | Annotations sur le code produit | `lib/sized64` (#96) | +380 −85 |
+| 53 | [#98](https://github.com/craff/pml/pull/98) | Parallel programs in the comparison, with OCaml 5 and C | `compiler/annotations` (#97) | +533 −47 |
 
 ## Branches to delete
 

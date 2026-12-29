@@ -24,6 +24,8 @@ type source =
   | New      of int * fields   (** block built at this time *)
   | Update   of int * var * fields (** the same for an update of this variable *)
   | Closure  of lam            (** function built here *)
+  | Table                      (** array *)
+  | Element                    (** of an array *)
   | Atom                       (** not a block *)
   | Unknown
 
@@ -136,6 +138,7 @@ let terms : info -> terms = fun info ->
     | Con(_,_,Some v)             -> New (!clock, Argument (value v))
     | Con(_,_,None) | Num _ | Unit -> Atom
     | Lam l                       -> Closure l
+    | Tab _                       -> Table
     | _                           -> Unknown
   in
   let rec source t = match t with
@@ -144,6 +147,11 @@ let terms : info -> terms = fun info ->
     | Proj(_,Var x,l) -> Part (x,l)
     | Let(_,_,t)      -> source t
     | Oper _          -> Atom
+    | Arr(_,_,o,_,_)  ->
+       (match o with
+        | Get          -> Element
+        | Min | Max | In -> Atom
+        | _            -> Table)
     | _               -> Unknown
   in
   let rec valu body br loc v =
@@ -286,17 +294,39 @@ let argument : terms -> body -> int -> int option = fun terms b x ->
   | _                        -> None
 
 (** Is the function of the call at this time a closure built in the same activation [b]? *)
-let is_local : terms -> body -> int -> bool = fun terms b at ->
+let local : terms -> body -> int -> lam option = fun terms b at ->
   let rec fn s = match s with
-    | Closure _  -> true
+    | Closure l  -> Some l
     | Variable x ->
        (match (Hashtbl.find_opt terms.parts x.id, Hashtbl.find_opt terms.bound x.id) with
         | (Some (y, None), _)               -> fn (Variable y)
         | (None, Some (id,s)) when id = b.id -> fn s
-        | _                                 -> false)
-    | _          -> false
+        | _                                 -> None)
+    | _          -> None
   in
-  match Hashtbl.find_opt terms.calls at with Some s -> fn s | None -> false
+  Option.bind (Hashtbl.find_opt terms.calls at) fn
+
+let is_local terms b at = Option.is_some (local terms b at)
+
+(** All the calls in [b] of this suspension built in the same activation: they have the same
+    result. *)
+let forces : terms -> body -> lam -> int list = fun terms b l ->
+  let is_call (p : pos) = match local terms b p.at with Some m -> m == l | None -> false in
+  let fn ((p : pos), e) = match e with
+    | Call _ when l.laz <> Ast.NoLz && is_call p -> Some p.at
+    | _                                                            -> None
+  in
+  List.filter_map fn (Hashtbl.find_all terms.events (b.id, b.name))
+
+(** Is this task, started at [p], finished at [q] in the same activation? *)
+let finished : terms -> pos -> lam -> pos -> bool = fun terms p l q ->
+  let force (r, e) = match e with
+    | Call _ -> p.at < r.at && r.at < q.at
+                && List.for_all (fun b -> List.mem b q.branch) r.branch
+                && (match local terms p.body r.at with Some m -> m == l | None -> false)
+    | _      -> false
+  in
+  List.exists force (Hashtbl.find_all terms.events (p.body.id, p.body.name))
 
 (** The [n]-th argument before the one of the call at this time. *)
 let rec given : terms -> int -> int -> source = fun terms n at ->
@@ -312,6 +342,7 @@ type prim =
   | Shared   of int        (** block built by this lazy value or this task, which runs once *)
   | From     of int * path (** in an argument or a captured variable *)
   | Captured of int * path (** in a variable of another activation *)
+  | Any_element            (** of an array of the program *)
   | Top
 
 (** {5 Which construction?} *)
@@ -408,6 +439,7 @@ let classes : info -> terms -> classes = fun info terms ->
     in
     List.fold_right add !(terms.arrays) (Some [])
   in
+  let in_arrays = Option.map (fun ks -> List.sort_uniq compare (List.map find ks)) arrays in
   let cache = tbl () in
   let holds x path = match Hashtbl.find_opt cache (x, path) with
     | Some r -> r
@@ -423,6 +455,7 @@ let classes : info -> terms -> classes = fun info terms ->
   let may c p = match p with
     | From(x,p) | Captured(x,p) ->
        (match holds x p with Some cs -> List.mem c cs | None -> true)
+    | Any_element               -> (match in_arrays with Some cs -> List.mem c cs | None -> true)
     | Fresh _ | Shared _ | Top  -> true
   in
   let reads = tbl () in
@@ -441,8 +474,8 @@ let classes : info -> terms -> classes = fun info terms ->
 (** The result of a call or of the update, in the frame where we ask the question. *)
 type result =
   | Any                    (** nothing special *)
-  | Hidden of int          (** it does not contain any old version *)
-  | Out    of int * prim list (** it may contain these ones *)
+  | Hidden of int list     (** it does not contain any old version *)
+  | Out    of int list * prim list (** it may contain these ones *)
 
 (** A place, before or after its expansion. *)
 type place =
@@ -529,7 +562,7 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   in
   let import b t p = match p with
     | Fresh _                   -> Prim (Fresh t)
-    | Top | Shared _ | Captured _ -> Prim p
+    | Top | Any_element | Shared _ | Captured _ -> Prim p
     | From (x, path)            ->
        (* the function which is called: the one with this variable in its arguments *)
        let find (l : lam) = argument terms (Hashtbl.find terms.bodies l.arg.id) x in
@@ -540,7 +573,9 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   (* Replace a place by the ones that give its value, which are older in this activation. *)
   let rec step c b res (src, path) : place list = match src with
     | Atom                                     -> []
-    | Closure _ when path = whole              -> []
+    | (Closure _ | Table) when path = whole    -> []
+    | Table
+    | Element                                  -> [Prim Any_element]
     | Closure _
     | Unknown                                  -> [Prim Top]
     | Part (x,l)                               -> [Value (Variable x, under l path)]
@@ -563,8 +598,8 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
        | _                                     ->
           let p = From (x.id, path) in if classes.may c p then [Prim p] else []
   and result res t fn = match res with
-    | Hidden u    when u = t -> []
-    | Out (u, ps) when u = t -> List.map (fun p -> Prim p) ps @ fn ()
+    | Hidden l    when List.mem t l -> []
+    | Out (l, ps) when List.mem t l -> List.map (fun p -> Prim p) ps @ fn ()
     | _                      -> fn ()
   and results c b t path =
     let one (l : lam) =
@@ -617,9 +652,10 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
           List.exists (fun p -> same c b res p (Value y)) (step c b res x)
        | _                                            ->
           List.exists (same c b res (Value x)) (step c b res y)
-  and other res t = match res with Hidden u | Out (u,_) -> u <> t | Any -> true
+  and other res t = match res with Hidden l | Out (l,_) -> not (List.mem t l) | Any -> true
   and prims c b p q = classes.may c p && classes.may c q && match (p, q) with
-    | (Top, _) | (_, Top)            -> true
+    | ((Top | Any_element), _)
+    | (_, (Top | Any_element))       -> true
     | (Fresh t, Fresh u)             -> t = u
     | (Captured _, _) | (_, Captured _) -> true
     | (Shared l, Shared m)           -> l = m
@@ -685,7 +721,10 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
       | Read (s,f,k) when kind = `Reads && List.mem c (classes.read k) ->
          List.map (fun p -> (p,f)) (expand c b Any (Value (s,whole)))
       | Read _                        -> []
-      | Start l                       -> List.concat_map (up b p.at true) (reads c l)
+      | Start l                       ->
+         let ends = List.filter (fun (_,q) -> compatible p q) (Hashtbl.find_all terms.ends b.id) in
+         let over = kind = `Tasks && List.for_all (fun (_,q) -> finished terms p l q) ends in
+         List.concat_map (up b p.at true) (if over then tasks c l else reads c l)
       | Call k                        ->
          List.concat_map (fun l -> List.concat_map (up b p.at false) (items kind c l)) (callees k)
     in
@@ -727,13 +766,14 @@ let analyse : info -> (update * verdict) list = fun info ->
          if Layout.M.cardinal l = 1 then fst (Layout.M.choose l) else "a kept field"
     in
     let seen = Hashtbl.create 101 in
-    let rec check (p : pos) place out =
-      if not (Hashtbl.mem seen (p.at, place, out)) then
+    (* the result is the one of the calls [ts] *)
+    let rec check (p : pos) ts place out =
+      if not (Hashtbl.mem seen (p.at, ts, place, out)) then
         begin
-          Hashtbl.add seen (p.at, place, out) ();
+          Hashtbl.add seen (p.at, ts, place, out) ();
           let b = p.body in
           let old = t.expand c b Any place in
-          let res = if out then Out (p.at, old) else Hidden p.at in
+          let res = if out then Out (ts, old) else Hidden ts in
           (* 1 *)
           let same = t.same c b res place in
           let found q f read =
@@ -743,6 +783,7 @@ let analyse : info -> (update * verdict) list = fun info ->
           let event (q, e) =
             let after = q.at > p.at && compatible p q in
             match e with
+            | Start _ | Call _ when List.mem q.at ts -> () (* the body is only executed once *)
             | Read (s,f,k) when after ->
                if List.mem c (classes.read k) then found q f (Value (s,whole))
             | Read _                -> ()
@@ -750,7 +791,8 @@ let analyse : info -> (update * verdict) list = fun info ->
                if compatible p q then
                  List.iter (fun (i,f) -> match i with
                      | From(x,path) -> found q f (t.captured true x path)
-                     | _            -> item q (i,f)) (t.reads c l)
+                     | _            -> item q (i,f))
+                   (if finished terms q l p then t.tasks c l else t.reads c l)
             | Call k                ->
                if after then List.iter (fun l -> List.iter (item q) (t.reads c l)) (t.callees k)
                else if compatible p q then List.iter (fun l -> List.iter (item q) (t.tasks c l)) (t.callees k)
@@ -766,6 +808,9 @@ let analyse : info -> (update * verdict) list = fun info ->
           | Some l ->
              let up o =
                let calls = callers info terms l in
+               let check (q : pos) =
+                 let ts = if (l.laz = Ast.Parallel || is_local terms q.body q.at) then forces terms q.body l else [] in
+                 check q (q.at :: ts) in
                match o with
                | From(x,path) ->
                   (match argument terms b x with
@@ -783,6 +828,7 @@ let analyse : info -> (update * verdict) list = fun info ->
                   if out' then List.iter (fun q -> check q (outside q) true) calls
                | Shared _
                | Captured _
+               | Any_element
                | Top          -> List.iter (fun q -> check q (Prim o) out') calls
              in
              List.iter up old
@@ -795,7 +841,7 @@ let analyse : info -> (update * verdict) list = fun info ->
                     List.exists (fun p -> t.same c u.here.body Any (Value (Variable u.old, whole)) (Value (s,p)))
                       [whole; inside])
                   u.changes in
-      try check u.here (Value (Variable u.old, whole)) out; false
+      try check u.here [u.here.at] (Value (Variable u.old, whole)) out; false
       with Refuse (s,p,q) -> refused := Some (s,p,q); true
     in
     if !(terms.saves) then (u, Refused ("a continuation is saved", u.from, u.from)) else

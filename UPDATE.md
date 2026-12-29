@@ -123,7 +123,8 @@ In an activation, a **place** is a set of locations, written `(x, π)`:
 The fields of a path are the ones of records and constructors only. But *inside* means everything
 that can be reached, also through the closures, the lazy values and the arrays: an old version that is
 hidden there may be read by the caller. What we get from an array, or from a closure that we do not
-know, is `Top`: all the locations.
+know, is `Top`: all the locations. An array is not a record, and its elements may be of the class `κ` only
+if a value of this class is put in an array of the program.
 
 `expand` writes a place with the variables that the activation gets from outside (arguments and
 captured variables), and with the blocks built in it:
@@ -275,7 +276,9 @@ is the place of the old block in this activation, and `out` tells whether a vers
 than the result, may be in the result of `p`.
 
 In this frame, if `out` is false, the result of `p` is replaced by the empty place: the new
-version can be read. If `out` is true, `P` is also added to the places of the result.
+version can be read. If `p` calls a suspension built in this activation, or creates a task, this is also
+done for all its local `force`, since they give the same value. They are not in the rest either: the
+body is executed once, and this activation is the frame that we come from. If `out` is true, `P` is also added to the places of the result.
 
 `check(p, P, out)`:
 
@@ -409,7 +412,9 @@ call for each of them, and the body is executed by the last one.
 time after its creation, and before the end of the first `force`. For an access done by a task,
 the caller is the creation, so what follows the creation is the rest. For an update done anywhere,
 the tasks that are started before it may not be finished: their reads are added to the rest of each
-frame, for the tasks started by this frame or by a function that it calls. This has to be proved
+frame, for the tasks started by this frame or by a function that it calls. A task is finished if it
+was forced before, by a local call (section 5) on the same path of the body: then only the tasks that
+it has started itself remain. This has to be proved
 with a happens-before order instead of the stack.
 
 **`save` and `restore`.** Lemma 1 is false. If a continuation is saved after the construction of

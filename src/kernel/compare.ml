@@ -202,16 +202,12 @@ let {eq_expr; eq_bndr } =
        Bindlib.eq_vars x1 x2
     | (HFun(s1,_,b1) , HFun(_,_,b2)  ) -> eq_bndr s1 b1 b2
     | (UVar(_,u1)    , UVar(_,u2)    ) ->
-       assert (u1.uvar_key >= 0);
-       if strict && u2.uvar_key >= 0 then u1.uvar_key = u2.uvar_key else
-         begin
-           if u1.uvar_key <> u2.uvar_key then
-             if not (uvar_occurs u2 e1) then (uvar_set u2 e1; true)
-             else false
-           else true
-         end
-    | (UVar(_,u1)    , _             ) when not strict ->
-       assert (u1.uvar_key >= 0);
+       if strict && u1.uvar_key >= 0 && u2.uvar_key >= 0 || u1.uvar_key = u2.uvar_key
+       then u1.uvar_key = u2.uvar_key
+       else if u1.uvar_key < 0 then (uvar_set u1 e2; true)
+       else (uvar_set u2 e1; true)
+    (* the variables with a negative key are only used by [Print], and are always set *)
+    | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 ->
        let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
          let b = Norm.whnf b in
          match b.elt with

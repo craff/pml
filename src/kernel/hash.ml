@@ -20,6 +20,7 @@ type hash =
 (* hash functions *)
 let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     ; hash_qwit; hash_owit; hash_swit; hash_cwit} =
+  (* number of the last bound variable, to start again for each hash *)
   let c = ref (-1) in
   let new_itag : type a. a sort -> a ex = fun s -> incr c; ITag(s,!c) in
   let hash : type a. a -> int = Hashtbl.hash in
@@ -42,7 +43,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     let e = Norm.whnf e in
     match e.elt with
     | HDef(_,d)     -> d.expr_hash
-    | VDef(d)       -> Lazy.force d.value_hash
+    | VDef(d)       ->
+       (* the hash of the value may be computed now: it must not change [c] *)
+       let last = !c in
+       let h = Lazy.force d.value_hash in
+       c := last; h
     | Valu(v)       -> hash_expr v
     | Coer(_,e,_)   -> hash_expr e
     | Such(_,_,r)   -> hash_expr (bseq_open r.binder)
@@ -171,6 +176,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
   let hash_owit = fun w ->
       c := -1; (* Reset. *)
       hash_owit w
+  in
+
+  let hash_swit = fun w ->
+      c := -1; (* Reset. *)
+      hash_swit w
   in
   { hash_expr; hash_bndr; hash_ombinder; hash_vwit
   ; hash_qwit; hash_owit; hash_swit; hash_cwit }

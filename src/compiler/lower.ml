@@ -485,7 +485,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         let names raw = List.map fst (List.filter (fun (_,r) -> r = raw) params) in
         funs := { name = code_name l; params = names false; raws = names true; res
                 ; where; code
-                ; env = not (direct l); closed; lazy_ = l.laz } :: !funs
+                ; env = not (direct l); closed; lazy_ = l.laz; callcc = not (info.no_callcc last.node); fresh = None } :: !funs
       end
 
   (* The function with the closure as last argument. *)
@@ -778,7 +778,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         let (params, raws, code) = f g (temp ()) (new_var "f") in
         boxed := fst old; mixed := snd old;
         funs := { name = g; params; raws; res = Word; env = false; where = g; code
-                ; closed = None; lazy_ = NoLz } :: !funs
+                ; closed = None; lazy_ = NoLz; callcc = true; fresh = None } :: !funs
       end;
     g
 
@@ -797,7 +797,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     in
     let code = If([(Zero (Loc n), Ret [Loc (vname y)])], loop) in
     funs := { name = f; params = [vname y]; raws = [n]; res = Word; env = false; where = f; code
-            ; closed = None; lazy_ = NoLz } :: !funs
+            ; closed = None; lazy_ = NoLz; callcc = true; fresh = None } :: !funs
 
   and call k fn l o =
     let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; res = Repr.Word
@@ -957,7 +957,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let name = Printf.sprintf "init_%s" g.gname in
       let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
       funs := { name; params = []; raws = []; res = Repr.Word; env = false; where; code; closed = None
-              ; lazy_ = NoLz } :: !funs;
+              ; lazy_ = NoLz; callcc = true; fresh = None } :: !funs;
       main := (glob_expr g, name) :: !main
     in
     List.iter (fun g -> if g.gconst <> None then constant g.gterm else set g) defs
@@ -974,7 +974,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let allocates = allocating funs in
     List.map (fun f -> { f with code = sink allocates f.code }) funs
   in
-  let funs = sink_all funs in
+  let funs = Modcons.transform (sink_all funs) in
   let allocates = allocating funs in
   let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in

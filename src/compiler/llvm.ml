@@ -60,6 +60,8 @@ declare void @pml_spawn(ptr)
 declare zeroext i1 @pml_young(ptr)
 declare ptr @pml_last(ptr)
 declare void @pml_write(ptr, i64, ptr)
+declare preserve_mostcc void @pml_plug(ptr, i64, ptr)
+declare zeroext i1 @pml_own(ptr)
 declare i32 @pml_take_task(ptr)
 declare ptr @pml_global(ptr)
 declare void @pml_add_static(ptr)
@@ -370,6 +372,9 @@ let print_llvm :
        let i = atoms_index v in
        set "select i1 %s, i64 %s, i64 %d" (atomic v) i n
   in
+  let is_young v = set "call i1 @pml_young(ptr %s) #1" (raw v) in
+  (* is the block [f.fresh] still in a minor heap? *)
+  let young_key = "%young" in
   let test env t = match t with
     | Atomic o       -> atomic (value env o)
     | Block o        -> set "xor i1 %s, true" (atomic (value env o))
@@ -380,7 +385,7 @@ let print_llvm :
        let b = set "trunc i64 %s to i1" (set "lshr i64 %s, %d" (tag env t o) i) in
        if n lsr i land 1 = 1 then b else set "xor i1 %s, true" b
     | Is_raw o       -> is_raw (value env o)
-    | Young o        -> set "call i1 @pml_young(ptr %s) #1" (raw (value env o))
+    | Young o        -> is_young (value env o)
     | Zero o         -> set "icmp eq i64 %s, 0" (numb env o)
     | Done o         ->
        set "icmp ne i32 %s, 0"
@@ -449,6 +454,7 @@ let print_llvm :
        if j.from <> [] then
          begin
            start j.label;
+           let env = if quiet allocates c then env else M.remove young_key env in
            let add (env, i) (x, raw) =
              let from = List.map (fun (vs,_,l) -> (List.nth vs i, l)) j.from in
              (M.add x (phi (if raw then "i64" else gc) from) env, i+1)
@@ -494,6 +500,7 @@ let print_llvm :
        pr "  call void @pml_restore(ptr %s, ptr %s, ptr %s)\n  unreachable\n" hp k
          (raw (value env o))
     | Seq(i,c)           ->
+       let env = if keeps_young allocates i then env else M.remove young_key env in
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
        let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
        (* The memory for a number of words that is only known by the program. *)
@@ -600,15 +607,23 @@ let print_llvm :
        in
        (* the fields are read after a possible GC, and given with their types *)
        let alloc x (n,m) kind fs =
-         let hp =
-           if reserved then hp else
+         let (hp, env) =
+           if reserved then (hp, env) else
              let size = 8 * (n + m + 1 + run c) in
              let full =
                set "icmp ne i32 %s, 0"
                  (set "call i32 @pml_full(ptr %s, i64 %d) #1" hp size) in
-             choose ~prof:", !prof !0" full "ptr"
-               (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
-               (fun () -> hp)
+             let young = ref [] in
+             let add v = young := (v, !block) :: !young in
+             let hp = choose ~prof:", !prof !0" full "ptr"
+               (fun () ->
+                 let hp = set "call ptr @pml_collect(ptr %s, i64 %d)" hp size in
+                 (match f.fresh with
+                  | Some d when M.mem young_key env -> add (is_young (M.find d env))
+                  | _                               -> ());
+                 hp)
+               (fun () -> Option.iter add (M.find_opt young_key env); hp) in
+             (hp, if !young = [] then env else M.add young_key (phi "i1" !young) env)
          in
          let fs = List.map (fun (i,f) -> (i, f ())) fs in
          pr "  store i64 %d, ptr %s\n" (word (n,m) kind) hp;
@@ -672,6 +687,28 @@ let print_llvm :
           List.iter (fun (i,r) ->
             pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" (raw v) i r) fs;
           bind ~reserved:false x v
+       | Plug(x,i,o,is_new) ->
+          let v = value env (Loc x) and o = value env o in
+          let young = match M.find_opt young_key env with
+            | Some b when f.fresh = Some x ->
+               if not parallel then b else
+                 (* with several threads, [pml_plug] promotes the new block *)
+                 let w = set "load i64, %s %s" gc (set "getelementptr i64, %s %s, i64 -1" gc v) in
+                 set "and i1 %s, %s" b (set "trunc i64 %s to i1" w)
+            | _                            -> is_young v
+          in
+          let direct =
+            if is_new || not parallel then young else
+              set "and i1 %s, %s" young (set "call i1 @pml_own(ptr %s) #1" (raw o))
+          in
+          let (l1, l2, l3) = (label (), label (), label ()) in
+          pr "  br i1 %s, label %%%s, label %%%s, !prof !3\n" direct l1 l2;
+          start l1;
+          pr "  store %s %s, %s %s\n  br label %%%s\n" gc o gc (field v (string_of_int i)) l3;
+          start l2;
+          pr "  call preserve_mostcc void @pml_plug(ptr %s, i64 %d, ptr %s) #1\n  br label %%%s\n" (raw v) i (raw o) l3;
+          start l3;
+          next env
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
        | Box(x,o)   -> alloc x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
@@ -923,6 +960,7 @@ let print_llvm :
     (if name = f.name then "" else "alwaysinline ") (if allocates f.name then 0 else 1);
   start ();
   let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty (ps @ f.raws) in
+  let env = if f.fresh = None then env else M.add young_key "true" env in
   emit env (if own then "%hp" else "null") false None (sink allocates f.code);
   pr "}\n\n"
 

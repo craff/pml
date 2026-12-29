@@ -55,6 +55,8 @@ type instr =
   | Write of string * op * (int * op) list
   | Last  of string * op                       (** last copy of a block *)
   (** the block of an old record, with some new fields *)
+  | Plug  of string * int * op * bool
+  (** Write the missing field of a block, see [Modcons]. Is the value a new block ? *)
   | Unbox of string * op * int                 (** read a raw integer *)
   | Dyn_raw of string * op * int
   (** the same after the values, with a position modulo the number of raw integers *)
@@ -131,7 +133,10 @@ type low_fun =
   ; where  : string      (** comment *)
   ; code   : code
   ; closed : const option (** constant closure *)
-  ; lazy_  : laz }
+  ; lazy_  : laz
+  ; callcc : bool        (** may it use continuations ? *)
+  ; fresh  : string option
+  (** parameter which is a block that has just been allocated, see [Modcons] *) }
 
 (** The registers for a kind: do they contain raw integers ? *)
 let parts : Repr.kind -> bool list = fun k -> match k with
@@ -194,6 +199,23 @@ let allocating : low_fun list -> string -> bool = fun funs ->
   in
   fix (); Hashtbl.mem tbl
 
+(** Is a block that was in the active heap still there after this instruction? The
+    allocations of blocks have their own test. *)
+let keeps_young : (string -> bool) -> instr -> bool = fun allocates i -> match i with
+  | Call(_,c) -> not (may_alloc allocates c)
+  | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _ | Load_mixed _
+  | Load_packed _ | Load_small _ | Open _ | Prim _ | Store _ | Fill _ | Fill_mixed _
+  | Fill_small _ | Pack _ | Length _ | Index_mark _ | First _ | Get_elem _ | Plug _
+  | Alloc _ | Box _ -> true
+  | _               -> false
+
+(** The same for some code, where the allocations are not accepted. *)
+let rec quiet : (string -> bool) -> code -> bool = fun allocates c -> match c with
+  | Seq((Alloc _ | Box _),_) -> false
+  | Seq(i,c)                 -> keeps_young allocates i && quiet allocates c
+  | Join(_,c,d)              -> quiet allocates c && quiet allocates d
+  | _                        -> List.for_all (quiet allocates) (branches c)
+
 (** Operands that these instructions write in a block. *)
 let written i = match i with
   | Fill(_,_,o) | Fill_small(_,_,_,o) -> [o]
@@ -234,7 +256,7 @@ let uses : string -> code -> bool = fun x c ->
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
     | Last(_,o)               -> op o
     | Write(_,o,fs)           -> op o || List.exists (fun (_,o) -> op o) fs
-    | Store(y,_,o) | Fill(y,_,o) | Lazy(y,o) -> y = x || op o
+    | Store(y,_,o) | Fill(y,_,o) | Lazy(y,o) | Plug(y,_,o,_) -> y = x || op o
     | Call(_,c)               -> call c
     | Print _                 -> false
     | Tick(_,o,p)             -> op o || op p

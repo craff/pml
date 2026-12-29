@@ -211,6 +211,10 @@ val pml_last(val v) {
   v = resolve(v);
   return foreign(v) ? promote(v) : v;
 }
+/* Can any block of a minor heap of this thread point to this value? */
+_Bool pml_own(val v) { return IS_ATOMIC(v) || !foreign(v); }
+/* Fill a block that only this thread knows. This is rare, so it saves the registers itself. */
+NOINLINE __attribute__((cold, preserve_most)) void pml_plug(val u, long i, val r) { write_field(pml_last(u), i, r); }
 void pml_write(val u, long i, val r) { write_field(u, i, r); }
 void pml_print(const char *s) { fputs(s, stdout); }
 

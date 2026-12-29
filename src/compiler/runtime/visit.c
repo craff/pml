@@ -231,17 +231,25 @@ __attribute__((used)) word pml_move_limit(void) {
   return pc;
 }
 
-/* It keeps the registers that contain the result of a function. */
+/* It keeps the registers that contain the result of a function: at most three addresses, and
+   four integers in the registers of the floating point numbers. */
 #if defined(__x86_64__)
 __asm__(".text\n.globl pml_stub\npml_stub:\n"
-        "push %rbp\nmov %rsp, %rbp\npush %rax\npush %rdx\nand $-16, %rsp\n"
+        "push %rbp\nmov %rsp, %rbp\nsub $64, %rsp\nand $-16, %rsp\n"
+        "mov %rax, -8(%rbp)\nmov %rdx, -16(%rbp)\nmov %rcx, -24(%rbp)\n"
+        "movsd %xmm0, -32(%rbp)\nmovsd %xmm1, -40(%rbp)\n"
+        "movsd %xmm2, -48(%rbp)\nmovsd %xmm3, -56(%rbp)\n"
         "call pml_move_limit\nmov %rax, %r11\n"
-        "mov -8(%rbp), %rax\nmov -16(%rbp), %rdx\nmov %rbp, %rsp\npop %rbp\n"
+        "mov -8(%rbp), %rax\nmov -16(%rbp), %rdx\nmov -24(%rbp), %rcx\n"
+        "movsd -32(%rbp), %xmm0\nmovsd -40(%rbp), %xmm1\n"
+        "movsd -48(%rbp), %xmm2\nmovsd -56(%rbp), %xmm3\nmov %rbp, %rsp\npop %rbp\n"
         "jmp *%r11\n");
 #else
 __asm__(".text\n.globl pml_stub\npml_stub:\n"
-        "stp x0, x1, [sp, #-16]!\nbl pml_move_limit\nmov x16, x0\n"
-        "ldp x0, x1, [sp], #16\nbr x16\n");
+        "stp x0, x1, [sp, #-64]!\nstr x2, [sp, #16]\nstp d0, d1, [sp, #32]\n"
+        "stp d2, d3, [sp, #48]\nbl pml_move_limit\nmov x16, x0\n"
+        "ldp d2, d3, [sp, #48]\nldp d0, d1, [sp, #32]\nldr x2, [sp, #16]\n"
+        "ldp x0, x1, [sp], #64\nbr x16\n");
 #endif
 
 static void visit_stack(thread *t, fiber *fib) {

@@ -592,14 +592,14 @@ let print : info -> out_channel -> unit = fun info ch ->
           let get = let x = temp () in Seq(Value(x, Loc "env"), Ret [Loc x]) in
           let done_ = (Done (Loc "env"), get) in
           if l.laz = NoLz then code else
-            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; res = Repr.Word
+            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; res = Repr.Word; pieces = None
                        ; from = Flow.Non; alloc = `Yes } in
             If([done_; (Taken (Loc "env"), Tail wait)], code)
         in
         let closed = if closed l then Some (clos_expr l) else None in
         let names raw = List.map fst (List.filter (fun (_,r) -> r = raw) params) in
         Hashtbl.replace sources (code_name l) ls;
-        funs := { name = code_name l; params = names false; raws = names true; res
+        funs := { name = code_name l; params = names false; raws = names true; res; pieces = None
                 ; where; code
                 ; env = not (direct l); closed; lazy_ = l.laz; callcc = not (info.no_callcc last.node); fresh = None; origin = None } :: !funs
       end
@@ -676,7 +676,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
        values [v; z] (fun os ->
          numbers [List.hd os] (fun raws ->
-           result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; from = Flow.Non; alloc = `Yes }))
+           result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; pieces = None; from = Flow.Non; alloc = `Yes }))
     | Arr(i,kd,o,vs,node) -> array k i kd o vs node
     | Fail s       -> Abort s
 
@@ -828,14 +828,14 @@ let print : info -> out_channel -> unit = fun info ch ->
                      prim Prim.Add [Loc i; one] (fun i ->
                        prim Prim.Sub [Loc m; one] (fun m ->
                          Tail { fn = Direct g; args = [arr; Loc (vname f)]; raws = [j; i; m]
-                              ; res = Word; from = Flow.Non; alloc = `Yes }))))))
+                              ; res = Word; pieces = None; from = Flow.Non; alloc = `Yes }))))))
              in
              ([arr; vname f], [j; i; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
            in
            Seq(Size(n, kd, lo, hi),
              build k a (Index kd) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f]; raws = [zero; lo; Loc n]
-               ; res = Word; from = Flow.Non; alloc = `Yes })))
+               ; res = Word; pieces = None; from = Flow.Non; alloc = `Yes })))
       | (Map, [f;t])            ->
          let b = repr.array (-i) in
          let n = temp () in
@@ -857,7 +857,7 @@ let print : info -> out_channel -> unit = fun info ch ->
                  prim Prim.Add [Loc j; one] (fun j ->
                    prim Prim.Sub [Loc m; one] (fun m ->
                      Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
-                          ; raws = [j; m]; res = Word; from = Flow.Non; alloc = `Yes })))))
+                          ; raws = [j; m]; res = Word; pieces = None; from = Flow.Non; alloc = `Yes })))))
            in
            ([arr; vname f; src], [j; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
          in
@@ -865,7 +865,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            Seq(Length(n, t),
              build k b (index t) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f; t]; raws = [zero; Loc n]
-               ; res = Word; from = Flow.Non; alloc = `Yes })))
+               ; res = Word; pieces = None; from = Flow.Non; alloc = `Yes })))
       | _                       -> assert false)
 
   (* Build an array with a loop. If the representation is not known, the loop allocates
@@ -899,7 +899,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         boxed := M.empty; mixed := M.empty;
         let (params, raws, code) = f g (temp ()) (new_var "f") in
         boxed := fst old; mixed := snd old;
-        funs := { name = g; params; raws; res = Word; env = false; where = g; code
+        funs := { name = g; params; raws; res = Word; pieces = None; env = false; where = g; code
                 ; closed = None; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs
       end;
     g
@@ -915,14 +915,14 @@ let print : info -> out_channel -> unit = fun info ch ->
     let one = Cst (CNum(Prim.u64, 1L)) in
     let loop = valu s (fun s ->
       Seq(Prim(m, Prim.u64, Prim.Sub, [Loc n; one], None),
-      Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; from = Flow.Non; alloc = `Yes }))
+      Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; pieces = None; from = Flow.Non; alloc = `Yes }))
     in
     let code = If([(Zero (Loc n), Ret [Loc (vname y)])], loop) in
-    funs := { name = f; params = [vname y]; raws = [n]; res = Word; env = false; where = f; code
+    funs := { name = f; params = [vname y]; raws = [n]; res = Word; pieces = None; env = false; where = f; code
             ; closed = None; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs
 
   and call k fn l o =
-    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; res = Repr.Word
+    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; res = Repr.Word; pieces = None
             ; from = Flow.Non; alloc = `Yes } in
     result k (repr.inner l) c
 
@@ -990,7 +990,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let last = fst (List.nth now (List.length now - 1)) in
       let kinds = limit_raws (List.map (fun (k,_) -> repr.arg k) now) in
       operands (List.combine kinds (List.map snd now)) (fun args raws ->
-      let call fn args alloc = { fn; args; raws; res = repr.result last; from = last; alloc } in
+      let call fn args alloc = { fn; args; raws; res = repr.result last; pieces = None; from = last; alloc } in
       let next c =
         if later = [] then result k (repr.value last) c else
           let x = temp () in
@@ -1084,7 +1084,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let code = term (Return Word) g.gterm in
       let name = Printf.sprintf "init_%s" g.gname in
       let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
-      funs := { name; params = []; raws = []; res = Repr.Word; env = false; where; code; closed = None
+      funs := { name; params = []; raws = []; res = Repr.Word; pieces = None; env = false; where; code; closed = None
               ; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs;
       main := (glob_expr g, name) :: !main
     in
@@ -1105,6 +1105,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let funs = sink_all funs in
   let annots = check_calls info funs in
   let funs = Modcons.transform funs in
+  let funs = Pieces.transform funs in
   annots funs; check_functions info sources funs;
   Annots.finish info.annots;
   let allocates = allocating funs in

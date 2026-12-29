@@ -1,4 +1,5 @@
 include lib.nat
+include lib.bool
 
 type rec natbin = [ B0 of {n∈natbin | n ≠ Zero} ; B1 of natbin ; Zero ]
 
@@ -73,8 +74,8 @@ val rec bij1 : ∀n∈nat, natbin_to_nat (nat_to_natbin n) ≡ n =
 val double : natbin ⇒ natbin = fun n {
   case n {
     0     → Zero
-    B0[p] → B0[B0[p]]
-    B1[p]  → B0[B1[p]]
+    B0[_] → B0[n]
+    B1[_] → B0[n]
   }
 }
 
@@ -133,7 +134,27 @@ val rec bij2 : ∀n∈natbin, nat_to_natbin (natbin_to_nat n) ≡ n =
 
 type carry = [ Zero ; One ]
 
-val rec add_aux : carry ⇒ natbin ⇒ natbin ⇒ natbin =
+val positive : natbin ⇒ bool = fun n {
+  case n { 0 → false | B0[_] → true | B1[_] → true }
+}
+
+// Is the sum of the carry, [n] and another number positive for sure?
+val pos_sum : carry ⇒ natbin ⇒ bool = fun carry n {
+  case carry { 0 → positive n | One → true }
+}
+
+type sum⟨c,n⟩ = {r∈natbin | imp (pos_sum c n) (positive r)}
+
+val sum_pos : ∀c∈carry, ∀n∈(natbin | pos_sum c n), ∀r∈sum⟨c,n⟩, r ≠ Zero =
+  take c n r;
+  case r { 0 → ✂ | B0[_] → qed | B1[_] → qed }
+
+val positive_pos : ∀n∈nonzero, positive n =
+  take n;
+  case n { 0 → ✂ | B0[_] → qed | B1[_] → qed }
+
+// The recursive calls are under a constructor, so the compiler makes a loop.
+val rec add_aux : ∀c∈carry, ∀n∈natbin, natbin ⇒ sum⟨c,n⟩ =
   fun carry n m {
     case carry {
       0    →
@@ -142,29 +163,34 @@ val rec add_aux : carry ⇒ natbin ⇒ natbin ⇒ natbin =
           B0[p] →
             case m {
               0     → n
-              B0[q] → double(add_aux Zero p q)
+              B0[q] → use positive_pos p;
+                     let r = add_aux Zero p q;
+                     use sum_pos Zero p r; B0[r]
               B1[q] → B1[add_aux Zero p q]
             }
           B1[p]  →
             case m {
               0     → n
               B0[q] → B1[add_aux Zero p q]
-              B1[q] → double(add_aux One  p q)
+              B1[q] → let r = add_aux One p q;
+                     use sum_pos One p r; B0[r]
             }
         }
       One  →
         case n {
-          0     → succ_b m
+          0     → use positive_pos (succ_b m); succ_b m
           B0[p] →
             case m {
-              0     → succ_b n
+              0     → use positive_pos (succ_b n); succ_b n
               B0[q] → B1[add_aux Zero p q]
-              B1[q] → double(add_aux One  p q)
+              B1[q] → let r = add_aux One p q;
+                     use sum_pos One p r; B0[r]
             }
           B1[p] →
             case m {
-              0  → succ_b n
-              B0[q] → double(add_aux One  p q)
+              0  → use positive_pos (succ_b n); succ_b n
+              B0[q] → let r = add_aux One p q;
+                     use sum_pos One p r; B0[r]
               B1[q] → B1[add_aux One  p q]
             }
         }

@@ -95,7 +95,8 @@ type info =
   ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
   ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
   ; updates : (valu * var) list ref (** records with the old one, given by the user *)
-  ; youngs : valu list ref (** those of [update young] *) }
+  ; youngs : valu list ref (** those of [update young] *)
+  ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 
 let alive info k p =
   try Hashtbl.find info.live.parts (k,p) with Not_found -> false

@@ -27,6 +27,7 @@ type t =
   | Ann of loc (** arrow, product or sum written in a type *)
   | Non        (** empty record, or value which is not followed *)
   | Pure       (** functions linked to this node have no effect, except [print] *)
+  | No_callcc  (** and these ones do not use continuations *)
 
 (** Without position, we always get a new node. *)
 let loc : Pos.pos -> loc =
@@ -80,9 +81,12 @@ let add_effects : t -> Eff.t -> unit = fun f e ->
   UTimed.(effects := (f,e) :: !effects)
 
 let end_effects : unit -> unit = fun () ->
-  let impure e = has Loop e || has CallCC e in
-  let bad = List.filter_map (fun (f,e) -> if impure e then Some f else None) !effects in
-  List.iter (fun (f,_) -> if not (List.mem f bad) then sub f Pure) !effects;
+  let link node effect =
+    let bad = List.filter_map (fun (f,e) -> if effect e then Some f else None) !effects in
+    List.iter (fun (f,_) -> if not (List.mem f bad) then sub f node) !effects
+  in
+  link Pure (fun e -> has Loop e || has CallCC e);
+  link No_callcc (has CallCC);
   effects := []
 
 (** Type variables are identified by the position of their quantifier. When two
@@ -105,6 +109,7 @@ let print : Format.formatter -> t -> unit = fun ch f ->
     | Ann l     -> ("type ", l)
     | Non       -> ("_", ("",0,0))
     | Pure      -> ("pure", ("",0,0))
+    | No_callcc -> ("no callcc", ("",0,0))
   in
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e

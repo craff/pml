@@ -391,7 +391,14 @@ the first step (see `add_last` in `code.ml`). If the block is in the major heap,
 allocated: it will be promoted next to the blocks around it, whereas an old list which is
 updated remains scattered in the memory. The conditions and the result are the same.
 
-This is the same for `update t (array_set t i x)`: all the elements are considered as one
+**Calls under a constructor.** In `x :: f y`, the block is allocated before the call, and `f`
+writes its result in it, so this call is a jump (see `modcons.ml`). Only this thread knows the
+block before the end, and the GC sees the unit value in the missing field. The next block is
+usually written in it before any collection. Otherwise, this is an update as above. If `f` may
+capture its continuation, the block could be filled several times: this is not done when the
+type of `f` allows it.
+
+`update t (array_set t i x)` works like the update of a record: all the elements are considered as one
 field, and the bounds do not change. If the representation of the array does not accept the
 new element, the result is a new array.
 

@@ -16,7 +16,9 @@ type t =
   { uses  : (Flow.t, Flow.t list) Hashtbl.t (** all the applications of a function *)
   ; funs  : (Flow.t, Flow.t list) Hashtbl.t (** all the functions of an application *)
   ; local : lam -> bool
-  (** Given as an argument, this function is not used after the end of the call. *) }
+  (** Given as an argument, this function is not used after the end of the call. *)
+  ; partial : lam -> bool
+  (** Is it the result of an application? It is then used after the end of this one. *) }
 
 (** The direct parts of a term, and the values in it. *)
 let parts : term -> term list * valu list = fun t -> match t with
@@ -111,7 +113,7 @@ let run : info -> t = fun info ->
   let find tbl k =
     try Hashtbl.find tbl k with Not_found -> let c = ref (Set []) in Hashtbl.add tbl k c; c in
   let (vars, globs, params, results, args) = (table (), table (), table (), table (), table ()) in
-  let (escaped, calls, unknown, seen) = (table (), table (), table (), table ()) in
+  let (escaped, calls, unknown, seen, given) = (table (), table (), table (), table (), table ()) in
   let mem l = List.exists (fun (m : lam) -> m.arg.id = l.arg.id) in
   let var (x : var) = find vars x.id in
   let result (l : lam) = find results l.arg.id in
@@ -171,7 +173,11 @@ let run : info -> t = fun info ->
        let head = find params (fst (List.hd l)) in
        term (Cell head) t;
        let arg fs (k,u) = let c = find args k in term (Cell c) u; apply k fs c in
-       flow (List.fold_left arg !head l) dest
+       let res = List.fold_left arg !head l in
+       (match res with
+        | All   -> ()
+        | Set s -> List.iter (fun (l : lam) -> Hashtbl.replace given l.arg.id ()) s);
+       flow res dest
     | Case(_,v,bs)     ->
        valu Escape v; List.iter (fun (_,x,t) -> all (var x); term dest t) bs
     | Save l | Delm l  -> all (var l.arg); term Escape l.body; flow All dest
@@ -198,7 +204,7 @@ let run : info -> t = fun info ->
     List.iter (fun g -> term (Cell (find globs g.gname)) g.gterm) !(info.defs)
   done;
   let local = find_local info escaped seen vars results in
-  let res = { uses = table (); funs = table (); local } in
+  let res = { uses = table (); funs = table (); local; partial = fun l -> Hashtbl.mem given l.arg.id } in
   let node (l : lam) = l.node in
   let nodes c = match !c with
     | All   -> assert false

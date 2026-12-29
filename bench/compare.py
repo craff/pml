@@ -7,7 +7,7 @@ Usage: bench/compare.py [-r RUNS] [-f SWITCH] [-d SWITCH] [-w WORKERS] [-o FILE]
 -O3 only changes OCaml with flambda: the option -f gives an opam switch which has it. The
 programs use one worker, and we keep the best user time.
 
-The programs with "parallel" use 1, 2, 4... workers, and we keep the best elapsed time. Their
+The programs with "parallel", or in bench/multicore, use 1, 2, 4... workers, and we keep the best elapsed time. Their
 versions in OCaml and C are in bench/multicore. This needs OCaml 5: the option -d gives an opam
 switch which has it, if this is not the current one. Otherwise, and for the programs which are
 not there, OCaml uses one thread."""
@@ -25,6 +25,7 @@ args = p.parse_args()
 
 workers = [2 ** i for i in range(args.workers.bit_length())]
 def is_parallel(n):
+    if os.path.exists(f"bench/multicore/{n}.ml"): return True
     with open(f"bench/{n}.pml") as f:
         return "parallel {" in f.read()
 names = args.programs or sorted(

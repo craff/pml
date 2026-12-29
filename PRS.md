@@ -4,7 +4,7 @@ In this order. Each one only shows its own changes, compared to its base.
 
 | | PR | Title | Base | Lines |
 |---|---|---|---|---|
-| 1 | [#38](https://github.com/craff/pml/pull/38) | Analyse temporelle : quels enregistrements peuvent être mutés | `master` | +1100 −354 |
+| 1 | [#38](https://github.com/craff/pml/pull/38) | Analyse temporelle : quels enregistrements peuvent être mutés | `master` | +1270 −354 |
 | 2 | [#39](https://github.com/craff/pml/pull/39) | update r t : écrire dans l'ancien enregistrement | `compiler/temporal` (#38) | +314 −66 |
 | 3 | [#41](https://github.com/craff/pml/pull/41) | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 4 | [#43](https://github.com/craff/pml/pull/43) | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
@@ -54,7 +54,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 48 | [#93](https://github.com/craff/pml/pull/93) | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |
 | 49 | [#94](https://github.com/craff/pml/pull/94) | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +591 −14 |
 | 50 | [#95](https://github.com/craff/pml/pull/95) | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
-| 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +77 −97 |
+| 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
 
 ## Branches to delete
 

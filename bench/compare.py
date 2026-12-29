@@ -39,6 +39,13 @@ all_keys = [(i, j) for i, s in enumerate(series) for j in range(len(s[3]))]
 def keys(n):
     return [k for k in all_keys if series[k[0]][0] != "C" or os.path.exists(f"bench/{n}.c")]
 
+def progress(msg):
+    """The current step, on a single line of the terminal."""
+    if sys.stderr.isatty():
+        print(f"\r\033[K{msg}", end="", file=sys.stderr, flush=True)
+    elif msg:
+        print(msg, file=sys.stderr, flush=True)
+
 def run(exe):
     with tempfile.TemporaryFile() as out:
         pid = subprocess.Popen([exe], stdout=out, env=env)
@@ -56,13 +63,15 @@ with tempfile.TemporaryDirectory() as tmp:
         for k in keys(n):
             with open(f"bench/{n}.ml") as src, open(exe(n, k) + ".ml", "w") as dst:
                 dst.write(src.read())
+            progress(f"[{names.index(n) + 1}/{len(names)}] compiling {n}: {series[k[0]][3][k[1]][0]}")
             r = subprocess.run(series[k[0]][3][k[1]][1](n, exe(n, k)),
                                capture_output=True, text=True)
             if r.returncode:
                 sys.exit(r.stderr)
     # the versions alternate, in case the speed of the machine changes
-    for _ in range(args.runs):
+    for i in range(args.runs):
         for n in names:
+            progress(f"run {i + 1}/{args.runs} [{names.index(n) + 1}/{len(names)}] {n}")
             results = set()
             for k in keys(n):
                 t, out = run(exe(n, k))
@@ -71,6 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if len(results) > 1:
                 sys.exit(f"{n}: the results are different")
 
+progress("")
 for n in names:
     print(f"{n:12}", "  ".join(f"{series[i][3][j][0]}: {times[n, (i, j)]:.2f}"
                                for i, j in keys(n)))
@@ -107,3 +117,4 @@ fig.legend(handles=[Patch(color=colour(k), label=series[k[0]][3][k[1]][0]) for k
            loc="lower center", ncol=len(all_keys), frameon=False)
 fig.tight_layout(rect=(0, .7 / (1.4 + 2.9 * rows), 1, .98))
 fig.savefig(args.output, facecolor="white")
+print("graph:", args.output)

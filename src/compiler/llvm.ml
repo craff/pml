@@ -57,6 +57,7 @@ declare ptr @pml_result(ptr)
 declare void @pml_start_lazy(ptr)
 declare void @pml_set_lazy(ptr, ptr)
 declare void @pml_spawn(ptr)
+declare zeroext i1 @pml_young(ptr)
 declare ptr @pml_last(ptr)
 declare void @pml_write(ptr, i64, ptr)
 declare i32 @pml_take_task(ptr)
@@ -379,6 +380,7 @@ let print_llvm :
        let b = set "trunc i64 %s to i1" (set "lshr i64 %s, %d" (tag env t o) i) in
        if n lsr i land 1 = 1 then b else set "xor i1 %s, true" b
     | Is_raw o       -> is_raw (value env o)
+    | Young o        -> set "call i1 @pml_young(ptr %s) #1" (raw (value env o))
     | Zero o         -> set "icmp eq i64 %s, 0" (numb env o)
     | Done o         ->
        set "icmp ne i32 %s, 0"

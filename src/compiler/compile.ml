@@ -78,7 +78,7 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   let tbl () = Hashtbl.create 1001 in
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
-             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref [] } in
+             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref [] } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else
   let to_file fn =

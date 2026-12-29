@@ -107,6 +107,7 @@ type test =
   | Taken   of op                              (** another thread computes it *)
   | Zero    of op                              (** raw integer *)
   | Is_raw  of op                              (** is there an integer instead ? *)
+  | Young   of op                              (** is this block in a minor heap ? *)
 
 type code =
   | Ret    of op list                          (** see [parts] *)
@@ -139,7 +140,7 @@ let parts : Repr.kind -> bool list = fun k -> match k with
   | Mixed -> [false; true]
 
 let test_op t = match t with
-  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o | Zero o | Is_raw o -> o
+  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o | Zero o | Is_raw o | Young o -> o
 
 (** All the branches of a test. *)
 let branches c = match c with

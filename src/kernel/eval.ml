@@ -147,18 +147,17 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TProj(k,VReco(f,m),l), pi      ) ->
        Flow.use f k;
        begin
-        try
-          let v = A.find l m in
-          Flow.find f l (node v);
-          eval (TValu v) pi
-        with Not_found -> runtime_error "Unknown record field"
+        match A.find l m with
+        | v                   -> Flow.find f l (node v); eval (TValu v) pi
+        | exception Not_found -> runtime_error "Unknown record field"
       end
   | (TCase(k,VVdef(d),m), pi        ) -> eval (TCase(k,Lazy.force d.value_eval,m)) pi
   | (TCase(k,VCons(f,c,v),m), pi    ) ->
       Flow.use f k; Flow.use (node v) (Flow.var k c); Flow.find f c (node v);
       begin
-        try eval (subst (A.find c m) v) pi
-        with Not_found -> runtime_error "Unknown constructor"
+        match A.find c m with
+        | b                   -> eval (subst b v) pi
+        | exception Not_found -> runtime_error "Unknown constructor"
       end
   | (TPrnt(s)          , pi         ) ->
      begin

@@ -1,5 +1,6 @@
 include lib.either
 include lib.nat
+include lib.list
 
 type pro⟨a,b⟩ = { fst : a; snd : b }
 
@@ -41,15 +42,25 @@ val infinite_tape : ∀a, ∀f∈(a ⇒ bool), stream⟨a⟩
     }
   }
 
-type bstream⟨o,a⟩ = ν_o stream, {} → either⟨{hd:a; tl:stream}, {hd:a; tl:stream}⟩
-type cbstream⟨o,a⟩ = either⟨{hd:a; tl:bstream⟨o,a⟩}, {hd:a; tl:bstream⟨o,a⟩}⟩
+// Streams where each element [x] has the type [u⟨l,x⟩], where [l] contains the previous ones.
+type corec hist⟨u:ι→ι→ο,l:ι⟩ = {} → ∃x:ι, { hd : u⟨l,x⟩ ; tl : hist⟨u,(x::l)⟩ }
+type chist⟨o,u:ι→ι→ο,l:ι⟩ = ∃x:ι, { hd : u⟨l,x⟩ ; tl : hist^o⟨u,(x::l)⟩ }
 
-type color⟨a⟩ = a ⇒ stream⟨a⟩ → either⟨stream⟨a⟩,stream⟨a⟩⟩
+// The elements that we can add to both lists: [g] and [h] are the conditions.
+type both⟨a,g:ι,h:ι,l1:ι,l2:ι⟩ = ∃x, x∈((a | g l1 x) | h l2 x)
 
-val rec aux2 : ∀o1 o2, ∀a, ∀f∈color⟨a⟩,
-                 (cstream⟨o1,a⟩ → ∀x,x)
-                 ⇒ (cstream⟨o2,a⟩ → ∀x,x)
-                 ⇒ stream⟨a⟩ → ∀x,x =
+// The elements of a list: [p] is the condition on the element alone.
+def elt⟨a,g:ι,p:ι,c:ι⟩ : ι→ι→ο = (l:ι ↦ (x:ι ↦ (x∈((a | g l x) | p x ≡ c))))
+
+// We put [x] in one of the lists, and we keep the next elements that we can still add.
+type color⟨a,g:ι,h:ι,p:ι,q:ι⟩ =
+  ∀l1 l2 x:ι, x∈((a | g l1 x) | h l2 x) ⇒ stream⟨both⟨a,g,h,l1,l2⟩⟩
+    → either⟨stream⟨both⟨a,g,h,(x::l1),l2⟩⟩ | p x ≡ true, stream⟨both⟨a,g,h,l1,(x::l2)⟩⟩ | q x ≡ false⟩
+
+val rec aux2 : ∀o1 o2, ∀a, ∀g h p q:ι, ∀f∈color⟨a,g,h,p,q⟩, ∀l1 l2:ι,
+                 (chist⟨o1,elt⟨a,g,p,true⟩,l1⟩ → ∀x,x)
+                 ⇒ (chist⟨o2,elt⟨a,h,q,false⟩,l2⟩ → ∀x,x)
+                 ⇒ stream⟨both⟨a,g,h,l1,l2⟩⟩ → ∀x,x =
   fun f ct cf s {
     let c = s {};
     let hd = c.hd;
@@ -64,22 +75,39 @@ val rec aux2 : ∀o1 o2, ∀a, ∀f∈color⟨a⟩,
     }
   }
 
-val infinite_tape2 : ∀a, ∀f∈color⟨a⟩, stream⟨a⟩
-                       → either⟨stream⟨a⟩,stream⟨a⟩⟩ =
+val infinite_tape2 : ∀a, ∀g h p q:ι, ∀f∈color⟨a,g,h,p,q⟩, stream⟨both⟨a,g,h,[],[]⟩⟩
+                       → either⟨hist⟨elt⟨a,g,p,true⟩,[]⟩,hist⟨elt⟨a,h,q,false⟩,[]⟩⟩ =
   fun f s {
-    let a such that s : stream⟨a⟩;
     save k {
       InL[fun _ { save ct { restore k InR[fun _ { save cf {
                       aux2 f to_term⟨ct⟩ to_term⟨cf⟩ s }}]}}]
     }
   }
 
+// The element [y] has the color [c] with all the elements of [l].
+val rec ok : ∀a, (a ⇒ a ⇒ bool) ⇒ bool ⇒ list⟨a⟩ ⇒ a ⇒ bool = fun f c l y {
+  case l {
+    []   → true
+    x::l → if f x y { if c { ok f c l y } else { false } }
+           else { if c { false } else { ok f c l y } }
+  }
+}
+
+def oks⟨f:ι,c:ι⟩ : ι = fun l x { ok f c l x }
+def cst⟨c:ι⟩ : ι = fun x { c }
+def yes : ι = fun l x { true }
+
+// All the pairs have the color [c].
+type one_color⟨a,f:ι,c:ι⟩ = hist⟨elt⟨a,oks⟨f,c⟩,cst⟨c⟩,c⟩,[]⟩
+
 val ramsey2 : ∀a, ∀f∈(a ⇒ a ⇒ bool), stream⟨a⟩
-                → either⟨stream⟨a⟩,stream⟨a⟩⟩ =
+                → either⟨one_color⟨a,f,true⟩,one_color⟨a,f,false⟩⟩ =
   fun f s {
     let a such that f : a ⇒ a ⇒ bool;
-    let color1 : color⟨a⟩ = fun a1 s {
-      let color2 : color⟨a⟩ = fun a2 s {
+    let color1 : color⟨a,oks⟨f,true⟩,oks⟨f,false⟩,cst⟨true⟩,cst⟨false⟩⟩ = fun a1 s {
+      let l1, l2 such that s : stream⟨both⟨a,oks⟨f,true⟩,oks⟨f,false⟩,l1,l2⟩⟩;
+      let color2 : color⟨both⟨a,oks⟨f,true⟩,oks⟨f,false⟩,l1,l2⟩,yes,yes,
+                         (fun y { f a1 y }),(fun y { f a1 y })⟩ = fun a2 s {
         if f a1 a2 { inl s } else { inr s } };
       infinite_tape2 color2 s // could use infinite_tape here
     };

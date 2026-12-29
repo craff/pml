@@ -36,6 +36,13 @@ let join result =
   work (fun () -> Option.is_some !result);
   Option.get !result
 
+(* The same as [Array.init], with a task for [size] elements. *)
+let init n size f =
+  let block c =
+    fork (fun () -> Array.init (min size (n - c * size)) (fun i -> f (c * size + i))) in
+  let blocks = Array.init ((n + size - 1) / size) block in
+  Array.concat (List.map join (Array.to_list blocks))
+
 let run f =
   let n = try int_of_string (Sys.getenv "PML_WORKERS")
           with _ -> Domain.recommended_domain_count () in

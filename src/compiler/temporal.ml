@@ -201,6 +201,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   in
   let share p why =
     if p.shared = None || p.shared = Some in_loop then p.shared <- Some why in
+  (* a value put in an array may also have another name: any field may be read later *)
+  let keep p = p.later <- S.singleton all_fields; share p "element of an array" in
   let slots = Hashtbl.create 101 in
   let slot k i =
     try Hashtbl.find slots (k,i) with Not_found ->
@@ -275,33 +277,37 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        if l.laz <> NoLz then dest.inside <- (func l).result :: dest.inside;
        body (capture fn env branch loc at l) loc l
 
-  and body env loc l =
+  (* [given]: arguments of the functions that contain [l], which wait for its own ones *)
+  and body ?(given=[]) env loc l =
     let f = func l in
-    let rec body env l ps = match (ps, l.body) with
-      | ([p]  , t)            -> (I.add l.arg.id p env, l, t)
-      | (p::ps, Valu(Lam l')) -> body (I.add l.arg.id p env) l' ps
+    let rec body given env l ps = match (ps, l.body) with
+      | ([p]  , t)            -> (l.arg :: given, I.add l.arg.id p env, l, t)
+      | (p::ps, Valu(Lam l')) -> body (l.arg :: given) (I.add l.arg.id p env) l' ps
       | _                     -> assert false
     in
-    let (env, last, t) = body env l f.params in
+    let (given, env, last, t) = body given env l f.params in
     match t with
-    (* the next arguments of this function are also given before the end of the call *)
-    | Valu(Lam m) when !(info.local) last && !(info.local) m -> f.result.shape <- Other; local f env [] loc (tick ()) m
+    (* the next arguments of this function are given before the end of the call where it is
+       an argument *)
+    | Valu(Lam m) when !(info.local) last && !(info.local) m -> f.result.shape <- Other;
+       local ~given f env [] loc (tick ()) m
     | _                                                      -> term f env [] (ref max_int) loc f.result t
 
   (* This function only reads its variables during the current call. *)
-  and local fn env branch loc at l =
-    body (capture ~why:in_loop ~call:true fn env branch loc at l) loc l
+  and local ?(given=[]) fn env branch loc at l =
+    let call x = not (!(info.partial) l && List.memq x given) in
+    body ~given (capture ~why:in_loop ~call fn env branch loc at l) loc l
 
   (* The variables in the body of a function, which is maybe called several times. The
      constants are free variables too. *)
-  and capture ?(why="variable of a closure") ?(call=false) fn env branch loc at l =
+  and capture ?(why="variable of a closure") ?(call=fun _ -> false) fn env branch loc at l =
     let add env' x =
       let p = I.find x.id env in
       if Hashtbl.mem conts x.id then I.add x.id p env' else
         let q = point () in
         (* the body of a lazy value is only evaluated once, but we do not know when *)
         if l.laz = NoLz then share q why;
-        use p { (flow fn at branch loc) with targets = [q]; call; task = l.laz = Parallel };
+        use p { (flow fn at branch loc) with targets = [q]; call = call x; task = l.laz = Parallel };
         I.add x.id q env'
     in
     List.fold_left add env (remove [l.arg] (fvs_term l.body []))
@@ -309,14 +315,14 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   (* The body of a loop is a part of the current function. *)
   and loop fn env branch stop loc l =
     let (p, res) = (point (), point ()) in
-    share p "element of an array"; share res "element of an array";
+    share p "element of an array"; keep res;
     let env = I.add l.arg.id p (capture ~why:in_loop fn env branch loc (tick ()) l) in
     term fn env branch stop loc res l.body
 
   (* Values that are in an array are never changed. *)
   and stored fn env branch loc at v =
     let q = point () in
-    share q "element of an array"; valu fn env branch loc at q v
+    keep q; valu fn env branch loc at q v
 
   (* [p] is only used in this function, after the evaluation of [t] *)
   and bind fn env branch stop loc p t =
@@ -392,7 +398,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        in
        List.iter use arrays;
        let give f =
-         List.iter (fun p -> share p "element of an array") (f.result :: f.params);
+         List.iter (fun p -> share p "element of an array") f.params; keep f.result;
          f
        in
        Option.iter (loop fn env branch stop loc) body;
@@ -535,7 +541,7 @@ let rec read_after (u : use) (v : use) =
         else if compatible u.branch w.branch then S.union (read_after u w) s else s
       in
       let s = List.fold_left (fun s q -> S.union (any q) s) s p.next in
-      List.fold_left use (S.union (S.inter p.later (S.of_list [thread; threads])) s) p.uses
+      List.fold_left use (S.union (S.inter p.later (S.of_list [thread; threads; all_fields])) s) p.uses
     in
     let s = S.map (above v.part) (List.fold_left point S.empty v.targets) in
     let argument s (l,_,q) = if is_argument l then S.union (inside l (point S.empty q)) s else s in

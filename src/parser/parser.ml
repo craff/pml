@@ -122,6 +122,7 @@ let _then_    = Keyword.create "then"
 let _true_    = Keyword.create "true"
 let _type_    = Keyword.create "type"
 let _update_  = Keyword.create "update"
+let _young_   = Keyword.special "young" (* only after [update] *)
 let _use_     = Keyword.create "use"
 let _using_   = Keyword.create "using"
 let _val_     = Keyword.create "val"
@@ -142,6 +143,18 @@ let%parser num = (id::RE"[0-9]+")              => id
 let%parser because = _using_ => () ; _by_ => () ; _because_ => ()
 let%parser deduce  = _show_  => () ; _deduce_ => () ; _prove_ => ()
 let%parser from = _showing_ => () ; _from_ => ()
+
+(* Is it [update young]? A variable [young] needs parentheses after [update]. *)
+let update_only =
+  let rec word s i buf pos =
+    let (c, buf, pos) = Input.read buf pos in
+    if i = String.length s then not (Charset.mem S.id_charset c)
+    else c = s.[i] && word s (i+1) buf pos
+  in
+  Grammar.test_after (fun _ _ _ buf pos -> not (word "young" 0 buf pos)) _update_
+let%parser update_young =
+    _update_ _young_ => true
+  ; update_only      => false
 
 (* Infix *)
 let reserved_infix = [ "≡"; "∈"; "="; "::" ]
@@ -595,8 +608,8 @@ and [@cache] term_repl =
   ; _if_ (c::term) _then_ (t::term_opt_brace) _else_ (e::term_opt_brace)
       => if_then_else _pos c t e
   (* Term (written in the block of an old record) *)
-  ; _update_ (r::expr (Trm A)) (t::term_opt_brace)
-      => update _pos r t
+  ; (young::update_young) (r::expr (Trm A)) (t::term_opt_brace)
+      => update _pos young r t
   (* Term ("show" tactic) *)
   ; deduce (a::prop) (p::~? justification)
       => show _pos a p

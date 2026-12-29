@@ -104,7 +104,8 @@ let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term
     fs <> [] && List.for_all (fun f -> Hashtbl.mem pure f && not (Hashtbl.mem bad f)) fs
 
 (** Is it the argument of [update] ? *)
-let is_update b = Bindlib.binder_name b = Flow.update
+let is_young b = Bindlib.binder_name b = Flow.update_young
+let is_update b = Bindlib.binder_name b = Flow.update || is_young b
 
 (** Branches of a case analysis, without the impossible ones. *)
 let branches m =

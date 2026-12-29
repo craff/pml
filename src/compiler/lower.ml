@@ -275,14 +275,24 @@ let print : info -> out_channel -> unit = fun info ch ->
     match update v with
     | None                  -> block x index (blocks.sizes r) (place fs) k
     | Some { old; changes } ->
-       let fs = List.filter (fun (i,_) -> List.mem i changes) fs in
-       fields (place fs) (fun fs others ->
-         valu (Var old) (fun o -> Seq(Write(x, o, fs), fill x others (k (Loc x)))))
+       let young = List.memq v !(info.youngs) in
+       let fs = if young then fs else List.filter (fun (i,_) -> List.mem i changes) fs in
+       fields (place fs) (fun fs others -> valu (Var old) (fun o ->
+         if not young then Seq(Write(x, o, fs), fill x others (k (Loc x))) else
+           let positions = List.map (blocks.position r) changes in
+           let changed p = List.mem p positions in
+           let written = List.filter (fun (i,_) -> changed (At_value i)) fs in
+           let (y, z) = (temp (), temp ()) in
+           let write = Seq(Write(y, o, written),
+             fill y (List.filter (fun (p,_) -> changed p) others) (Yield [Loc y])) in
+           Join([(x,false)], If([(Young o, write)],
+             new_block z index (blocks.sizes r) fs others (Yield [Loc z])), k (Loc x))))
 
   (* The fields are computed before the allocation, except in [fix]. *)
   and block x index size fs k =
-    fields fs (fun fs others ->
-      Seq(Alloc(x, size, Values index, holes size fs), fill ~last:true x others (k (Loc x))))
+    fields fs (fun fs others -> new_block x index size fs others (k (Loc x)))
+  and new_block x index size fs others c =
+    Seq(Alloc(x, size, Values index, holes size fs), fill ~last:true x others c)
 
   (* Compute the values, and the other fields. *)
   and fields fs k =

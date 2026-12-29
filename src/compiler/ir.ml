@@ -94,7 +94,8 @@ type info =
   ; lams   : (Flow.t, lam) Hashtbl.t (** functions that are not in a redex *)
   ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
   ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
-  ; updates : (valu * var) list ref (** records with the old one, given by the user *) }
+  ; updates : (valu * var) list ref (** records with the old one, given by the user *)
+  ; youngs : valu list ref (** those of [update young] *) }
 
 let alive info k p =
   try Hashtbl.find info.live.parts (k,p) with Not_found -> false
@@ -244,7 +245,10 @@ and appl info env args t = match t with
             | _           -> let y = new_var "old" in (y, (y,u) :: lets)
           in
           let t = redex ((uid_of x, y) :: env) [] args t in
-          let update v = info.updates := (v, y) :: !(info.updates) in
+          let update v =
+            info.updates := (v, y) :: !(info.updates);
+            if Live.is_young b then info.youngs := v :: !(info.youngs)
+          in
           (* the variables [ys] are equal to [y] *)
           let rec add ys t = match t with
             | Let(z,Valu(Var x),t) when List.memq x ys -> add (z::ys) t

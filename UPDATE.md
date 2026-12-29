@@ -26,8 +26,10 @@ Terms are in A-normal form: arguments are variables, and `let x = e in t` gives 
 
     e ::= f x₁ … xₙ | x.i | { i = xᵢ } | C[x] | case x { C[y] → t } | update y { i = xᵢ } | fun x { t }
 
-A *location* is a block. A constructor and its record are one block, whose constructor is read
-as a field, `tag`. A configuration is `⟨e, ρ, K, Σ⟩`: a term, an environment, a stack `K` of
+A *location* is a block. The constructor is read as a field, `tag`, and the argument of `C` is the
+field `C[]`. When it is a record, both are one block, so **`x` and `x.C[]` may be the same
+location**. It is not always true: the argument may be another value, and the compiler replaces a
+record with one live field by this field. A configuration is `⟨e, ρ, K, Σ⟩`: a term, an environment, a stack `K` of
 frames `(x, t, ρ′)` which wait for the value of `x` to continue with `t`, and a store. An
 *activation* is one execution of the body of a function.
 
@@ -115,7 +117,8 @@ In an activation, a **place** is a set of locations, written `(x, π)`:
 
 - `x` is a variable, or the result of a call;
 - `π` is a list of fields, *exact* (the location is at the end of the path) or *inside* (it is
-  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*.
+  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. `C[]` is a
+  step of the path, but it is not counted before a field.
 
 A path goes through records and constructors only. What is in a closure, a lazy value or an array
 is not followed: the place is `Top`, all the locations.
@@ -177,7 +180,7 @@ the least relation such that it is true, **if `P` and `Q` may be of the class `�
 2. for two arguments `x ≠ y` of the function, if it is true for the two values given by one of
    its calls. For a captured variable and another one: always;
 3. for `(x, π)` and `(x, π′)`:
-   - equal paths: true;
+   - equal paths: true, and also when they only differ by some `C[]`;
    - one is a prefix of the other: true if the short one is *inside*, and if it is *exact*, only
      if `cyclic`;
    - the first different fields are `l` and `m`: only if `twice l m`;
@@ -398,3 +401,9 @@ continuation is refused.
 `src/compiler/rest.ml` follows these rules. `--compare-updates` prints its answers next to those of
 `temporal.ml`, and `--new-updates` uses them. By default, nothing changes.
 
+Known loss of precision:
+
+- a captured variable may be the same block as any place of its class. In a merge sort with tasks
+  (`tests/compute/update_young.pml`), one half is captured by a task, so it may be the other half,
+  and the updates of `merge` are refused. `temporal.ml` accepts them;
+- a value which is already forced is read again by each `force`.

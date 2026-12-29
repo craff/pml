@@ -38,10 +38,19 @@ let inside = { exact = false; fields = [] }
 
 let max_path = 3
 
+(** The argument of a constructor [C] is its field [C[]]. *)
+let is_con l = l.[String.length l - 1] = ']'
+
+(** A constructor and its record only count for one step. *)
 let under l path =
-  let rec cut n l = match l with x::l when n > 0 -> x :: cut (n-1) l | _ -> [] in
-  let fields = l :: path.fields in
-  { exact = path.exact && List.length fields <= max_path; fields = cut max_path fields }
+  let rec cut n l = match l with
+    | []                                      -> ([], true)
+    | x::(y::_ as l) when is_con x && not (is_con y) -> next n x l
+    | _::_ when n = 0                         -> ([], false)
+    | x::l                                    -> next (n-1) x l
+  and next n x l = let (l, all) = cut n l in (x::l, all) in
+  let (fields, all) = cut max_path (l :: path.fields) in
+  { exact = path.exact && all; fields }
 
 (** What is read in a block. *)
 type field =
@@ -83,8 +92,6 @@ let node_loc k = match Flow.source k with
   | Flow.(Lam l | App(l,_) | Rec l | Prj(l,_) | Con(l,_) | Cas l | Var(l,_) | Ann l) -> l
   | _ -> ("",0,0)
 
-let is_con l = l.[String.length l - 1] = ']'
-
 let terms : info -> terms = fun info ->
   let tbl () = Hashtbl.create 101 in
   let r = { bodies = tbl (); events = tbl (); apps = tbl (); made = tbl (); args = tbl ()
@@ -98,8 +105,8 @@ let terms : info -> terms = fun info ->
     | _              -> x
   in
   (* the variable with the block of a constructor, from the one with its record *)
-  let rec block x = match Hashtbl.find_opt r.parts (root x).id with
-    | Some (y, Some l) when is_con l -> block y
+  let block x = match Hashtbl.find_opt r.parts (root x).id with
+    | Some (y, Some l) when is_con l -> root y
     | _                              -> root x
   in
   let records = tbl () in (* variables of the records in the current branch *)
@@ -207,8 +214,7 @@ let terms : info -> terms = fun info ->
     | Rest(_,t)      -> term ~last body br loc t
     | Proj(k,v,l)    ->
        valu body br loc v;
-       let s = match v with Var x -> Variable (block x) | _ -> value v in
-       event (pos body br (node_loc k)) (Read (s, Label l, k))
+       event (pos body br (node_loc k)) (Read (value v, Label l, k))
     | Case(k,v,bs)   ->
        valu body br loc v;
        let s = value v in
@@ -426,6 +432,8 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
   Hashtbl.iter (fun k (p : pos) -> Hashtbl.replace call_node p.at k) terms.apps;
   let is_label l = Layout.M.mem l info.layout.labels in
   let at k l i = is_label l && Layout.field info.layout k l = i in
+  let starts_con path = match path.fields with l::_ -> is_con l | [] -> false in
+  let inner path = { path with fields = List.tl path.fields } in
   let rec expand c b res (src, path) : prim list = match src with
     | Atom                                     -> []
     | Unknown                                  -> [Top]
@@ -436,19 +444,17 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
     | Update (t,x,fs)                          ->
        let old () =
          if path = whole then expand c b res (Variable x, whole)
+         else if starts_con path then expand c b res (src, inner path)
          else List.concat_map (expand c b res) (content fs path)
        in
        result res t old
+    | New (_, Record _) when starts_con path   -> expand c b res (src, inner path)
     | New (_,fs)                               -> List.concat_map (expand c b res) (content fs path)
     | Given t                                  ->
        result res t (fun () -> results c b res t path)
     | Variable x                               ->
        match Hashtbl.find_opt terms.parts x.id with
        | Some (y, None)                -> expand c b res (Variable y, path)
-       | Some (y, Some l) when is_con l ->
-          (* the argument of a constructor may be a record in the same block *)
-          expand c b res (Variable y, path)
-          @ (if path = whole then expand c b res (Variable y, under l path) else [])
        | Some (y, Some l)              -> expand c b res (Variable y, under l path)
        | None                          ->
           match Hashtbl.find_opt terms.bound x.id with
@@ -497,8 +503,6 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
     | Variable x ->
        (match (Hashtbl.find_opt terms.parts x.id, Hashtbl.find_opt terms.bound x.id) with
         | (Some (y, None), _)                 -> normal b (Variable y, path)
-        | (Some (y, Some l), _) when is_con l ->
-           if path = whole then (src, path) else normal b (Variable y, path)
         | (Some (y, Some l), _)               -> normal b (Variable y, under l path)
         | (None, Some (id, (Given _ | Variable _ | Part _ as s))) when id = b.id -> normal b (s, path)
         | _                                   -> (src, path))
@@ -532,6 +536,9 @@ let tools : info -> terms -> classes -> tools * ((unit -> bool) -> bool) = fun i
        | _                        -> true
   and same_path c p q =
     let rec fn us vs = match (us, vs) with
+      (* the argument of a constructor may be a record in the same block *)
+      | ([]   , l::vs) when p.exact && is_con l        -> fn [] vs
+      | (l::us, []   ) when q.exact && is_con l        -> fn us []
       | ([]   , []   )                                 -> p.exact = q.exact || cyclic c
       | ([]   , _    )                                 -> not p.exact || cyclic c
       | (_    , []   )                                 -> not q.exact || cyclic c

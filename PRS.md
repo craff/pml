@@ -57,6 +57,8 @@ In this order. Each one only shows its own changes, compared to its base.
 | 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
 | 52 | [#97](https://github.com/craff/pml/pull/97) | Annotations sur le code produit | `lib/sized64` (#96) | +380 −85 |
 | 53 | [#98](https://github.com/craff/pml/pull/98) | Parallel programs in the comparison, with OCaml 5 and C | `compiler/annotations` (#97) | +533 −47 |
+| 54 | [#99](https://github.com/craff/pml/pull/99) | The minor heap is doubled when the collections cost too much | `bench/compare-parallel` (#98) | +12 −33 |
+| 55 | [#100](https://github.com/craff/pml/pull/100) | One bounds test for each index in fannkuch | `gc/heap-growth` (#99) | +12 −4 |
 
 ## Branches to delete
 

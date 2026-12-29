@@ -208,12 +208,13 @@ starts or when the thread stops, and read again after.
 
 Each thread chooses the size of its own heaps. The cost of a minor collection is the
 number of visited words divided by the number of words allocated since the previous
-one. The size is chosen after each collection:
+one. After each collection, the size decreases if the cost is below a threshold, and is
+doubled otherwise.
 
-- the cost is below a threshold: the size decreases;
-- otherwise, the best size is searched by trichotomy with the sizes and the costs of
-  the last three collections. If two costs are similar, the smaller size is better:
-  a program that really needs all its blocks gains nothing with a bigger heap.
+A program that needs all its blocks gains nothing with a bigger heap, but does not lose
+either: a survivor is visited and copied once, whatever the size. Keeping a small heap in this
+case, because no other size seems better, is a trap: the next phase of the program may need a
+big one, and the sizes just above are not enough to see it (`bench/binary_trees.pml`).
 
 The greatest size is 8 megabytes. With several threads, it is reduced so that all their
 minor heaps fit in the last cache, which they share: otherwise a program that allocates a

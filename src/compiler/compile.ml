@@ -75,14 +75,16 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   let links = Live.links users live in
   let layout = Layout.compute links in
   Layout.log layout;
-  let users k = List.filter (Hashtbl.mem live.nodes) (users k) in
   let tbl () = Hashtbl.create 1001 in
+  let copies = tbl () in
+  let users k =
+    Hashtbl.find_all copies k @ List.filter (Hashtbl.mem live.nodes) (users k) in
   let safe = tbl () in
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
-             ; annots; erased = ref []
+             ; annots; erased = ref []; copies; locals = ref []
              ; no_callcc = Hashtbl.mem safe } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else

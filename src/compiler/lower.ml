@@ -993,7 +993,8 @@ let print : info -> out_channel -> unit = fun info ch ->
       let next c =
         if later = [] then result k (repr.value last) c else
           let x = temp () in
-          Seq(Call([x], c), fn (fun k -> k (Loc x)) (Valu Unit) later)
+          let (l, next) = receive c.res Word x in
+          Seq(Call(List.map fst l, c), next (fun () -> fn (fun k -> k (Loc x)) (Valu Unit) later))
       in
       match known n with
       | Some l when direct l ->

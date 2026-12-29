@@ -150,6 +150,9 @@ type info =
   (** constructions which are constants, from their nodes: see [value_const] *)
   ; annots : Annots.t (** annotations in the source *)
   ; erased : (var * Flow.t) list ref (** local variables with [#erased] *)
+  ; copies : (Flow.t, Flow.t) Hashtbl.t
+  (** applications made by the copy of an operation, for this function *)
+  ; locals : (var * lam) list ref (** functions given to these copies *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 
 (** The constant for this construction, if the compiler builds it. *)
@@ -163,16 +166,18 @@ let alive info k p =
 let index info c = try Layout.M.find c info.layout.constrs with Not_found -> 0
 
 (** Is this function only a name for an operation on machine integers or arrays, possibly
-    with an update? There is a copy for each application, so that the analysis of the updates
-    does not mix all of them. *)
-let rec is_operation t = match t with
-  | TValu(VLAbs(_,b))                                -> is_operation (snd (unbind b))
-  | TOper(_,Prim.Array (Prim.Init | Prim.Map),_,_)   -> false
+    with proofs or an update? There is a copy for each application, so that the analyses of
+    the updates and of the representation of the elements do not mix all of them. *)
+let rec is_operation info t = match t with
+  | TValu(VLAbs(_,b))                                -> is_operation info (snd (unbind b))
+  | TAppl(k,TValu(VLAbs(_,b)),_) when not (alive info k "arg") ->
+     is_operation info (snd (unbind b))
   | TOper(_,_,l,_)                                   ->
      List.for_all (function VVari _ -> true | _ -> false) l
   | TAppl(_,TValu(VLAbs(_,b)),TValu(VVari _)) when Live.is_update b ->
-     is_operation (snd (unbind b))
-  | TAppl(_,t,TValu(VVari _))                        -> is_operation t
+     is_operation info (snd (unbind b))
+  | TAppl(_,t,TValu(VVari _ | VVdef _ | VNumb _))     -> is_operation info t
+  | TValu(VVdef d)                                   -> is_operation info (info.terms d)
   | _                                                -> false
 
 let rec operands t = match t with
@@ -268,7 +273,7 @@ and term info env t : term = match t with
           let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
           Arr(new_id (), k, o, vs @ [bool "true"; bool "false"], Flow.Non)
        | _            ->
-          let node = Flow.App(p,"array") in
+          let node = array_app info p o vs in
           let o = if o = Prim.Get_part then Prim.Get else o in
           if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
           Arr(new_id (), k, o, vs, node)
@@ -284,6 +289,19 @@ and term info env t : term = match t with
        | _                           -> Oper(kd, o, vs, None)
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
+
+(* The application of the function of [array_init] or [array_map]. If we know this function,
+   the node is new: the other uses of the same operation have other functions. *)
+and array_app info p o vs =
+  let f = match (o, vs) with
+    | (Prim.Init, [_;_;f]) | (Prim.Map, [f;_]) -> f
+    | _                                        -> Unit
+  in
+  match (match f with Var x -> List.assq_opt x !(info.locals) | Lam l -> Some l | _ -> None) with
+  | None   -> Flow.App(p,"array")
+  | Some l ->
+     let node = Flow.App(("", new_id (), 0), "copy") in
+     Hashtbl.add info.copies l.node node; node
 
 (* A term without free variables has a name, which may be a constant. *)
 and name_closed t = match t with
@@ -333,11 +351,15 @@ and appl info env args t = match t with
               redex ~operation ((uid_of x, y) :: env) lets args t
            | _           ->
               let y = new_var (name_of x) in
+              (match u with
+               | Valu(Lam f) when operation -> info.locals := (y, f) :: !(info.locals)
+               | _                          -> ());
               if Annots.has info.annots "erased" l then info.erased := (y, l) :: !(info.erased);
               redex ~operation ((uid_of x, y) :: env) ((y,u) :: lets) args t)
        | (TAppl(k,t,u), args) when operation ->
-          redex ~operation env lets ((k, term info env u) :: args) t
-       | (TValu(VVdef d), args) when args <> [] && is_operation (info.terms d)
+          let u = if alive info k "arg" then term info env u else Valu Unit in
+          redex ~operation env lets ((k, u) :: args) t
+       | (TValu(VVdef d), args) when args <> [] && is_operation info (info.terms d)
                                      && operands (info.terms d) <= List.length args ->
           redex ~operation:true env lets args (info.terms d)
        | _                                ->

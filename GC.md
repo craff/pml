@@ -115,7 +115,7 @@ some x86 processors), which must not be enabled for these programs.
 **Addresses inside the blocks.** The tables only contain the addresses of the blocks. LLVM
 may want to keep the address of a field during a call, when it is used before and after. So
 these addresses are computed again just before each use, after the optimisations and before
-the statepoints are added (see `sink_addresses` in `compile.ml`).
+the statepoints are added (see `sink_addresses` in `link.ml`).
 
 **What LLVM may do.** Before the statepoints are added, LLVM does not know that a call
 moves the blocks. It must never move an address after a call in another form than a value
@@ -373,7 +373,7 @@ The block may have been copied with an older one that contains it, even during a
 that has already visited the address that the program uses. So the program always writes in
 the last copy. It does not look for it if the block has just been created or written, and
 nothing may have moved it since: a loop that does not allocate only does it once, before
-the first step (see `add_last` in `compile.ml`). If the block is in the major heap, and the new field in a minor heap:
+the first step (see `add_last` in `code.ml`). If the block is in the major heap, and the new field in a minor heap:
 
 - with one thread, the block and the position are added to the list `fields`, which is
   visited by the next collection. If the old field was also in a minor heap, they are

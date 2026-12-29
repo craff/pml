@@ -179,6 +179,13 @@ values: a stream which is read once is a chain of lazy values, each of them poin
 to a more recent one. If one dead cell is a root (because it is in the major heap, or
 in a heap which is not visited), all the next cells are kept alive.
 
+**When many blocks survive**, the static heap is not useful: they are visited twice, and
+promoted anyway. If the living blocks of the active heap are more than a quarter of what has
+been allocated, the next collection promotes them at once, and there is no static heap after
+it. This is not done if more than half of the blocks kept by the previous collection were dead
+at the next one. A phase that builds a big structure is then faster, and the other ones still
+use two heaps.
+
 With `PML_GC=heaps=1`, there is a single minor heap, whose living blocks are promoted
 immediately, to compare (see `bench/gc.sh`).
 The mark bits are not cleared. A block is marked when it is in the active heap,

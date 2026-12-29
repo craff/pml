@@ -65,6 +65,12 @@ static void release(void) {
   s->nb -= n;
 }
 
+static void retire(int i) {
+  heaps.state[i] = RETIRED;
+  heaps.date[i] = heaps.clock++;
+  push(&heaps.retired, i);
+}
+
 static int free_slot(thread *t) {
   for (int i = t->id * SLOTS; i < (t->id + 1) * SLOTS; i++)
     if (heaps.state[i] == FREE) return i;

@@ -352,20 +352,35 @@ time, and even if the value is never forced, so it must have no effect (`CallCC`
 
 The two terms are equivalent when both are allowed: `parallel t ≡ lazy t`.
 
-**Workers.** The threads are started at the beginning, and a worker keeps its minor heaps
-when it has finished a task. The number of threads that run together is the number of
-processors, or the value of `PML_WORKERS`. Each of
-them has a list of tasks. `parallel t` creates a block, with the state *waiting*,
-and adds it to the list of the current worker. A worker without work steals the
-oldest task of another one. The state is changed with an atomic operation:
+**Workers.** There is one thread for each processor, or `PML_WORKERS` of them. They are
+started at the beginning. Each of them has a list of tasks. `parallel t` creates a block,
+with the state *waiting*, and adds it to the list of the current thread. A thread without
+work takes the oldest task of its own list, or steals the oldest one of another thread.
+The state is changed with an atomic operation:
 
 - *done*: forcing the value only reads it;
 - *waiting*: the thread that forces it takes the task and computes it itself, as
   for `lazy`. Nobody waits;
-- *running* in another worker: we have to wait. No other task can be executed on
-  the same stack in the meantime, because this task could need the one which is
-  waiting below. The thread sleeps, and another one is started if a processor is
-  free.
+- *running*: we have to wait for the result. The thread does something else in the
+  meantime, in another stack.
+
+**Stacks.** A *fiber* is a stack with a task that has been started. All the fibers of a
+thread use its minor heaps, and they always stay in this thread: their stacks contain a
+lot of pointers to these heaps. Only the tasks which are not started are stolen. To
+change of fiber is to save a few registers.
+
+- The state of a lazy value contains the number of the fiber that computes it, which has
+  the list of those that wait for its results. So the thread that writes a result knows
+  which fibers can continue.
+- When a fiber waits or has finished, its thread continues the first of its fibers that
+  has its result. If there is none, it starts a task: one of its own, or one of the
+  thread that computes the result, or one of any thread. Otherwise, it sleeps.
+- A running fiber is never interrupted. There is no deadlock, because a value does not
+  depend on its own result.
+- At most four fibers of a thread wait. If a thread started all the tasks, and they had to
+  wait, the other threads could not help it to finish them.
+- A collection visits the stacks of all the fibers of the thread. It finds nothing new in
+  a stack that did not run since the last ones, as explained above.
 
 **Memory.** To steal a task is to read a shared block, as described above. The worker
 holds the minor heap that contains the task, and what it uses is not copied. The

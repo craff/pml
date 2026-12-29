@@ -312,3 +312,12 @@ val distance_leq : ∀p n i∈uint64, p ≤ i ⇒ i ≤ p + n ⇒ i - p ≤ n =
 
 val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
   fun x { use add_zero x; use add_comm x 0u64; use add_sub 0u64 x; qed }
+
+//// Predecessor /////////////////////////////////////////////////////////////
+
+val dec64 : ∀n∈uint64, (n =? 0u64) ≡ false ⇒ to_nat n ≡ S[to_nat (n - 1u64)] =
+  fun n h {
+    use to_nat_zero; use lt_nat 0u64 n;
+    use eq_nat n 0u64;
+    case to_nat n { Zero → ✂ | S[_] → use to_nat_succ n {}; qed }
+  }

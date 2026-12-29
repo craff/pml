@@ -11,6 +11,7 @@ open Raw
 open Priority
 
 exception Unexpected_success of strloc
+exception Missing_warning of strloc
 
 let timed     = ref false
 let recompile = ref false
@@ -85,6 +86,7 @@ let _lazy_    = Keyword.create "lazy"
 let _let_     = Keyword.create "let"
 let _of_      = Keyword.create "of"
 let _open_    = Keyword.create "open"
+let _parallel_ = Keyword.create "parallel"
 let _print_   = Keyword.create "print"
 let _prove_   = Keyword.create "prove"
 let _qed_     = Keyword.create "qed"
@@ -105,6 +107,7 @@ let _type_    = Keyword.create "type"
 let _use_     = Keyword.create "use"
 let _using_   = Keyword.create "using"
 let _val_     = Keyword.create "val"
+let _warning_ = Keyword.create "warning"
 
 (* Identifiers. *)
 
@@ -284,6 +287,12 @@ let (<<=) = fun p1 p2 ->
   | Ord p1, Ord p2 -> p1 <= p2
   | _     , _      -> false
 
+(* Can this term be a proposition, which means that it is true? *)
+let is_boolean t = match t.elt with
+  | EVari _ | EHOAp _ | EUnit -> false
+  | _                         -> true
+let no_infix t = match t.elt with EInfx(t,_) -> t | _ -> t
+
 (* Parser for expressions. *)
 let%parser rec expr (m : mode) =
   (* Any (higher-order function) *)
@@ -342,7 +351,12 @@ and [@cache] expr_var =
 
 and [@cache] expr_par m =
     '(' (e::(expr (reset m))) ')'
-      => (match e.elt  with EInfx(e,_) -> e | _ -> e)
+      => (match e.elt  with
+          | EInfx(e,_) -> e
+          (* a term used as a proposition: the parentheses are the ones of the term *)
+          | ERest(None,EEquiv(t,true,{elt = ECons(_,None); pos}))
+               when not (has_pos pos) && is_boolean (no_infix t) -> Lex.give_up ()
+          | _          -> e)
 
 and [@cache] prop_atom =
   (* Proposition (boolean type) *)
@@ -396,6 +410,9 @@ and [@cache] prop_full =
   ; _lazy_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
+  ; _parallel_ langle (b::prop) rangle
+      => (let t = Effect.create ~absent:[CallCC;Loop] () in
+          in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))
   (* Proposition (universal quantification) *)
   ; "∀" (x::lid) (xs::~* lid) (s::~? (':' (s::sort) => s)) ',' (a::prop)
       => euniv _pos x xs s a
@@ -513,6 +530,9 @@ and [@cache] term_repl =
   ; _lazy_ (t::term_opt_brace)
       => (let unit = Some(in_pos _pos (EProd([],true))) in
           in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Lazy)))
+  ; _parallel_ (t::term_opt_brace)
+      => (let unit = Some(in_pos _pos (EProd([],true))) in
+          in_pos _pos (ELAbs(((in_pos _pos "_", unit), []),t,Parallel)))
   (* Term (conditional) *)
   ; _if_ (c::term) '{' (t::term) '}' _else_ (e::term_opt_brace)
       => if_then_else _pos c t e
@@ -608,7 +628,8 @@ and [@cache] term_infix =
             let sort = none (SFun(_st, none (SFun(_st,_st)))) in
             in_pos _pos (EHOAp(s, sort, [t;u]))
           else
-            in_pos _pos (EAppl(none (EAppl(s,t,NoLz)), u,NoLz)) in
+            let st = in_pos (Pos.merge t.pos s.pos) (EAppl(s,t,NoLz)) in
+            in_pos _pos (EAppl(st,u,NoLz)) in
         in_pos _pos (EInfx(t,p)))
 
 and justification = because (p::term_opt_brace) => p
@@ -619,11 +640,9 @@ and [@cache] cond opt any =
                in EEquiv(t,true,u))
   ; (opt = false && any = false) (t::expr (Trm I)) =>
       begin
-         match t.elt with
-            | EVari _ | EHOAp _ | EUnit -> Lex.give_up ()
-            | _                         ->
-               let u = none (ECons(none "true", None)) in
-               EEquiv(t,true,u)
+         if not (is_boolean t) then Lex.give_up ();
+         let u = none (ECons(none "true", None)) in
+         EEquiv(t,true,u)
       end
 
   ; (t::expr (Trm I)) (b::eq) (u::expr (Trm I))
@@ -683,11 +702,13 @@ and any     = expr Any
 
 and verbosity = "verbose" => true ; "silent" => false
 
+and level = (n::int) => Some n ; "?" => None
+
 (* Set general parameters *)
 and set_param =
-    "auto" (c::int) (t::int)                => Ast.Alvl{t;c;verbose=None}
-  ; "auto" (c::int) (t::int) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
-  ; "auto" (v::verbosity)                   => Ast.Verbose_auto v
+    "auto" (c::level) (t::level)                => Ast.Alvl{t;c;verbose=None}
+  ; "auto" (c::level) (t::level) (v::verbosity) => Ast.Alvl{t;c;verbose=Some v}
+  ; "auto" (v::verbosity)                       => Ast.Verbose_auto v
   ; "log"  (s::str_lit)      => Ast.Logs(s)
   ; "keep_intermediate"
            (b::bool)         => Ast.Keep(b)
@@ -698,6 +719,21 @@ let%parser check =
     ()  => Yes
   ; "?" => Maybe
   ; "¬" => No
+
+(* Settings that can be changed in a file. *)
+let get_settings () =
+  (* a copy, as the fields are mutable *)
+  (Typing.{ default_auto_lvl with v = default_auto_lvl.v },
+   !Equiv.keep_intermediate)
+
+let set_settings (Typing.{t;c;v}, keep) =
+  Typing.default_auto_lvl.t <- t;
+  Typing.default_auto_lvl.c <- c;
+  Typing.default_auto_lvl.v <- v;
+  Equiv.keep_intermediate := keep
+
+(* Those of the command line, computed before the first file is read. *)
+let default_settings = lazy (get_settings ())
 
 (* Toplevel item. *)
 let%parser rec toplevel =
@@ -733,6 +769,10 @@ let%parser rec toplevel =
   ; _set_ (l::set_param)
       => (fun () -> Glbl_set l)
 
+  (* A definition that must print a warning, which is not shown. *)
+  ; _warning_ (s::str_lit) (d::toplevel)
+      => (fun () -> Warning(in_pos s_pos s, d ()))
+
   ; _infix_ '(' (s::infix_re) ')' '=' (name::id)
       (hiho::~? [false] ("⟨" "⟩"=>true))
       "priority" (prio::float)
@@ -753,7 +793,7 @@ let%parser rec toplevel =
 (* Entry point of the parser. *)
 and entry = (l::~* toplevel) => l
 
-and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
+and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
   fun nodep memo top ->
   let verbose = (!verbose > Quiet) && nodep in
   let open Env in
@@ -776,10 +816,14 @@ and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
       let t = unbox (to_term (unsugar_expr t _st)) in
       begin try
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
-        let (a, prf, memo) = type_check id.elt t a memo in
-        let v = Eval.eval (Erase.term_erasure t) in
-        ignore prf;
+        let (a, _, memo) = type_check id.elt t a memo in
+        Flow_data.end_def (id.elt, Flow.loc id.pos);
+        let v = lazy (Live.eval (Erase.term_erasure t)) in
         let close = if add_value id oc t a v then "close" else "open" in
+        (* the values of the files given on the command line are printed *)
+        if (nodep && not (Compile.is_root ())) || !Flow.check then
+          ignore (Lazy.force (find_value id.elt).value_eval);
+        if Compile.is_root () then Compile.(roots := find_value id.elt :: !roots);
         if verbose then
           out "val %s %s : %a\n%!" close id.elt Print.ex a;
         begin
@@ -832,6 +876,10 @@ and interpret : bool -> memo2 -> Raw.toplevel -> memo2 =
         | Keep s      -> Equiv.keep_intermediate := s
       end;
       memo
+  | Warning(s,top) ->
+     let (memo, seen) = with_warning s.elt (fun () -> interpret nodep memo top) in
+     if not seen then raise (Missing_warning s);
+     memo
   | Infix(sym,infix) ->
      add_infix sym infix;
      memo
@@ -843,48 +891,36 @@ and load_infix : string -> unit = fun fn ->
      try Env.load_infix fn
      with Env.Compile -> failwith "source changed during compilation")
 
-and get_memo : string -> memo = fun fn ->
-  let fn = Filename.remove_extension fn ^ ".mem" in
-  try
-    let ch = open_in fn in
-    let memo = input_value ch in
-    close_in ch;
-    memo
-  with
-    _ -> []
-
-and save_memo : string -> memo -> unit = fun fn memo ->
-  let fn = Filename.remove_extension fn ^ ".mem" in
-  let ch = open_out fn in
-  output_value ch memo;
-  close_out ch
-
 and compile_file : bool -> string -> unit = fun nodep fn ->
   if !verbose > Silent then out "[%s]\n%!" fn;
   reset_constructors ();
+  let flow = Flow_data.start (!Env.parents = []) in
   Env.start fn;
   let save = !Env.env in
-  let (save_log, save_auto, save_keep) =
-    (Log.get_enabled (),Typing.default_auto_lvl,!Equiv.keep_intermediate)
-  in
+  let save_log = Log.get_enabled () in
+  let save_settings = get_settings () in
+  set_settings (Lazy.force default_settings);
   Env.env := Env.empty;
   (* avoid timing of grammar compilation *)
   let _ = Grammar.compile entry in
   let ast = Chrono.add_time parsing_chrono parse_file fn in
-  let memo = get_memo fn in
+  let memo_file = Filename.remove_extension fn ^ ".mem" in
+  let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
-  save_memo fn (List.rev memo);
-  Env.save_file fn;
+  Typing.flow_apply_csts ();
+  Live.check (Flow_data.(all (fun d -> d.edges)));
+  Memo.save_memo memo_file (List.rev memo);
+  if Compile.is_root () then Compile.compile (Flow_data.(all (fun d -> d.edges)))
+  else Env.save_file fn;
+  Flow_data.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
-  Typing.default_auto_lvl.t <- save_auto.t;
-  Typing.default_auto_lvl.c <- save_auto.c;
-  Typing.default_auto_lvl.v <- save_auto.v;
-  Equiv.keep_intermediate := save_keep
+  set_settings save_settings
 
 (* Handling the files. *)
 and handle_file : bool -> string -> unit = fun nodep fn ->
   try
+    if !Compile.output <> None && nodep then compile_file nodep fn else
     try
       if !recompile && nodep then raise Env.Compile;
       Env.load_file fn

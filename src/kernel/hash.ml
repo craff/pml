@@ -20,6 +20,7 @@ type hash =
 (* hash functions *)
 let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     ; hash_qwit; hash_owit; hash_swit; hash_cwit} =
+  (* number of the last bound variable, to start again for each hash *)
   let c = ref (-1) in
   let new_itag : type a. a sort -> a ex = fun s -> incr c; ITag(s,!c) in
   let hash : type a. a -> int = Hashtbl.hash in
@@ -42,7 +43,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     let e = Norm.whnf e in
     match e.elt with
     | HDef(_,d)     -> d.expr_hash
-    | VDef(d)       -> d.value_hash
+    | VDef(d)       ->
+       (* the hash of the value may be computed now: it must not change [c] *)
+       let last = !c in
+       let h = Lazy.force d.value_hash in
+       c := last; h
     | Valu(v)       -> hash_expr v
     | Coer(_,e,_)   -> hash_expr e
     | Such(_,_,r)   -> hash_expr (bseq_open r.binder)
@@ -50,10 +55,10 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | Vari(_,x)     -> khash1 `Vari (Bindlib.hash_var x)
     | HFun(s,_,b)   -> khash1 `HFun (hash_bndr s b)
     | HApp(s,f,a)   -> khash3 `HApp (hash_sort s) (hash_expr f) (hash_expr a)
-    | Func(t,a,b,l) -> khash4 `Func (E.hash t)
+    | Func(t,a,b,l,_) -> khash4 `Func (E.hash t)
                          (hash_expr a) (hash_expr b) (hash l)
-    | DSum(m)       -> khash1 `DSum (A.hash (fun (_,e) -> hash_expr e) m)
-    | Prod(m)       -> khash1 `Prod (A.hash (fun (_,e) -> hash_expr e) m)
+    | DSum(m,_)     -> khash1 `DSum (A.hash (fun (_,e) -> hash_expr e) m)
+    | Prod(m,_)     -> khash1 `Prod (A.hash (fun (_,e) -> hash_expr e) m)
     | Univ(s,b)     -> khash2 `Univ (hash_sort s) (hash_bndr s b)
     | Exis(s,b)     -> khash2 `Exit (hash_sort s) (hash_bndr s b)
     | FixM(s,o,b,l) -> khash4 `FixM (hash_sort s) (hash_expr o)
@@ -64,7 +69,7 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | Rest(a,c)     -> khash2 `Rest (hash_expr a) (hash_cond c)
     | Impl(c,a)     -> khash2 `Impl (hash_expr a) (hash_cond c)
     (* NOTE type annotation ignored. *)
-    | LAbs(_,b,l)   -> khash2 `LAbs (hash_bndr V b) (hash l)
+    | LAbs(_,b,l)   -> khash2 `LAbs (hash_bndr V b) (hash (term_laz l))
     | Cons(c,v)     -> khash2 `Cons (hash c.elt) (hash_expr v)
     | Reco(m)       -> khash1 `Reco (A.hash (fun (_,e) -> hash_expr e) m)
     | Scis          -> hash `Scis
@@ -98,8 +103,8 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | ESch(_,i,w)   -> w.refr (); khash2 `ESch i !(w.hash)
     | UVar(i,u)     -> khash1 `UVar u.uvar_key
     (* two next cases are automatically stronger with oracle *)
-    | VPtr v        -> khash1 `VPtr (hash v)
-    | TPtr t        -> khash1 `TPtr (hash t)
+    | VPtr v        -> khash1 `VPtr (hash v.vadr)
+    | TPtr t        -> khash1 `TPtr (hash (Ptr.ptr_adr t))
     | Goal(s,str,_) -> khash2 `Goal (hash_sort s) (hash str)
 
   and hash_bndr : type a b. a sort -> (a,b) bndr -> int =
@@ -166,6 +171,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
   let hash_owit = fun w ->
       c := -1; (* Reset. *)
       hash_owit w
+  in
+
+  let hash_swit = fun w ->
+      c := -1; (* Reset. *)
+      hash_swit w
   in
   { hash_expr; hash_bndr; hash_ombinder; hash_vwit
   ; hash_qwit; hash_owit; hash_swit; hash_cwit }

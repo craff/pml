@@ -269,7 +269,7 @@ let bind_params : Equiv.pool -> p ex loc -> t ex loc list -> rel list
   in
   let fn e =
     match (unbox e).elt with
-    | Prod m ->
+    | Prod(m,_) ->
        begin
          try  (lift (snd (A.find "1" m)), lift (snd (A.find "2" m)))
          with Not_found -> assert false
@@ -285,7 +285,7 @@ let bind2_ordinals : Equiv.pool -> p ex loc -> p ex loc -> t ex loc list
   fun po e1 e2 subj cs ->
   let m = A.singleton "1" (no_pos, e1) in
   let m = A.add "2" (no_pos, e2) m in
-  let e = Pos.none (Prod m) in
+  let e = Pos.none (Prod(m,Flow.Non)) in
   let (b, os) = bind_ordinals e in
   (* Name for the corresponding variables. *)
   let names = mbinder_names b in
@@ -335,7 +335,7 @@ let bind_spos_ordinals
       match (Norm.whnf e).elt with
       | HApp(s,f,e) -> happ no_pos s (recall f) (bind_all Any e)
       | HDef(_,e)   -> recall e.expr_def
-      | Func(t,a,b,l) -> func e.pos t l (bind_all (neg o) a) (recall b)
+      | Func(t,a,b,l,f) -> func e.pos t l f (bind_all (neg o) a) (recall b)
       | FixM(s, { elt = Conv},f,l) when o = Neg ->
          fixm e.pos s (new_ord ()) (bndr_name f)
               (fun x -> recall (bndr_subst f (mk_free s x))) (fn l)

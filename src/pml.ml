@@ -9,6 +9,8 @@ let _ = Sys.catch_break true
 (* Command line argument parsing. *)
 let files =
   let files = ref [] in
+  let compile = ref None in
+  let output = ref None in
 
   let anon_fun fn = files := fn :: !files in
   let usage_msg =
@@ -27,6 +29,21 @@ let files =
   in
 
   let spec =
+    [ ( "-c"
+      , Arg.String(fun fn -> compile := Some fn)
+      , "file Compile the given file to an executable." )
+    ; ( "-o"
+      , Arg.String(fun fn -> output := Some fn)
+      , "file Name of the executable (or of an LLVM file if it ends with \".ll\")." )
+    ; ( "--clang"
+      , Arg.Set_string Compile.clang
+      , "cmd C compiler and its options for the runtime." )
+    ]
+    @ List.map (fun o ->
+      ( o
+      , Arg.Unit(fun () -> Compile.level := o)
+      , " Level of optimisation." )) [ "-O0"; "-O1"; "-O2"; "-O3" ]
+    @
     [ ( "--log-file"
       , Arg.String(Log.with_file)
       , "file Write logs to the provided file." )
@@ -57,8 +74,8 @@ let files =
       , " Prints local configuration." )
     ; ( "--auto"
       , Typing. (
-        Arg.Tuple [Arg.Int (fun n -> default_auto_lvl.c <- n)
-                  ;Arg.Int (fun n -> default_auto_lvl.t <- n)
+        Arg.Tuple [Arg.Int (fun n -> default_auto_lvl.c <- Some n)
+                  ;Arg.Int (fun n -> default_auto_lvl.t <- Some n)
        ])
       , " Set the default level for automatic theorem proving. Two naturals: \
           maximum number of nested case analysis and number of let statement \
@@ -73,6 +90,13 @@ let files =
     ; ( "--no-memo"
       , Arg.Clear Typing.use_memo
       , " do not use memo when type_checking (for debugging pml only).")
+    ; ( "--check-flow"
+      , Arg.Set Flow.check
+      , " check the flow graph of values during evaluation.")
+    ; ( "--flow-limit"
+      , Arg.Set_int Flow.limit
+      , Printf.sprintf "n bound for the search of the types in the flow graph \
+                        (default %d)." !Flow.limit)
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in
@@ -80,7 +104,14 @@ let files =
 
   (* Run checks on files. *)
   Arg.parse spec anon_fun usage_msg;
-  let files = List.rev !files in
+  let files = match !compile with
+    | None    -> List.rev !files
+    | Some fn ->
+       let default = Filename.remove_extension fn ^ ".exe" in
+       Compile.output := Some (match !output with None -> default | Some fn -> fn);
+       verbose := Silent;
+       [fn]
+  in
 
   let check_ext fn =
     if not (Filename.check_suffix fn ".pml") then
@@ -131,6 +162,9 @@ let _ =
   | Parser.Unexpected_success(id) ->
      err_msg "A definition that should not type-check is accepted for";
      err_msg "  %s at %a" id.elt print_err_pos id.pos;
+  | Parser.Missing_warning(s) ->
+     err_msg "%a" print_err_pos s.pos;
+     err_msg "The definition does not print this warning.";
   | Typing.Bad_delim(t,msg) ->
      err_msg "%s" msg;
      err_msg "  %a at %a" Print.ex t print_err_pos t.pos;

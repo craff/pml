@@ -691,6 +691,10 @@ total, not those that appear afterward. With \dupml{set auto verbose}, or
 \dupml{set auto 0 1 verbose}, PML prints the proofs that it finds, and they can be
 copied in the file. This is stopped by \dupml{set auto silent}.
 
+When the needed level is not known, one can write \dupml{set auto ? ?}, or only one
+question mark: PML tries the levels by increasing sum and prints those that are
+sufficient, to replace the question marks.
+
 Here is an exemple that illustrates this. The following proof does not
 type-check.
 

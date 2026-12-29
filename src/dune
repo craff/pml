@@ -5,6 +5,8 @@
   (modes byte exe)
   (public_name pml)
   (modules :standard)
+  ; the hash of a function depends on its address, which must be the same for all runs
+  (link_flags (-ccopt -no-pie))
   (preprocess (per_module ((pps pacomb.ppx) parser)))
   (libraries unix bindlib pacomb))
 
@@ -14,3 +16,11 @@
     (echo "let path = [ String.trim \"") ; hack to remove newline.
     (run opam var lib)
     (echo "\" ^ \"/pml\"]\n")))))
+
+(rule
+  (targets runtime.ml)
+  (deps compiler/runtime.c)
+  (action (with-stdout-to runtime.ml (progn
+    (echo "let code = {runtime|")
+    (cat compiler/runtime.c)
+    (echo "|runtime}\n")))))

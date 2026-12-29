@@ -31,10 +31,10 @@
                        '("assert" "assume" "because" "bool" "by" "case" "check"
                          "close" "corec" "deduce" "def" "delim" "else" "eqns"
                          "false" "fix" "for" "force" "fun" "if" "infix"
-                         "include" "know" "lazy" "let" "of" "open" "print"
+                         "include" "know" "lazy" "let" "of" "open" "parallel" "print"
                          "qed" "rec" "restore" "save" "set" "show" "showing"
                          "sort" "such" "suppose" "take" "that" "true"
-                         "try_eval" "type" "use" "using" "val" "close"))
+                         "try_eval" "type" "use" "using" "val" "warning" "close"))
                       "\\>")
               'font-lock-keyword-face)
         (cons (concat "\\<"

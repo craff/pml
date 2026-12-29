@@ -91,6 +91,10 @@ let {eq_expr; eq_bndr } =
     in
     let eq_expr  e1 e2 = eq_expr oracle strict e1 e2 in
     let eq_bndr  b1 b2 = eq_bndr oracle strict b1 b2 in
+    let link : type a. a sort -> (a,p) bndr -> (a,p) bndr -> unit =
+      fun s b1 b2 -> if is_type_sort s then Flow.link (fst b1) (fst b2)
+    in
+    let flow f1 f2 = Flow.eq f1 f2; true in
     let eq_fix_schema sch1 sch2 =
       sch1.fsch_index = sch2.fsch_index
     in
@@ -198,25 +202,21 @@ let {eq_expr; eq_bndr } =
        Bindlib.eq_vars x1 x2
     | (HFun(s1,_,b1) , HFun(_,_,b2)  ) -> eq_bndr s1 b1 b2
     | (UVar(_,u1)    , UVar(_,u2)    ) ->
-       assert (u1.uvar_key >= 0);
-       if strict && u2.uvar_key >= 0 then u1.uvar_key = u2.uvar_key else
-         begin
-           if u1.uvar_key <> u2.uvar_key then
-             if not (uvar_occurs u2 e1) then (uvar_set u2 e1; true)
-             else false
-           else true
-         end
-    | (UVar(_,u1)    , _             ) when not strict ->
-       assert (u1.uvar_key >= 0);
+       if strict && u1.uvar_key >= 0 && u2.uvar_key >= 0 || u1.uvar_key = u2.uvar_key
+       then u1.uvar_key = u2.uvar_key
+       else if u1.uvar_key < 0 then (uvar_set u1 e2; true)
+       else (uvar_set u2 e1; true)
+    (* the variables with a negative key are only used by [Print], and are always set *)
+    | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 ->
        let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
          let b = Norm.whnf b in
          match b.elt with
          | Impl(c,e) when uvar_occurs_rel u1 c
            -> remove_occur_check e
-         | Func(tot,{elt = Memb(t,a)}, b, l) when uvar_occurs u1 t
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l)))
-         | Func(tot,{elt = Rest(a,c)}, b, l) when uvar_occurs_rel u1 c
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l)))
+         | Func(tot,{elt = Memb(t,a)}, b, l, f) when uvar_occurs u1 t
+           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
+         | Func(tot,{elt = Rest(a,c)}, b, l, f) when uvar_occurs_rel u1 c
+           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
          | _ -> b (* NOTE #48: more cases are possible *)
        in
        let e2 = remove_occur_check e2 in
@@ -229,8 +229,8 @@ let {eq_expr; eq_bndr } =
              remove_occur_check e
          | Memb(t,a) when uvar_occurs u2 t     ->
              remove_occur_check a
-         | Func(tot,{elt = Impl(c,a)}, b, l) when uvar_occurs_rel u2 c ->
-             remove_occur_check (Pos.none (Func(tot,a,b,l)))
+         | Func(tot,{elt = Impl(c,a)}, b, l, f) when uvar_occurs_rel u2 c ->
+             remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
          | _ -> b (* NOTE #48: more cases are possible *)
        in
        let e1 = remove_occur_check e1 in
@@ -262,23 +262,27 @@ let {eq_expr; eq_bndr } =
        eq_expr (Pos.none (HApp(s2,e1,Pos.none (Vari(s2,v))))) t
     | (HDef(_,d)     , _             ) -> eq_expr d.expr_def e2
     | (_             , HDef(_,d)     ) -> eq_expr e1 d.expr_def
-    | (Func(t1,a1,b1,l1), Func(t2,a2,b2,l2)) ->
+    | (ITag(_,i1)     , ITag(_,i2)     ) -> i1 = i2
+    | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) ->
        (if strict then Effect.know_eq else Effect.eq) t1 t2
-       && eq_expr a2 a1 && eq_expr b2 b1 && l1 = l2
-    | (DSum(m1)      , DSum(m2)      ) ->
+       && eq_expr a2 a1 && eq_expr b2 b1
+       && l1 = l2 && flow f1 f2
+    | (DSum(m1,f1)   , DSum(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
-    | (Prod(m1)      , Prod(m2)      ) ->
+        && flow f1 f2
+    | (Prod(m1,f1)   , Prod(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
+        && flow f1 f2
     | (Univ(s1,b1)   , Univ(s2,b2)   ) ->
         begin
           match eq_sort s1 s2 with
-          | Eq  -> eq_bndr s1 b1 b2
+          | Eq  -> eq_bndr s1 b1 b2 && (link s1 b1 b2; true)
           | NEq -> false
         end
     | (Exis(s1,b1)   , Exis(s2,b2)   ) ->
         begin
           match eq_sort s1 s2 with
-          | Eq  -> eq_bndr s1 b1 b2
+          | Eq  -> eq_bndr s1 b1 b2 && (link s1 b1 b2; true)
           | NEq -> false
         end
     | (FixM(s1,o1,b1,l1), FixM(s2,o2,b2,l2)) ->
@@ -319,15 +323,16 @@ let {eq_expr; eq_bndr } =
                 false
           end
     (* NOTE type annotation ignored. *)
-    | (LAbs(_,b1,l1) , LAbs(_,b2,l2) ) -> eq_bndr V b1 b2 && l1 = l2
+    | (LAbs(_,b1,l1) , LAbs(_,b2,l2) ) -> eq_bndr V b1 b2
+                                          && term_laz l1 = term_laz l2
     | (Cons(c1,v1)   , Cons(c2,v2)   ) -> c1.elt = c2.elt && eq_expr v1 v2
     | (Reco(m1)      , Reco(m2)      ) ->
         A.equal (fun (_,v1) (_,v2) -> eq_expr v1 v2) m1 m2
     | (Scis          , Scis          ) -> true
     | (VDef(d1)      , VDef(d2)      ) when d1 == d2
                                        -> true
-    | (VDef(d1)      , _             ) -> eq_expr d1.value_eras e2
-    | (_             , VDef(d2)      ) -> eq_expr e1 d2.value_eras
+    | (VDef(d1)      , _             ) -> eq_expr (Lazy.force d1.value_eras) e2
+    | (_             , VDef(d2)      ) -> eq_expr e1 (Lazy.force d2.value_eras)
     | (Valu(v1)      , Valu(v2)      ) -> eq_expr v1 v2
     | (Appl(t1,u1,_) , Appl(t2,u2,_) ) -> eq_expr t1 t2 && eq_expr u1 u2
     (* NOTE type annotation ignored. *)
@@ -453,7 +458,10 @@ let _ = feq_expr.eq <-
     let save = Log.get_enabled () in
     try
       Log.set_enabled "";
+      let (edges, links) = (!Flow.edges, !Flow.links) in
       let b = eq_expr e f in
+      if !Flow.edges != edges then UTimed.(Flow.edges := edges);
+      if !Flow.links != links then UTimed.(Flow.links := links);
       Log.set_enabled save;
       b
     with

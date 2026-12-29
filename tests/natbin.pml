@@ -244,5 +244,3 @@ val fact : natbin ⇒ natbin = fun n {
 }
 
 val test1 : ∀n∈natbin, fact n ≡ fact2 n = fun n { qed }
-
-val test2 : {} = print "fact(10) = "; println_nat (fact 10)

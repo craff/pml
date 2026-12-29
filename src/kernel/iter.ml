@@ -70,9 +70,9 @@ let iter : type a. iterator -> a ex loc -> unit
         | ITag(_,_)     -> ()
         | Goal(_,_,_)   -> ()
 
-        | Func(t,a,b,l) -> iter a; iter b
-        | Prod(m)       -> A.iter (fun _ (_,a) -> iter a) m
-        | DSum(m)       -> A.iter (fun _ (_,a) -> iter a) m
+        | Func(t,a,b,l,_) -> iter a; iter b
+        | Prod(m,_)     -> A.iter (fun _ (_,a) -> iter a) m
+        | DSum(m,_)     -> A.iter (fun _ (_,a) -> iter a) m
         | Univ(s,f)     -> biter s f
         | Exis(s,f)     -> biter s f
         | FixM(s,o,f,l) ->

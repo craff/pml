@@ -192,9 +192,14 @@ let get_args b names raws =
   (List.map (fun x -> gc ^ x) l1 @ List.map (Printf.sprintf "double %%%s.d") raws @ missing,
    fun () -> List.iter fn l2; List.iter real raws)
 
+(** The registers of the result of a function, or of a call. *)
+let result_registers kind pieces = match pieces with
+  | Some p -> registers p
+  | None   -> List.map (fun raw -> if raw then Integer else Address) (parts kind)
+
 (** Type of the result of a function, with the allocation pointer ? *)
-let result_type hp kind =
-  let l = List.map (fun raw -> if raw then "double" else gc) (parts kind) in
+let result_type ?pieces hp kind =
+  let l = List.map (fun r -> if r = Address then gc else "double") (result_registers kind pieces) in
   match if hp then "ptr" :: l else l with
   | [ty] -> ty
   | l    -> Printf.sprintf "{ %s }" (String.concat ", " l)
@@ -372,11 +377,27 @@ let print_llvm :
   let int v = set "ptrtoint %s %s to i64" gc v in
   let atomic v = set "trunc i64 %s to i1" (int v) in
   let own = has_hp f.name in
+  (* the blocks which do not exist, with their registers *)
+  let groups = Hashtbl.create 11 in
+  let group o = match o with Loc x -> Hashtbl.find_opt groups x | Cst _ -> None in
+  let value_piece (p, l) i = if i < p.values then List.nth l i else "null" in
+  let word_piece (p, l) i =
+    let rec fn j ws = match ws with
+      | []    -> "0"
+      | k::ws -> if k = i then List.nth l (p.values + 1 + j) else fn (j+1) ws
+    in
+    fn 0 p.words
+  in
+  let header_piece (p, l) = List.nth l p.values in
   let double n = set "bitcast i64 %s to double" n in
   let ret hp vs =
-    let ty = result_type own f.res in
-    let real raw v = if raw then "double " ^ double v else gc ^ " " ^ v in
-    let vs = List.map2 real (parts f.res) vs in
+    let ty = result_type ?pieces:f.pieces own f.res in
+    let real r v = match r with
+      | Address        -> gc ^ " " ^ v
+      | Integer        -> "double " ^ double v
+      | Hidden_address -> "double " ^ double (set "ptrtoint ptr %s to i64" (raw v))
+    in
+    let vs = List.map2 real (result_registers f.res f.pieces) vs in
     match if own then ("ptr " ^ hp) :: vs else vs with
     | [v] -> pr "  ret %s\n" v
     | vs  ->
@@ -404,27 +425,34 @@ let print_llvm :
         let p = set "getelementptr i64, ptr %s, i64 -1" (set "inttoptr i64 %s to ptr" w) in
         set "load atomic i64, ptr %s monotonic, align 8" p)
   in
-  let blocks_index v =
-    set "and i64 %s, %d" (set "lshr i64 %s, 32" (header v)) (1 lsl index_bits - 1) in
   let is_raw p = set "icmp slt i64 %s, 0" (int p) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
+  let index_in h = set "and i64 %s, %d" (set "lshr i64 %s, 32" h) (1 lsl index_bits - 1) in
+  let atomic_op env o = match group o with
+    | Some g -> set "xor i1 %s, true" (set "trunc i64 %s to i1" (header_piece g))
+    | None   -> atomic (value env o)
+  in
   let tag env t o =
-    let v = value env o in
+    let (atom, block) = match group o with
+      | Some g -> let h = header_piece g in
+                  ((fun () -> set "lshr i64 %s, 1" h), (fun () -> index_in h))
+      | None   -> let v = value env o in
+                  ((fun () -> atoms_index v), (fun () -> index_in (header v)))
+    in
     match t with
-    | Atoms_tag  -> atoms_index v
-    | Blocks_tag -> blocks_index v
-    | Any_tag    ->
-       choose (atomic v) "i64" (fun () -> atoms_index v) (fun () -> blocks_index v)
+    | Atoms_tag  -> atom ()
+    | Blocks_tag -> block ()
+    | Any_tag    -> choose (atomic_op env o) "i64" atom block
     | Same_tag n ->
-       let i = atoms_index v in
-       set "select i1 %s, i64 %s, i64 %d" (atomic v) i n
+       let i = atom () in
+       set "select i1 %s, i64 %s, i64 %d" (atomic_op env o) i n
   in
   let is_young v = set "call i1 @pml_young(ptr %s) #1" (raw v) in
   (* is the block [f.fresh] still in a minor heap? *)
   let young_key = "%young" in
   let test env t = match t with
-    | Atomic o       -> atomic (value env o)
-    | Block o        -> set "xor i1 %s, true" (atomic (value env o))
+    | Atomic o       -> atomic_op env o
+    | Block o        -> set "xor i1 %s, true" (atomic_op env o)
     | Has_tag(t,o,n,m) ->
        (* a bit is enough, and LLVM knows how to simplify this test *)
        let rec bit i = if (n lxor m) lsr i land 1 = 1 then i else bit (i + 1) in
@@ -459,29 +487,32 @@ let print_llvm :
     let args = if takes then ("ptr " ^ hp) :: args else args in
     let args = String.concat ", " args in
     let attr = match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0 in
-    let ty = result_type takes c.res in
+    let ty = result_type ?pieces:c.pieces takes c.res in
     (Printf.sprintf "%s %s(%s) #%d" ty fn args attr, takes)
   in
   (* the values are in the order of [parts] *)
   let result env hp (c : call) =
-    let kind = c.res in
+    let l = result_registers c.res c.pieces in
+    let (kind, pieces) = (c.res, c.pieces) in
     let (c, takes) = call next env hp c in
     let r = set "call %s" c in
-    let ty = result_type takes kind in
-    let nb = List.length (parts kind) in
-    let part i raw =
+    let ty = result_type ?pieces takes kind in
+    let part i reg =
       let i = if takes then i + 1 else i in
-      let v = if takes || nb > 1 then set "extractvalue %s %s, %d" ty r i else r in
-      if raw then set "bitcast double %s to i64" v
-      else v
+      let v = if takes || List.length l > 1 then set "extractvalue %s %s, %d" ty r i else r in
+      match reg with
+      | Address        -> v
+      | Integer        -> set "bitcast double %s to i64" v
+      | Hidden_address -> of_raw (set "inttoptr i64 %s to ptr" (set "bitcast double %s to i64" v))
     in
     let hp = if takes && own then set "extractvalue %s %s, 0" ty r else hp in
-    (hp, List.mapi part (parts kind))
+    (hp, List.mapi part l)
   in
   let operands env =
     List.map2 (fun raw o -> if raw then numb env o else value env o) in
   let rec emit env hp reserved join c = match c with
-    | Ret l              -> ret hp (operands env (parts f.res) l)
+    | Ret l              ->
+       ret hp (operands env (List.map ((=) Integer) (result_registers f.res f.pieces)) l)
     | Yield l            ->
        let j = match join with Some j -> j | None -> assert false in
        let vs = operands env j.raws_join l in
@@ -489,10 +520,10 @@ let print_llvm :
        pr "  br label %%%s\n" j.label
     | Tail c             ->
        let takes = match c.fn with Direct f -> has_hp f | _ -> true in
-       if takes = own && c.res = f.res then
+       if takes = own && c.res = f.res && c.pieces = f.pieces then
          let (c, _) = call f.name env hp c in
          let r = set "musttail call %s" c in
-         pr "  ret %s %s\n" (result_type own f.res) r
+         pr "  ret %s %s\n" (result_type ?pieces:f.pieces own f.res) r
        else
          let (hp, vs) = result env hp c in ret hp vs
     | Join(xs,c,d)       ->
@@ -691,8 +722,25 @@ let print_llvm :
          emit (M.add x p env) hp true join c
        in
        match i with
-       | Move(x,o)    -> bind x (value env o)
-       | Load(x,o,i)  -> bind x (load (value env o) i)
+       | Group(x,p,l) -> Hashtbl.replace groups x (p, List.map (fun y -> M.find y env) l); next env
+       | Header(x,size,index,l) ->
+          let add h (i,s,o) =
+            let n = match s with
+              | Repr.Number _ -> numb env o
+              | Atoms _       -> atoms_index (value env o)
+            in
+            let n = set "and i64 %s, %d" n (1 lsl Repr.bits s - 1) in
+            set "or i64 %s, %s" h (set "shl i64 %s, %d" n (32 + i))
+          in
+          bind x (List.fold_left add (string_of_int (word size (Values index))) l)
+       | Move(x,o)    ->
+          (match group o with
+           | Some g -> Hashtbl.replace groups x g; next env
+           | None   -> bind x (value env o))
+       | Load(x,o,i)  ->
+          bind x (match group o with
+                  | Some g -> value_piece g i
+                  | None   -> load (value env o) i)
        | Dyn(x,o,i)   ->
           let v = value env o in
           let size = set "and i64 %s, 1023" (set "lshr i64 %s, 8" (header v)) in
@@ -760,7 +808,9 @@ let print_llvm :
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
        | Box(x,o)   -> alloc x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o,i)   ->
-          bind x (set "load i64, %s %s" gc (field (value env o) (string_of_int i)))
+          bind x (match group o with
+                  | Some g -> word_piece g i
+                  | None   -> set "load i64, %s %s" gc (field (value env o) (string_of_int i)))
        | Dyn_raw(x,o,i) ->
           let v = value env o in
           let h = header v in
@@ -832,19 +882,22 @@ let print_llvm :
           let n = phi "i64" [(n1,l1); ("0",l4); (n3,l5)] in
           next (M.add x p (M.add y n env))
        | Load_small(x,o,i,s,atomic_) ->
-          let v = value env o in
+          let header () = match group o with
+            | Some g -> header_piece g
+            | None   -> header (value env o)
+          in
           let read () = match s with
             | Repr.Number k ->
-               let n = set "lshr i64 %s, %d" (header v) (32 + i) in
+               let n = set "lshr i64 %s, %d" (header ()) (32 + i) in
                let n = set "trunc i64 %s to i%d" n k.bits in
                set "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits n
             | Atoms n       ->
-               let c = set "lshr i64 %s, %d" (header v) (31 + i) in
+               let c = set "lshr i64 %s, %d" (header ()) (31 + i) in
                let c = set "or i64 %s, 1" (set "and i64 %s, %d" c (2 * (1 lsl n - 1))) in
                set "inttoptr i64 %s to %s" c gc
           in
           let (ty, none) = match s with Number _ -> ("i64", "0") | Atoms _ -> (gc, "null") in
-          bind x (if atomic_ then choose (atomic v) ty (fun () -> none) read else read ())
+          bind x (if atomic_ then choose (atomic_op env o) ty (fun () -> none) read else read ())
        | Size(x,k,a,b)  ->
           let (a, b) = (numb env a, numb env b) in
           let c = set "icmp %s i64 %s, %s" (if k.signed then "sgt" else "ugt") a b in
@@ -1003,7 +1056,7 @@ let print_llvm :
   let (args, start) = get_args b ps f.raws in
   let args = if own then "ptr %hp" :: args else args in
   pr "; %s\ndefine internal %s @%s(%s) %s#%d gc \"statepoint-example\" {\nentry:\n"
-    f.where (result_type own f.res) name (String.concat ", " args)
+    f.where (result_type ?pieces:f.pieces own f.res) name (String.concat ", " args)
     (if name = f.name then "" else "alwaysinline ") (if allocates f.name then 0 else 1);
   start ();
   let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty (ps @ f.raws) in

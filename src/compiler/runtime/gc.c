@@ -167,6 +167,7 @@ static void clean_tasks(thread *t) {
    the size of the heap that has just been filled, and [rate] the number of visited
    words divided by the number of allocated words. */
 static size_t trichotomy(thread *t, size_t size, double rate) {
+  size_t max = gc.nb == 2 && !t->keep ? 2 * gc.max : gc.max; /* there is no static heap */
   t->sizes[2] = t->sizes[1];
   t->sizes[1] = t->sizes[0];
   t->sizes[0].size = size;
@@ -189,8 +190,19 @@ static size_t trichotomy(thread *t, size_t size, double rate) {
     else s = h - b > b - l ? (h + b) / 2 : (b + l) / 2;
   }
   if (s < gc.min) s = gc.min;
-  if (s > gc.max) s = gc.max;
+  if (s > max) s = max;
   return s;
+}
+
+/* A block that survives once is kept in the static heap, because it may be dead at the next
+   collection. But it is then visited twice: if many blocks survive, the next collection
+   promotes them at once, except if the blocks kept by the last one are often dead.
+   [promoted] and [kept] are the numbers of words promoted and kept by this collection,
+   after the allocation of [size] words. */
+static void choose_mode(thread *t, size_t promoted, size_t kept, size_t size) {
+  int useless = !t->keep || t->kept < size / 8 || promoted * 2 > t->kept;
+  t->direct = useless && (t->keep ? kept : promoted) * 4 > size;
+  t->kept = t->keep ? kept : 0;
 }
 
 /* A thread that has seen the copy of a block must not use it before what it contains
@@ -226,7 +238,8 @@ static void start_copies(void) {
 static void collect(thread *t, size_t need) {
   double start = now();
   trace(self.id, 'G');
-  size_t from = t->hp - t->start, seen = self.seen;
+  size_t from = t->hp - t->start, seen = self.seen, promoted = self.promoted;
+  t->keep = gc.nb == 2 && !t->direct;
   long nb_tasks = 0;
   val tasks[TASKS];
   lock();
@@ -294,6 +307,8 @@ static void collect(thread *t, size_t need) {
   if (gc.dynamic && from >= t->size / 2)
     t->size = trichotomy(t, t->size,
                          (double)(self.seen - seen) * sizeof(val) / (from + 1));
+  promoted = self.promoted - promoted;
+  if (gc.nb == 2) choose_mode(t, promoted, self.seen - seen - promoted, from / sizeof(val));
   while (t->size < need) t->size *= 2;
   if (t->size > REGION) pml_abort("block too big");
   t->minors++;
@@ -302,11 +317,9 @@ static void collect(thread *t, size_t need) {
   self.counted = self.promoted;
   lock();
   for (long i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
-  int old = gc.nb == 2 ? t->static_ : t->active;
-  heaps.state[old] = RETIRED;
-  heaps.date[old] = heaps.clock++;
-  push(&heaps.retired, old);
-  if (gc.nb == 2) t->static_ = t->active;
+  if (t->static_ >= 0) retire(t->static_);
+  t->static_ = t->keep ? t->active : -1;
+  if (!t->keep) retire(t->active);
   t->horizon = NEVER;
   if (t->private)             /* the other threads could not take these tasks */
     for (long i = t->first; i < t->last && world.hungry; i++) wake_one();

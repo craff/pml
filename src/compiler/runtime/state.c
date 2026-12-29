@@ -180,6 +180,10 @@ struct thread {
   int alone;                  /* no other thread visits the same blocks */
   int collecting;             /* it collects the heaps of all the threads */
   struct { size_t size; double rate; } sizes[3]; /* the last collections */
+  /* see [choose_mode] */
+  int keep;                   /* the blocks of the active heap are not promoted */
+  size_t kept;                /* words of these blocks in the last collection */
+  int direct;                 /* the next collection will promote everything */
   long minors;
   size_t promoted, allocated, seen, max_minor;
   size_t counted;             /* part of [promoted] added to [major.used] */

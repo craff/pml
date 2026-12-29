@@ -28,11 +28,19 @@ static void shade(val v) {
 
 /* {5 Visit of the blocks} */
 
+/* The blocks are small: this is faster than [memcpy], and the barrier prevents the compiler
+   from calling it. */
+static inline void copy_words(val c, val v, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    F(c)[i] = F(v)[i];
+    __asm__("");
+  }
+}
+
 /* New address of [v], in a collection of the heaps of [t]. The blocks of the active
    heap do not move, except those that a block of the major heap contains: [deep].
    Only the result of a lazy value of the major heap may be in a minor heap. */
-static val visit(thread *t, val v, int deep) {
-  if (IS_ATOMIC(v) || !v) return v;
+static NOINLINE val visit_block(thread *t, val v, int deep) {
   if (!in_minor(v)) {
     if (gc.snapshot) mark(v);
     return v;
@@ -47,7 +55,7 @@ static val visit(thread *t, val v, int deep) {
       if (gc.snapshot) mark((val)w);
       return (val)w;
     }
-    if (!deep && gc.nb == 2 && heap_of(v) == t->active) {
+    if (!deep && t->keep && heap_of(v) == t->active) {
       if (w & MARK) return v;
       if (self.alone) W(v) = w | MARK;
       else if (!CAS(&W(v), &w, w | MARK)) continue;
@@ -61,7 +69,7 @@ static val visit(thread *t, val v, int deep) {
       val s = STATE(v);       /* read before the result */
       memcpy(c, v, n * sizeof(val));
       F(c)[1] = s;
-    } else memcpy(c, v, n * sizeof(val));
+    } else copy_words(c, v, n);
     if (self.alone) W(v) = (word)c;
     else {
       if (!CAS(&W(v), &w, (word)c)) { major_free(c, n); continue; }
@@ -71,6 +79,10 @@ static val visit(thread *t, val v, int deep) {
     push(&self.todo, (word)c);
     return c;
   }
+}
+static inline val visit(thread *t, val v, int deep) {
+  if (IS_ATOMIC(v) || !v || (!in_minor(v) && !gc.snapshot)) return v;
+  return visit_block(t, v, deep);
 }
 
 /* LLVM gives a table with the return address of each call where a GC is possible, the
@@ -243,7 +255,7 @@ static void visit_stack(thread *t, fiber *fib) {
     VALUES_OF(s, f.sp, x, *x = visit(t, *x, 0));
     f = caller(f, s, 0);
   }
-  fib->old_sp = gc.nb == 2 ? fib->seen_sp : 0;
+  fib->old_sp = t->keep ? fib->seen_sp : 0;
   fib->stride = 0;
   set_limit(fib, fib->last_frame, last);
 }
@@ -280,6 +292,13 @@ static void visit_blocks(thread *t, int deep) {
     if (!(w & 1)) w = LOAD(&W(w)); /* another thread has copied it */
     int minor = in_minor(v);
     self.seen += WSIZE(w) + 1;
+    if (KIND(w) == VALUES && !MASK(w)) {  /* most of the blocks */
+      for (size_t i = 0; i < NB_VALUES(w); i++) {
+        val x = LOAD(F(v) + i), y = visit(t, x, deep || !minor);
+        if (x != y) SET(F(v) + i, y);
+      }
+      continue;
+    }
     if (KIND(w) == CONT) {
       visit_cont(t, v, !minor);
       continue;

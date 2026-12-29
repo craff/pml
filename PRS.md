@@ -63,6 +63,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 57 | [#102](https://github.com/craff/pml/pull/102) | Parallel programs of Sandmark, and arrays without bounds tests | `compiler/array-copies` (#101) | +588 −1 |
 | 58 | [#103](https://github.com/craff/pml/pull/103) | Higher order functions are copied at each application | `bench/sandmark` (#102) | +324 −69 |
 | 59 | [#104](https://github.com/craff/pml/pull/104) | Matrices in a single array, which change in place | `compiler/hof-copies` (#103) | +345 −22 |
+| 60 | [#105](https://github.com/craff/pml/pull/105) | A function given as an argument does not read its variables after the call | `lib/matrix` (#104) | +262 −54 |
 
 ## Branches to delete
 

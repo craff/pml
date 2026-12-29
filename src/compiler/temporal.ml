@@ -149,6 +149,34 @@ let threads = "|[]"
 (** The result of a lazy value, which is the same each time that we ask for it. *)
 let forced = "()[]"
 
+(** The argument of a constructor [C] has the name [C[]]. The names [C[].x] are the fields
+    that are read in this argument: it is often a record in the same block. If the argument
+    has another constructor [D], the fields inside have the same name [C[].D[].a field]. *)
+let is_argument l = l <> forced && l <> threads && l.[String.length l - 1] = ']'
+let is_inside l = String.contains l '.'
+let all_fields = "a field"
+let inside l s =
+  let fn x = match String.index_opt x '.' with
+    | None   -> l ^ "." ^ x
+    | Some i -> l ^ "." ^ String.sub x 0 (i+1) ^ all_fields
+  in
+  S.map fn s
+
+(** Instead of a field, for a use of the value that reads nothing. *)
+let name = "&"
+
+(** Is this field in the set ? *)
+let mem_field l s = S.mem l s || S.mem all_fields s
+
+(** The fields of this argument which are in a set. *)
+let of_argument l s =
+  let p = l ^ "." in
+  let n = String.length p in
+  let fn x = if String.length x > n && String.sub x 0 n = p
+             then Some (String.sub x n (String.length x - n)) else None in
+  let r = S.filter_map fn s in
+  if S.mem all_fields s then S.add all_fields r else r
+
 (** {5 Points and uses of a program} *)
 
 (** Such a value is not changed in the loop, but the other threads do not see it. *)
@@ -389,7 +417,18 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match v with
         | Var y -> List.iter (fun (_,_,_,_,p) -> set_origin (I.find y.id env) p) bs
         | _     -> ());
-       let one (i,_,x,t,p) =
+       (* [v] is not a block in the branch of a constructor without argument *)
+       let is_atom c =
+         let args k = match k with
+           | Flow.Con(_,c') when c = c' -> Hashtbl.find_all info.cons k
+           | _                          -> []
+         in
+         List.for_all ((=) None) (List.concat_map args cs) in
+       let one (i,c,x,t,p) =
+         let env = match v with
+           | Var y when is_atom c -> let q = point () in q.shape <- Other; I.add y.id q env
+           | _                    -> env
+         in
          term fn (I.add x.id p env) ((id,i)::branch) stop loc dest t
        in
        List.iter one bs
@@ -465,7 +504,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
 
 (** Fields read by a use, before its end and after. *)
 let read_now u =
-  let now = List.fold_left (fun s (l,_,_) -> S.add l s) S.empty u.reads in
+  let add s (l,_,q) = S.add l (if is_argument l then S.union (inside l q.now) s else s) in
+  let now = List.fold_left add S.empty u.reads in
   let now = if u.writes = None then now else S.add write now in
   let fn s p = if u.call || p.name then S.union (S.map (above u.part) p.now) s else s in
   List.fold_left fn now u.targets
@@ -473,6 +513,8 @@ let read_now u =
 let read_later u =
   let fn s p = S.union p.later (if u.call || p.name then s else S.union p.now s) in
   let s = S.map (above u.part) (List.fold_left fn S.empty u.targets) in
+  let add s (l,_,q) = if is_argument l then S.union (inside l q.later) s else s in
+  let s = List.fold_left add s u.reads in
   if u.task then S.add threads s else s
 
 let any p = S.union p.now p.later
@@ -491,6 +533,8 @@ let rec read_after (u : use) (v : use) =
       List.fold_left use (S.union (S.inter p.later (S.of_list [thread; threads])) s) p.uses
     in
     let s = S.map (above v.part) (List.fold_left point S.empty v.targets) in
+    let argument s (l,_,q) = if is_argument l then S.union (inside l (point S.empty q)) s else s in
+    let s = List.fold_left argument s v.reads in
     (* a task may be copying the block *)
     if v.task then S.add thread (S.add threads s) else s
 
@@ -498,20 +542,24 @@ let rec read_after (u : use) (v : use) =
     the end of the function without [u]. *)
 let rec read_kept ?u v =
   let fn s (l,_,q) =
-    let alive w =
+    let alive s w =
       let (possible, after) = match u with
         | None   -> (true, false)
         | Some u -> (compatible u.branch w.branch, w.at >= u.at)
       in
-      possible
-      && (after || not (S.is_empty (read_later w) && S.is_empty (read_kept ?u w)))
+      if not possible then s else
+        let s = S.union (read_later w) (S.union (read_kept ?u w) s) in
+        if after then S.add name (S.union (read_now w) s) else s
     in
-    let far = q.origin = None && not (S.is_empty (any q)) in
-    if far || List.exists alive q.uses then S.add l s else s
+    let read = List.fold_left alive S.empty q.uses in
+    let read = if q.origin = None then S.union (any q) read else read in
+    if S.is_empty read then s else
+      S.add l (if is_argument l then S.union (inside l (S.remove name read)) s else s)
   in
   let s = List.fold_left fn S.empty v.reads in
   if v.call then List.fold_left (fun s p -> S.union p.kept s) s v.targets else s
 
+let names late = S.of_seq (Seq.map fst (M.to_seq late))
 let union_why = M.union (fun _ w _ -> Some w)
 
 (** Fields of a value of [p] read elsewhere after its use [u], and those with a value that
@@ -533,12 +581,14 @@ let elsewhere : point -> use -> why M.t * S.t = fun p u ->
     match p.origin with
     | None   -> (late, others)
     | Some o ->
-       let (_, fs) = view o.parent o.read in
+       let (after, fs) = view o.parent o.read in
        let visited = S.mem thread fs || S.mem threads fs in
-       if not (S.mem o.field fs || visited) then (late, others) else
-         let s = List.fold_left (fun s r -> S.union s (any r)) S.empty o.from in
+       if not (mem_field o.field fs || visited) then (late, others) else
+         let (s, kept) =
+           if is_argument o.field then (of_argument o.field (names after), of_argument o.field fs)
+           else let s = List.fold_left (fun s r -> S.union s (any r)) S.empty o.from in (s, s) in
          let s = if visited then S.add thread (S.add threads s) else s in
-         (S.fold (add o.read) s late, S.union s others)
+         (S.fold (add o.read) s late, S.union s (S.union kept others))
   in
   view p u
 
@@ -601,12 +651,13 @@ let propagate : point list -> unit = fun points ->
       let field (l,from,q) =
         (* the same field may be read elsewhere: the other uses of [p] are examined
            later if [q] has an origin *)
-        let others = if q.origin = None then others else p.others in
-        let s = if S.mem l others then
-            List.fold_left (fun s r -> S.union s (any r)) S.empty from
-          else S.empty
+        let (late, others) = if q.origin = None then (late, others) else (p.late, p.others) in
+        let (s, kept) =
+          if is_argument l then (of_argument l (names late), of_argument l others)
+          else if not (mem_field l others) then (S.empty, S.empty)
+          else let s = List.fold_left (fun s r -> S.union s (any r)) S.empty from in (s, s)
         in
-        give q (M.of_seq (Seq.map (fun l -> (l, (u.loc, u.loc))) (S.to_seq s))) s shared
+        give q (M.of_seq (Seq.map (fun l -> (l, (u.loc, u.loc))) (S.to_seq s))) kept shared
           Nothing
       in
       List.iter field u.reads
@@ -626,7 +677,7 @@ let analyse : all:bool -> info -> calls
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
-    is_elements l || not (is_write l) && l <> thread && l.[String.length l - 1] <> ']'
+    is_elements l || is_inside l || l = all_fields || not (is_write l) && l <> thread && l.[String.length l - 1] <> ']'
     && List.mem (Layout.field info.layout c.node l) changes
   in
   let use c p changes =

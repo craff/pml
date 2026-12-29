@@ -53,57 +53,12 @@ In this order. Each one only shows its own changes, compared to its base.
 | 47 | [#92](https://github.com/craff/pml/pull/92) | update young r t | `fix/foreign-update` (#91) | +211 −14 |
 | 48 | [#93](https://github.com/craff/pml/pull/93) | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |
 | 49 | [#94](https://github.com/craff/pml/pull/94) | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +591 −14 |
-| 50 | [#95](https://github.com/craff/pml/pull/95) | Valeurs calculées à la compilation | `bench/with-c` (#94) | +467 −80 |
+| 50 | [#95](https://github.com/craff/pml/pull/95) | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
+| 51 | [#96](https://github.com/craff/pml/pull/96) | Récursion sur les entiers machine | `compiler/constants` (#95) | +77 −97 |
 
 ## Branches to delete
 
 No open PR uses them. Then `git fetch --prune` removes the local copies of their names.
-
-Merged in master:
-
-```sh
-git push origin --delete \
-  auto/dpll \
-  auto/hopeless \
-  auto/result-last \
-  auto/show \
-  auto/unknown \
-  compiler/llvm \
-  fix/clock \
-  fix/error-position \
-  fix/get-orig \
-  fix/infix-args \
-  fix/log-hash \
-  fix/macro-unreachable \
-  fix/paren-ambiguity \
-  fix/qed-retry \
-  fix/string-blanks \
-  fix/tree23 \
-  fix/tree23-proof \
-  flot/graph \
-  kernel/cycle-test \
-  parallel/lwt \
-  parallel/pi \
-  reals/series \
-  test/ramsey-ac \
-  test/toplevel-effects \
-  tests/warnings \
-  typing/can-infer \
-  typing/hash-ptr \
-  typing/reproducible
-```
-
-Dead: their PR was closed without a merge.
-
-```sh
-git push origin --delete \
-  auto/weak-first \
-  fix/learn-value \
-  flot/func \
-  flot/variance \
-  gc/design \
-  llvm/backend
-```
 
 Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`.
 

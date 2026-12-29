@@ -121,7 +121,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
 (** {5 Records written in the block of an old one} *)
 
 let position_of k =
-  let (fn, p) = position (match k with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0)) in
+  let (fn, p) = position (Annots.loc k) in
   Printf.sprintf "%s:%s" fn p
 
 (** Number of bits for the index of a constructor. *)
@@ -225,6 +225,59 @@ let updates info consts =
     if List.mem true (List.map error results) then exit 1;
     reuses results
 
+(** {5 Annotations} *)
+
+let rec iter_calls : (bool -> call -> unit) -> code -> unit = fun fn c -> match c with
+  | Tail c           -> fn true c
+  | Seq(Call(_,c0),c) -> fn false c0; iter_calls fn c
+  | Seq(_,c)         -> iter_calls fn c
+  | Join(_,c,d)      -> iter_calls fn c; iter_calls fn d
+  | _                -> List.iter (iter_calls fn) (branches c)
+
+(** Check the annotations of the calls, before [Modcons.transform], and after for the
+    result. *)
+let check_calls : info -> low_fun list -> low_fun list -> unit = fun info funs ->
+  let has a (c : call) = Annots.has info.annots a c.from in
+  let error (c : call) msg = Annots.error info.annots (position_of (Ann (Annots.loc c.from))) msg in
+  let before is_tail c =
+    if has "tail" c && not is_tail then error c "#tail, but this is not a tail call" in
+  List.iter (fun f -> iter_calls before f.code) funs;
+  fun after ->
+    let source f = match f.origin with Some g -> g | None -> f.name in
+    let check f is_tail c =
+      if not is_tail && has "tail" c then
+        error c "#tail, but the function fills a constructor after this call: see #tailcons";
+      if not is_tail && has "tailcons" c then
+        error c ("#tailcons, but this call is not a jump: " ^ Modcons.reason funs (source f) c)
+    in
+    List.iter (fun f -> iter_calls (check f) f.code) after
+
+(** Check the annotations [#loop] and [#erased] of the functions, from their
+    λ-abstractions. *)
+let check_functions : info -> (string, lam list) Hashtbl.t -> low_fun list -> unit =
+  fun info sources funs ->
+    let check f =
+      let name = match f.origin with Some g -> g | None -> f.name in
+      match Hashtbl.find_opt sources name with
+      | None    -> ()
+      | Some ls ->
+         let error (l : lam) = Annots.error info.annots (position_of (Ann (Annots.loc l.node))) in
+         let erased (l : lam) =
+           if Annots.has info.annots "erased" l.node && uses (vname l.arg) f.code then
+             error l (Printf.sprintf "#erased, but %s uses %s" l.fun_name l.arg.name)
+         in
+         List.iter erased ls;
+         let l = List.hd ls in
+         let loop is_tail (c : call) = match c.fn with
+           | Direct g when not is_tail && c.from <> Flow.Non && g = name ->
+              error l (Printf.sprintf "#loop, but the call at %s is not a jump: %s"
+                         (position_of (Ann (Annots.loc c.from))) (Modcons.reason funs name c))
+           | _ -> ()
+         in
+         if Annots.has info.annots "loop" l.node then iter_calls loop f.code
+    in
+    List.iter check funs
+
 (** {5 From terms to low level code} *)
 
 (** What to do with the result of a term. *)
@@ -252,6 +305,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* functions already translated, and constant closures that are used *)
   let done_ = Hashtbl.create 101 in
   let funs = ref [] in
+  let sources = Hashtbl.create 101 in    (* λ-abstractions of the functions *)
   let closures = Hashtbl.create 101 in
   (* true if there is a block in scope whose fields are not known yet *)
   let filling = ref false in
@@ -310,12 +364,15 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Num(kd,n)       -> k (const (CNum(kd,n)))
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
+       if Annots.has info.annots "const" c then not_const c;
        let n = if constrs.tagged c then n else 0 in
        (match (v, c) with
         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
            record (x ()) v r n fs k
         | _ -> let (size, p) = con_arg c in block (x ()) n size [(p,v)] k)
-    | Rec(r,fs)       -> record (x ()) v r 0 fs k
+    | Rec(r,fs)       ->
+       if Annots.has info.annots "const" r then not_const r;
+       record (x ()) v r 0 fs k
     | Tab(i,kd,n,l)   -> literal (x ()) (repr.array i) kd n l k
     | Lam l           -> closure (x ()) (arity l.node) l k
 
@@ -339,6 +396,11 @@ let print : info -> out_channel -> unit = fun info ch ->
              fill y (List.filter (fun (p,_) -> changed p) others) (Yield [Loc y])) in
            Join([(x,false)], If([(Young o, write)],
              new_block z index (blocks.sizes r) fs others (Yield [Loc z])), k (Loc x))))
+
+  and not_const k =
+    if !Constants.max_size > 0 then Annots.error info.annots (position_of (Ann (Annots.loc k)))
+      ("#const, but this value is not computed by the compiler: it uses a variable, it is not \
+        pure, or it is too big (see the option --constants)")
 
   (* The fields are computed before the allocation, except in [fix]. *)
   and block x index size fs k =
@@ -530,14 +592,15 @@ let print : info -> out_channel -> unit = fun info ch ->
           let done_ = (Done (Loc "env"), get) in
           if l.laz = NoLz then code else
             let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; res = Repr.Word
-                       ; alloc = `Yes } in
+                       ; from = Flow.Non; alloc = `Yes } in
             If([done_; (Taken (Loc "env"), Tail wait)], code)
         in
         let closed = if closed l then Some (clos_expr l) else None in
         let names raw = List.map fst (List.filter (fun (_,r) -> r = raw) params) in
+        Hashtbl.replace sources (code_name l) ls;
         funs := { name = code_name l; params = names false; raws = names true; res
                 ; where; code
-                ; env = not (direct l); closed; lazy_ = l.laz; callcc = not (info.no_callcc last.node); fresh = None } :: !funs
+                ; env = not (direct l); closed; lazy_ = l.laz; callcc = not (info.no_callcc last.node); fresh = None; origin = None } :: !funs
       end
 
   (* The function with the closure as last argument. *)
@@ -553,6 +616,11 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Appl(t,args) -> apply k t args
     | Let(y,t,Valu(Var z)) when y == z && y.const = None -> term k t
     | Let(y,t,u)   ->
+       let is_value = match t with Valu _ -> true | _ -> false in
+       (match List.assq_opt y !(info.erased) with
+        | Some l when used y || not (is_value || y.const <> None) ->
+           Annots.error info.annots (position_of l) ("#erased, but the program computes " ^ y.name)
+        | _ -> ());
        let u () = term k u in
        if y.const <> None then (constant t; u ())
        else if used y then
@@ -607,7 +675,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
        values [v; z] (fun os ->
          numbers [List.hd os] (fun raws ->
-           result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; alloc = `Yes }))
+           result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; from = Flow.Non; alloc = `Yes }))
     | Arr(i,kd,o,vs,node) -> array k i kd o vs node
     | Fail s       -> Abort s
 
@@ -759,14 +827,14 @@ let print : info -> out_channel -> unit = fun info ch ->
                      prim Prim.Add [Loc i; one] (fun i ->
                        prim Prim.Sub [Loc m; one] (fun m ->
                          Tail { fn = Direct g; args = [arr; Loc (vname f)]; raws = [j; i; m]
-                              ; res = Word; alloc = `Yes }))))))
+                              ; res = Word; from = Flow.Non; alloc = `Yes }))))))
              in
              ([arr; vname f], [j; i; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
            in
            Seq(Size(n, kd, lo, hi),
              build k a (Index kd) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f]; raws = [zero; lo; Loc n]
-               ; res = Word; alloc = `Yes })))
+               ; res = Word; from = Flow.Non; alloc = `Yes })))
       | (Map, [f;t])            ->
          let b = repr.array (-i) in
          let n = temp () in
@@ -788,7 +856,7 @@ let print : info -> out_channel -> unit = fun info ch ->
                  prim Prim.Add [Loc j; one] (fun j ->
                    prim Prim.Sub [Loc m; one] (fun m ->
                      Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
-                          ; raws = [j; m]; res = Word; alloc = `Yes })))))
+                          ; raws = [j; m]; res = Word; from = Flow.Non; alloc = `Yes })))))
            in
            ([arr; vname f; src], [j; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
          in
@@ -796,7 +864,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            Seq(Length(n, t),
              build k b (index t) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f; t]; raws = [zero; Loc n]
-               ; res = Word; alloc = `Yes })))
+               ; res = Word; from = Flow.Non; alloc = `Yes })))
       | _                       -> assert false)
 
   (* Build an array with a loop. If the representation is not known, the loop allocates
@@ -831,7 +899,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         let (params, raws, code) = f g (temp ()) (new_var "f") in
         boxed := fst old; mixed := snd old;
         funs := { name = g; params; raws; res = Word; env = false; where = g; code
-                ; closed = None; lazy_ = NoLz; callcc = true; fresh = None } :: !funs
+                ; closed = None; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs
       end;
     g
 
@@ -846,15 +914,15 @@ let print : info -> out_channel -> unit = fun info ch ->
     let one = Cst (CNum(Prim.u64, 1L)) in
     let loop = valu s (fun s ->
       Seq(Prim(m, Prim.u64, Prim.Sub, [Loc n; one], None),
-      Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; alloc = `Yes }))
+      Tail { fn = Direct f; args = [s]; raws = [Loc m]; res = Word; from = Flow.Non; alloc = `Yes }))
     in
     let code = If([(Zero (Loc n), Ret [Loc (vname y)])], loop) in
     funs := { name = f; params = [vname y]; raws = [n]; res = Word; env = false; where = f; code
-            ; closed = None; lazy_ = NoLz; callcc = true; fresh = None } :: !funs
+            ; closed = None; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs
 
   and call k fn l o =
     let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; res = Repr.Word
-            ; alloc = `Yes } in
+            ; from = Flow.Non; alloc = `Yes } in
     result k (repr.inner l) c
 
   (* The result of a call, which may be of this kind. *)
@@ -905,6 +973,8 @@ let print : info -> out_channel -> unit = fun info ch ->
 
   (* The arguments are evaluated from right to left, then the function. *)
   and apply k t args =
+    let last = fst (List.nth args (List.length args - 1)) in
+    if Annots.has info.annots "const" last then not_const last;
     let rec eval args acc k = match args with
       | []        -> k acc
       | (n,u)::l  -> term (Bind(None, repr.arg n, fun o -> eval l ((n,o)::acc) k)) u
@@ -919,7 +989,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let last = fst (List.nth now (List.length now - 1)) in
       let kinds = limit_raws (List.map (fun (k,_) -> repr.arg k) now) in
       operands (List.combine kinds (List.map snd now)) (fun args raws ->
-      let call fn args alloc = { fn; args; raws; res = repr.result last; alloc } in
+      let call fn args alloc = { fn; args; raws; res = repr.result last; from = last; alloc } in
       let next c =
         if later = [] then result k (repr.value last) c else
           let x = temp () in
@@ -952,6 +1022,9 @@ let print : info -> out_channel -> unit = fun info ch ->
            k (raw false @ args) (raw true @ raws)))
 
   and case k c o bs =
+    if Annots.has info.annots "erased" c && List.length bs > 1 then
+      Annots.error info.annots (position_of (Ann (Annots.loc c)))
+        "#erased, but the program needs this case analysis";
     match (k, bs) with
     | (Bind(x,kind,f), _::_::_) ->
        let x = match x with Some x -> x | None -> temp () in
@@ -1010,7 +1083,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       let name = Printf.sprintf "init_%s" g.gname in
       let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
       funs := { name; params = []; raws = []; res = Repr.Word; env = false; where; code; closed = None
-              ; lazy_ = NoLz; callcc = true; fresh = None } :: !funs;
+              ; lazy_ = NoLz; callcc = true; fresh = None; origin = None } :: !funs;
       main := (glob_expr g, name) :: !main
     in
     List.iter (fun g -> if g.gconst <> None then constant g.gterm else set g) defs
@@ -1027,7 +1100,11 @@ let print : info -> out_channel -> unit = fun info ch ->
     let allocates = allocating funs in
     List.map (fun f -> { f with code = sink allocates f.code }) funs
   in
-  let funs = Modcons.transform (sink_all funs) in
+  let funs = sink_all funs in
+  let annots = check_calls info funs in
+  let funs = Modcons.transform funs in
+  annots funs; check_functions info sources funs;
+  Annots.finish info.annots;
   let allocates = allocating funs in
   let is_env f = List.exists (fun g -> g.name = f && g.env) funs in
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in

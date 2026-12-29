@@ -148,6 +148,8 @@ type info =
   ; youngs : valu list ref (** those of [update young] *)
   ; values : (Flow.t, valu * const) Hashtbl.t
   (** constructions which are constants, from their nodes: see [value_const] *)
+  ; annots : Annots.t (** annotations in the source *)
+  ; erased : (var * Flow.t) list ref (** local variables with [#erased] *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 
 (** The constant for this construction, if the compiler builds it. *)
@@ -324,13 +326,14 @@ and appl info env args t = match t with
             | _                                        -> ()
           in
           add [y] t; close lets t
-       | (TValu(VLAbs(_,b)), (_,u)::args) ->
+       | (TValu(VLAbs(l,b)), (_,u)::args) ->
           let (x, t) = unbind b in
           (match u with
            | Valu(Var y) when operation ->
               redex ~operation ((uid_of x, y) :: env) lets args t
            | _           ->
               let y = new_var (name_of x) in
+              if Annots.has info.annots "erased" l then info.erased := (y, l) :: !(info.erased);
               redex ~operation ((uid_of x, y) :: env) ((y,u) :: lets) args t)
        | (TAppl(k,t,u), args) when operation ->
           redex ~operation env lets ((k, term info env u) :: args) t

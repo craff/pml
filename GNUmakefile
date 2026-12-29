@@ -50,6 +50,7 @@ tests: lib $(TEST_FILES)
 .PHONY: compile_tests
 compile_tests: tests
 	tests/compile.sh tests/compute/*.pml
+	tests/annotations.sh
 
 .PHONY: all
 all: lib tests book_tests

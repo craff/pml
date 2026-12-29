@@ -59,6 +59,17 @@ A program can be compiled to an executable with `pml -c main.pml -o main.exe`
 x86-64 or ARM 64 bits: `clang`, `opt`, `llc` and `llvm-link` are called with `-O2`, or
 with one of the options `-O0` to `-O3` of `pml`.
 
+Annotations check that the compiler produces the expected code. They never change the result, but
+the program is refused if one of them is false:
+
+- `#tail f x`: this call is a tail call;
+- `x :: #tailcons f y`: the same, under constructors. The type of `f` must forbid the
+  continuations (`⇒` or `⇏`);
+- `val rec #loop f : …`: all the calls of `f` in its own code are jumps;
+- `fun #erased x { … }`, `let #erased x = …;`, `case #erased x { … }`: this argument, this
+  variable or this case analysis is only for the proofs;
+- `#const f x`: this value is computed by the compiler.
+
 Organization of the repository
 ------------------------------
 

@@ -77,8 +77,10 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   Layout.log layout;
   let tbl () = Hashtbl.create 1001 in
   let copies = tbl () in
-  let users k =
-    Hashtbl.find_all copies k @ List.filter (Hashtbl.mem live.nodes) (users k) in
+  let users k = match Hashtbl.find_all copies k with
+    | [] -> List.filter (Hashtbl.mem live.nodes) (users k)
+    | l  -> l
+  in
   let safe = tbl () in
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []

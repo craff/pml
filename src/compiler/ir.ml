@@ -151,7 +151,7 @@ type info =
   ; annots : Annots.t (** annotations in the source *)
   ; erased : (var * Flow.t) list ref (** local variables with [#erased] *)
   ; copies : (Flow.t, Flow.t) Hashtbl.t
-  (** applications made by the copy of an operation, for this function *)
+  (** application of this function by the copy of an operation: this is its only use *)
   ; locals : (var * lam) list ref (** functions given to these copies *)
   ; no_callcc : Flow.t -> bool (** functions that do not use continuations, by typing *) }
 
@@ -291,7 +291,7 @@ and term info env t : term = match t with
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
 (* The application of the function of [array_init] or [array_map]. If we know this function,
-   the node is new: the other uses of the same operation have other functions. *)
+   it is only used here, and the node is new. *)
 and array_app info p o vs =
   let f = match (o, vs) with
     | (Prim.Init, [_;_;f]) | (Prim.Map, [f;_]) -> f
@@ -471,7 +471,10 @@ let rec depth l = match l.body with
 type calls =
   { arity : Flow.t -> int       (** number of arguments taken together *)
   ; funs  : Flow.t -> lam list  (** all the functions of an application *)
-  ; known : Flow.t -> lam option (** the function, if there is only one *) }
+  ; known : Flow.t -> lam option (** the function, if there is only one *)
+  ; by_address : lam -> bool
+  (** Is the address of the code read in the closure ? Otherwise it is not written: LLVM can
+      inline a function which is only called once if its address is not used. *) }
 
 (** Representative of the connected component of a node. *)
 let components : ('a * 'a) list -> 'a -> 'a = fun links ->
@@ -526,4 +529,8 @@ let calls : info -> calls = fun info ->
     List.concat_map (Hashtbl.find_all info.lams) (Hashtbl.find_all funs a)
   in
   let known a = match funs a with [l] -> Some l | _ -> None in
-  { arity = (fun k -> Hashtbl.find mins (repr k)); funs; known }
+  let by_address l =
+    let apps = List.filter (Hashtbl.mem info.apps) (info.users l.node) in
+    l.laz <> NoLz || l.node = Flow.Non || List.exists (fun a -> known a = None) apps
+  in
+  { arity = (fun k -> Hashtbl.find mins (repr k)); funs; known; by_address }

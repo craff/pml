@@ -11,11 +11,14 @@ val get : perm ⇒ uint64 ⇒ uint64 = fun t i { if inside t i { array_get t i }
 val put : perm ⇒ uint64 ⇒ uint64 ⇒ perm = fun t i x {
   if inside t i { array_update t i x } else { t } }
 
+// The loops stop at an index which is not in the array: there is one test for each index.
 // Copy the elements before [d].
 val rec #loop copy : ∀o, sized64⟨o⟩ ⇒ perm ⇒ perm ⇒ perm = fun d t u {
   case d {
     0u64 → u
-    i + 1u64 → copy i t (put u i.int (get t i.int))
+    d + 1u64 →
+      let i = d.int;
+      if inside t i && inside u i { copy d t (array_update u i (array_get t i)) } else { u }
   }
 }
 // Reverse the elements between [i] and [j], with [d] exchanges.
@@ -23,8 +26,11 @@ val rec #loop reverse : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ perm ⇒ 
   case d {
     0u64 → t
     d + 1u64 →
-      let x = get t i; let y = get t j;
-      reverse d (i + 1u64) (j - 1u64) (put (put t i y) j x)
+      if inside t i && inside t j {
+        let x = array_get t i; let y = array_get t j;
+        use inside_set t i y j;
+        reverse d (i + 1u64) (j - 1u64) (array_update (array_update t i y) j x)
+      } else { t }
   }
 }
 type flipped = { count : uint64 ; perm : perm }
@@ -42,7 +48,9 @@ val rec #loop flips : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ perm ⇒ flipped = fun
 val rec #loop shift : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 ⇒ perm ⇒ perm = fun d i x t {
   case d {
     0u64 → put t i x
-    d + 1u64 → let j = i + 1u64; shift d j x (put t i (get t j))
+    d + 1u64 →
+      let j = i + 1u64;
+      if inside t i && inside t j { shift d j x (array_update t i (array_get t j)) } else { t }
   }
 }
 

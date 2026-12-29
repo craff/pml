@@ -39,6 +39,13 @@ all_keys = [(i, j) for i, s in enumerate(series) for j in range(len(s[3]))]
 def keys(n):
     return [k for k in all_keys if series[k[0]][0] != "C" or os.path.exists(f"bench/{n}.c")]
 
+def progress(msg):
+    """The current step, on a single line of the terminal."""
+    if sys.stderr.isatty():
+        print(f"\r\033[K{msg}", end="", file=sys.stderr, flush=True)
+    elif msg:
+        print(msg, file=sys.stderr, flush=True)
+
 def run(exe):
     with tempfile.TemporaryFile() as out:
         pid = subprocess.Popen([exe], stdout=out, env=env)
@@ -56,13 +63,15 @@ with tempfile.TemporaryDirectory() as tmp:
         for k in keys(n):
             with open(f"bench/{n}.ml") as src, open(exe(n, k) + ".ml", "w") as dst:
                 dst.write(src.read())
+            progress(f"[{names.index(n) + 1}/{len(names)}] compiling {n}: {series[k[0]][3][k[1]][0]}")
             r = subprocess.run(series[k[0]][3][k[1]][1](n, exe(n, k)),
                                capture_output=True, text=True)
             if r.returncode:
                 sys.exit(r.stderr)
     # the versions alternate, in case the speed of the machine changes
-    for _ in range(args.runs):
+    for i in range(args.runs):
         for n in names:
+            progress(f"run {i + 1}/{args.runs} [{names.index(n) + 1}/{len(names)}] {n}")
             results = set()
             for k in keys(n):
                 t, out = run(exe(n, k))
@@ -71,6 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if len(results) > 1:
                 sys.exit(f"{n}: the results are different")
 
+progress("")
 for n in names:
     print(f"{n:12}", "  ".join(f"{series[i][3][j][0]}: {times[n, (i, j)]:.2f}"
                                for i, j in keys(n)))
@@ -80,6 +90,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
+# first line of each language, with a space between them
+start = [sum(len(s[3]) + .6 for s in series[:i]) for i in range(len(series) + 1)]
 rows = (len(names) + 2) // 3
 fig, axes = plt.subplots(rows, 3, figsize=(13, 1.4 + 2.9 * rows), dpi=130, squeeze=False)
 for ax in axes.flat[len(names):]:
@@ -88,14 +100,14 @@ colour = lambda k: series[k[0]][1 if k[1] else 2]
 for ax, n in zip(axes.flat, names):
     top = max(times[n, k] for k in keys(n))
     for i, j in keys(n):
-        t, y = times[n, (i, j)], 2.6 * i + j
+        t, y = times[n, (i, j)], start[i] + j
         ax.barh(y, t, height=.93, color=colour((i, j)), zorder=3)
         ax.text(t + top * .02, y, f"{t:.2f}", va="center", fontsize=9.5, zorder=4,
                 bbox=dict(facecolor="white", edgecolor="none", pad=1))
     # the same place for all the languages, even without a program in C
-    ax.set_yticks([2.6 * i + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
+    ax.set_yticks([start[i] + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
                   [s[0] for s in series])
-    ax.set_ylim(2.6 * (len(series) - 1) + len(series[-1][3]) - .4, -.6)
+    ax.set_ylim(start[-1] - 1, -.6)
     ax.set_xlim(0, top * 1.18)
     ax.locator_params(axis="x", nbins=4)
     ax.grid(axis="x", color="#e6e6e6", zorder=0)
@@ -107,3 +119,4 @@ fig.legend(handles=[Patch(color=colour(k), label=series[k[0]][3][k[1]][0]) for k
            loc="lower center", ncol=len(all_keys), frameon=False)
 fig.tight_layout(rect=(0, .7 / (1.4 + 2.9 * rows), 1, .98))
 fig.savefig(args.output, facecolor="white")
+print("graph:", args.output)

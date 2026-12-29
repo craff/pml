@@ -1,10 +1,15 @@
-(** Flow through abstract types. When typing for the flow graph only, a type may
-    have to be included in an abstract type (the witness of a quantifier). This is
-    a constraint on the quantified variable, that must hold for its instances. *)
+(** The data of the flow graph for each file: the edges of each definition and the
+    constraints on abstract types. They are saved in the .pmi files. *)
 
 open Sorts
 open Ast
 open Effect
+
+(** {5 Constraints on abstract types}
+
+    When typing for the flow graph only, a type may have to be included in an
+    abstract type (the witness of a quantifier). This is a constraint on the
+    quantified variable, that must hold for its instances. *)
 
 (** A witness or an instance for the variable of a given quantifier. *)
 type var = Var : Flow.loc * 'a sort * 'a ex Pos.loc -> var
@@ -14,6 +19,11 @@ type cst = var * prop * prop
 
 let csts : cst list ref = ref []
 let insts : var list ref = ref []
+
+(** Places where a part of the flow is unknown: the program can not be compiled. *)
+let lost : Flow.loc list ref = ref []
+
+let add_lost p = UTimed.(lost := p :: !lost)
 
 let add_csts l = UTimed.(csts := l @ !csts)
 
@@ -43,7 +53,8 @@ type data =
   { edges : edges
   ; links : (Flow.loc * Flow.loc) list
   ; csts  : cst list
-  ; insts : var list }
+  ; insts : var list
+  ; lost  : Flow.loc list }
 
 (** The flow computed since the last call to [start]. *)
 let current : unit -> data = fun () ->
@@ -51,11 +62,12 @@ let current : unit -> data = fun () ->
   { edges = !defs
   ; links = List.sort_uniq compare !Flow.links
   ; csts  = !csts
-  ; insts = !insts }
+  ; insts = !insts
+  ; lost  = List.sort_uniq compare !lost }
 
 let set : data -> unit = fun d ->
   Flow.edges := []; defs := d.edges; Flow.links := d.links;
-  csts := d.csts; insts := d.insts
+  csts := d.csts; insts := d.insts; lost := d.lost
 
 (** The flow of the other files needed by the current one. *)
 let files : (string * data) list ref = ref []
@@ -68,7 +80,7 @@ let load fn d = if not (loaded fn) then files := (fn, d) :: !files
 let start : bool -> data = fun top ->
   if top then files := [];
   let d = current () in
-  set { edges = []; links = []; csts = []; insts = [] }; d
+  set { edges = []; links = []; csts = []; insts = []; lost = [] }; d
 
 let finish : string -> data -> unit = fun fn d -> load fn (current ()); set d
 

@@ -41,7 +41,7 @@ val rec aux : ∀a b, (csstream⟨a,even⟩ → bot) ⇒ (csstream⟨b,odd⟩ �
     }
   }
 
-val itl : stream⟨nat⟩ ⇒ either⟨stream⟨even⟩, stream⟨odd⟩⟩ =
+val itl : stream⟨nat⟩ → either⟨stream⟨even⟩, stream⟨odd⟩⟩ =
   fun s {
     save a {
       InL[fun _ { save e { restore a InR[fun _ { save o {

@@ -96,6 +96,10 @@ let files =
     ; ( "--temporal"
       , Arg.Set Compile.temporal
       , " with -c, print the records that can reuse the block of an older one.")
+    ; ( "--flow-limit"
+      , Arg.Set_int Flow.limit
+      , Printf.sprintf "n bound for the search of the types in the flow graph \
+                        (default %d)." !Flow.limit)
     ] @ List.map help ["--help" ; "-help" ; "-h" ]
   in
   let spec = Arg.align spec in
@@ -161,6 +165,9 @@ let _ =
   | Parser.Unexpected_success(id) ->
      err_msg "A definition that should not type-check is accepted for";
      err_msg "  %s at %a" id.elt print_err_pos id.pos;
+  | Parser.Missing_warning(s) ->
+     err_msg "%a" print_err_pos s.pos;
+     err_msg "The definition does not print this warning.";
   | Typing.Bad_delim(t,msg) ->
      err_msg "%s" msg;
      err_msg "  %a at %a" Print.ex t print_err_pos t.pos;

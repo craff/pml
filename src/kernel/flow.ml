@@ -34,7 +34,8 @@ let loc : Pos.pos -> loc =
     else (incr c; ("", !c, 0))
 
 (** Nodes with the same position are identified, which is safe. A λ-abstraction
-    is identified by its variable, or by itself [q] if it is not in the source. *)
+    is identified by its variable. If this variable is not in the source, for instance in
+    [t; u] which means [(fun _ { u }) t], we use the position [q] of the λ-abstraction. *)
 let lam p q = Lam(loc (if Pos.has_pos p then p else q))
 let app p f = App(loc p, f)
 let reco p = Rec(loc p)
@@ -48,7 +49,10 @@ let var f c = match f with
   | Lam l | Cas l -> Var(l, c)
   | _             -> Non
 
-(** Edges are removed when typing backtracks. *)
+(** There is only one graph for the whole program. Edges are removed when typing
+    backtracks, as the values of the unification variables. We do not use [Timed]: it
+    goes back in time for each branch of a case analysis, and the edges of the other
+    branches must be kept. *)
 let edges : (t * t) list ref = ref []
 
 let sub : t -> t -> unit = fun f g ->
@@ -79,9 +83,29 @@ let print : Format.formatter -> t -> unit = fun ch f ->
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e
 
-(** {5 Verification of the graph by evaluation} *)
+(** {5 Verification of the graph by evaluation}
+
+    There are two sides, which are compared at the end.
+
+    - What the graph allows, computed without any evaluation: [users f] gives all the
+      nodes that may use the value [f], by following the edges. With it, [Live] computes
+      what is accessible from the program, and which values are in the fields of the
+      other ones ([sons]).
+
+    - What really happened: with [--check-flow], the evaluation records each use in
+      [uses], and each value found in a field in [found].
+
+    [check_uses] tests that the second side is included in the first one: each recorded
+    use must be in [users], between two accessible nodes, and each value that was found
+    must be in [sons]. The compiler only needs the first side: the second one is only a
+    test. *)
 
 let check = ref false
+
+(** Bound for the searches that stop when the same types are found again: number of
+    unrolled fixpoints, of types for a recursive function and of rounds for the
+    constraints on abstract types. *)
+let limit = ref 10000
 
 (** Applications, projections and case analyses performed by the evaluation. *)
 let uses : (t * t, unit) Hashtbl.t = Hashtbl.create 1001

@@ -60,7 +60,8 @@ declare void @pml_spawn(ptr)
 declare zeroext i1 @pml_young(ptr)
 declare ptr @pml_last(ptr)
 declare void @pml_write(ptr, i64, ptr)
-declare void @pml_plug(ptr, i64, ptr)
+declare preserve_mostcc void @pml_plug(ptr, i64, ptr)
+declare zeroext i1 @pml_own(ptr)
 declare i32 @pml_take_task(ptr)
 declare ptr @pml_global(ptr)
 declare void @pml_add_static(ptr)
@@ -688,28 +689,25 @@ let print_llvm :
           bind ~reserved:false x v
        | Plug(x,i,o,is_new) ->
           let v = value env (Loc x) and o = value env o in
-          let slow () =
-            let p = raw v in
-            pr "  call void @pml_plug(ptr %s, i64 %d, ptr %s) #1\n" p i (raw o) in
-          if not is_new then slow () else
-            begin
-              let young = match M.find_opt young_key env with
-                | Some b when f.fresh = Some x ->
-                   if not parallel then b else
-                     (* with several threads, [pml_plug] promotes the new block *)
-                     let w = set "load i64, %s %s" gc (set "getelementptr i64, %s %s, i64 -1" gc v) in
-                     set "and i1 %s, %s" b (set "trunc i64 %s to i1" w)
-                | _                            -> is_young v
-              in
-              let (l1, l2, l3) = (label (), label (), label ()) in
-              pr "  br i1 %s, label %%%s, label %%%s, !prof !0\n"
-                (set "xor i1 %s, true" young) l1 l2;
-              start l1; slow (); pr "  br label %%%s\n" l3;
-              start l2;
-              pr "  store %s %s, %s %s\n  br label %%%s\n" gc o gc
-                (field v (string_of_int i)) l3;
-              start l3
-            end;
+          let young = match M.find_opt young_key env with
+            | Some b when f.fresh = Some x ->
+               if not parallel then b else
+                 (* with several threads, [pml_plug] promotes the new block *)
+                 let w = set "load i64, %s %s" gc (set "getelementptr i64, %s %s, i64 -1" gc v) in
+                 set "and i1 %s, %s" b (set "trunc i64 %s to i1" w)
+            | _                            -> is_young v
+          in
+          let direct =
+            if is_new || not parallel then young else
+              set "and i1 %s, %s" young (set "call i1 @pml_own(ptr %s) #1" (raw o))
+          in
+          let (l1, l2, l3) = (label (), label (), label ()) in
+          pr "  br i1 %s, label %%%s, label %%%s, !prof !3\n" direct l1 l2;
+          start l1;
+          pr "  store %s %s, %s %s\n  br label %%%s\n" gc o gc (field v (string_of_int i)) l3;
+          start l2;
+          pr "  call preserve_mostcc void @pml_plug(ptr %s, i64 %d, ptr %s) #1\n  br label %%%s\n" (raw v) i (raw o) l3;
+          start l3;
           next env
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)

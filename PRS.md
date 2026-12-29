@@ -68,6 +68,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 62 | [#107](https://github.com/craff/pml/pull/107) | update dans un arbre : quels champs du nœud sont relus | `compiler/unboxed-results` (#106) | +259 −17 |
 | 63 | [#108](https://github.com/craff/pml/pull/108) | Écritures en place moins chères | `compiler/nested-fields` (#107) | +8 −2 |
 | 64 | [#109](https://github.com/craff/pml/pull/109) | bench : arbre rouge-noir qui réutilise ses nœuds | `compiler/cheap-writes` (#108) | +113 −0 |
+| 65 | [#110](https://github.com/craff/pml/pull/110) | update : valeurs cachées dans un tableau ou une application partielle | `bench/rbtree-place` (#109) | +235 −21 |
 
 ## Branches to delete
 

@@ -1,7 +1,6 @@
 // All the solutions of the problem of the queens, as in the benchmarks of Koka: lists of
 // lists, that share their ends. The version in C only counts the solutions.
 include lib.bool
-include lib.nat
 include lib.list
 include lib.uint64
 include lib.uint64_rec

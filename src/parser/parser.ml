@@ -821,8 +821,9 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
         let v = lazy (Live.eval (Erase.term_erasure t)) in
         let close = if add_value id oc t a v then "close" else "open" in
         (* the values of the files given on the command line are printed *)
-        if nodep || !Flow.check then
+        if (nodep && not (Compile.is_root ())) || !Flow.check then
           ignore (Lazy.force (find_value id.elt).value_eval);
+        if Compile.is_root () then Compile.(roots := find_value id.elt :: !roots);
         if verbose then
           out "val %s %s : %a\n%!" close id.elt Print.ex a;
         begin
@@ -909,7 +910,8 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Typing.flow_apply_csts ();
   Live.check (Flow_data.(all (fun d -> d.edges)));
   Memo.save_memo memo_file (List.rev memo);
-  Env.save_file fn;
+  if Compile.is_root () then Compile.compile (Flow_data.(all (fun d -> d.edges)))
+  else Env.save_file fn;
   Flow_data.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
@@ -918,6 +920,7 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
 (* Handling the files. *)
 and handle_file : bool -> string -> unit = fun nodep fn ->
   try
+    if !Compile.output <> None && nodep then compile_file nodep fn else
     try
       if !recompile && nodep then raise Env.Compile;
       Env.load_file fn

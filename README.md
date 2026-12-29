@@ -54,6 +54,11 @@ make tests     # optionally check the library, the examples and the tests.
 make install   # optionally install the program and its library.
 ```
 
+A program can be compiled to an executable with `pml -c main.pml -o main.exe`
+(or `-o main.ll` to see the LLVM code). This requires LLVM, version 16 or more, on
+x86-64 or ARM 64 bits: `clang`, `opt`, `llc` and `llvm-link` are called with `-O2`, or
+with one of the options `-O0` to `-O3` of `pml`.
+
 Organization of the repository
 ------------------------------
 

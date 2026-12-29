@@ -570,7 +570,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         let args = List.map2 (fun l kind -> receive kind (repr.var l.arg) (vname l.arg)) ls kinds in
         let params = List.concat_map fst args in
         let res = repr.result last.node in
-        let where = match l.node with
+        let where = match Flow.source l.node with
           | Flow.Lam p when p <> ("",0,0) ->
              let (fn, pos) = position p in
              Printf.sprintf "%s, %s:%s" l.fun_name fn pos

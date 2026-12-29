@@ -51,6 +51,7 @@ tests: lib $(TEST_FILES)
 compile_tests: tests
 	tests/compile.sh tests/compute/*.pml
 	tests/annotations.sh
+	tests/wrong_proofs.py
 
 .PHONY: all
 all: lib tests book_tests

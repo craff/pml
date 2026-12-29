@@ -29,6 +29,7 @@ type t =
   | Pure       (** functions linked to this node have no effect, except [print] *)
   | No_callcc  (** and these ones do not use continuations *)
   | Annot of string (** annotation of the code at a position [Ann], see [Annots] *)
+  | Copy of t * int (** function or application in a copy made by the compiler *)
 
 (** Without position, we always get a new node. *)
 let loc : Pos.pos -> loc =
@@ -101,8 +102,12 @@ let link : Pos.pos -> Pos.pos -> unit = fun p q ->
   let (l, m) = (loc p, loc q) in
   if l <> m then UTimed.(links := (l,m) :: !links)
 
+(** The node of the source. *)
+let source : t -> t = function Copy(k,_) -> k | k -> k
+
 let print : Format.formatter -> t -> unit = fun ch f ->
-  let (k, (n,s,e)) = match f with
+  let (k, (n,s,e)) = match source f with
+    | Copy _    -> assert false
     | Lam l     -> ("λ", l)
     | App (l,f) -> ("@" ^ f, l)
     | Rec l     -> ("{}", l)

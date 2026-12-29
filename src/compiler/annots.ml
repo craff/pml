@@ -19,7 +19,7 @@ let create : (Flow.t * Flow.t) list -> t = fun edges ->
     | _ -> () in
   List.iter add edges; { table; errors = [] }
 
-let loc : Flow.t -> Flow.loc = fun k -> match k with
+let loc : Flow.t -> Flow.loc = fun k -> match Flow.source k with
   | Flow.(Lam l | App(l,_) | Rec l | Prj(l,_) | Con(l,_) | Cas l | Var(l,_) | Ann l) -> l
   | _                                                                                -> ("",0,0)
 

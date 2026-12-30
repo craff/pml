@@ -218,7 +218,7 @@ let no_kind g =
       let (c, buf, pos) = Input.read buf pos in
       let (d, buf, pos) = Input.read buf pos in
       let (e, _, _) = Input.read buf pos in
-      not (c = 'u' || c = 'i' || c = 'f' || (c = '.' && digit d)
+      not (List.mem c ['u'; 'i'; 'f'; 'x'] || (c = '.' && digit d)
            || ((c = 'e' || c = 'E') && (digit d || ((d = '-' || d = '+') && digit e))))) g
 
 (* Int. *)
@@ -228,6 +228,8 @@ let%parser int  = no_kind ((s::INT) => s)
 let%parser numb = (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
     => (try Prim.numb s with Failure _ -> Lex.give_up ())
   ; (s::RE"-?[0-9]+\\([.][0-9]*\\)?\\([eE][-+]?[0-9]+\\)?f\\(32\\|64\\)")
+    => (try Prim.numb s with Failure _ -> Lex.give_up ())
+  ; (s::RE"-?0x[0-9a-fA-F]+\\([.][0-9a-fA-F]*\\)?p[-+]?[0-9]+f\\(32\\|64\\)")
     => (try Prim.numb s with Failure _ -> Lex.give_up ())
   ; (c::char_lit)
     => (Prim.u8, Int64.of_int (Char.code c))

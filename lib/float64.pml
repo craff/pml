@@ -44,3 +44,7 @@ val f64_of_u64 : uint64 ⇒ float64 = primitive uint64_to_float64
 // 0 for "not a number".
 val f64_to_i64 : float64 ⇒ int64 = primitive float64_to_int64
 val f64_to_u64 : float64 ⇒ uint64 = primitive float64_to_uint64
+
+// The bits of the number: sign, exponent and mantissa. All the "not a number" give the same bits.
+val f64_to_bits : float64 ⇒ uint64 = primitive float64_as_int
+val f64_of_bits : uint64 ⇒ float64 = primitive uint64_as_float

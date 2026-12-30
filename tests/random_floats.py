@@ -26,7 +26,8 @@ def number(r, n):
 def literal(n, b):
   x = unpack(n, b)
   if math.isinf(x): return ('' if x > 0 else '-') + 'inf'
-  return ('%.17g' if n == 64 else '%.9g') % x + f'f{n}'
+  s = x.hex() if b % 3 == 0 else ('%.17g' if n == 64 else '%.9g') % x
+  return s + f'f{n}'
 
 def pml_num(n, b):
   s = literal(n, b)
@@ -39,7 +40,7 @@ def cases(r, count):
   for _ in range(count):
     n = r.choice([32, 64]); s = '' if n == 64 else '₃₂'
     x, y, z = (number(r, n) for _ in range(3))
-    op = r.choice(['+', '-', '*', '/', 'sqrt', 'fma', '<', '≤', '=?', 'conv', 'i64', 'u64', 'toi', 'tou'])
+    op = r.choice(['+', '-', '*', '/', 'sqrt', 'fma', '<', '≤', '=?', 'conv', 'i64', 'u64', 'toi', 'tou', 'bits', 'of_bits'])
     a, b, c = (pml_num(n, v) for v in (x, y, z))
     f = f'x{n}'
     X, Y, Z = (f'{f}({v}ull)' for v in (x, y, z))
@@ -47,6 +48,14 @@ def cases(r, count):
     if op == 'fma' and r.random() < .5:        # a small number after the product
       z = pack(n, unpack(n, z) * 2.0 ** -r.randrange(20, 60) if not math.isinf(unpack(n, z)) else 1.0)
       c = pml_num(n, z); Z = f'{f}({z}ull)'
+    if op == 'fma' and r.random() < .7:        # the product is in the middle of two numbers
+      m = 53 if n == 64 else 24
+      i = r.randrange(2 ** (m // 2 - 1), 2 ** (m // 2)) | 1
+      j = (2 ** m // i + r.randrange(1, 2 ** (m // 2 - 2))) | 1
+      z = pack(n, r.choice([-1, 1]) * 2.0 ** -r.randrange(1, 90))
+      a, X = pml_num(n, pack(n, float(i))), f'{f}({pack(n, float(i))}ull)'
+      b, Y = pml_num(n, pack(n, float(j))), f'{f}({pack(n, float(j))}ull)'
+      c, Z = pml_num(n, z), f'{f}({z}ull)'
     if op in '+-*/': e, d, k = f'{a} {op}ᶠ{s} {b}', f'{X} {op} {Y}', n
     elif op == 'sqrt': e, d, k = f'f{n}_sqrt {a}', f'sqrt{l}({X})', n
     elif op == 'fma': e, d, k = f'f{n}_fma {a} {b} {c}', f'fma{l}({X}, {Y}, {Z})', n
@@ -58,18 +67,28 @@ def cases(r, count):
     elif op in ('i64', 'u64'):
       i = r.randrange(2 ** 64) >> r.choice([0, 0, 1, 5, 11, 30])
       if r.random() < .5: i &= ~((1 << r.randrange(40)) - 1); i |= r.choice([0, 1])
+      if r.random() < .5:                      # close to the middle of two numbers
+        m = 54 if n == 64 else 25; k = r.randrange(0, 65 - m)
+        i = ((r.randrange(2 ** (m-1), 2 ** m) | 1) << k) + r.choice([0, 1, -1])
       if op == 'i64':
         i = i - 2 ** 64 if i >= 2 ** 63 else i
         e, d, k = f'f{n}_of_i64 ({i}i64)', f'({t})(int64_t){i % 2**64}ull', n
       else: e, d, k = f'f{n}_of_u64 {i}u64', f'({t}){i}ull', n
-    elif op == 'toi': e, d, k = f'f{n}_to_i64 {a}', f'toi({X})', -64
-    else: e, d, k = f'f{n}_to_u64 {a}', f'tou({X})', -65
+    elif op == 'bits':
+      if r.random() < .2: a, X = f'(0f{n} /ᶠ{s} 0f{n})', 'NAN'
+      e, d, k = f'f{n}_to_bits {a}', f'b{n}({X})', 0 - n
+    elif op == 'of_bits':
+      if r.random() < .3: x |= (0x7FF << 52) if n == 64 else (0xFF << 23)
+      e, d, k = f'f{n}_of_bits {x}u{n}', f'x{n}({x}ull)', n
+    elif op == 'toi': e, d, k = f'f{n}_to_i64 {a}', f'toi({X})', -1
+    else: e, d, k = f'f{n}_to_u64 {a}', f'tou({X})', -2
     out.append((e, d, k))
   return out
 
 # each result is printed with integers, since PML does not print the bits
 HEAD = '''include lib.uint64
 include lib.int64
+include lib.uint32
 include lib.float64
 include lib.float32
 include tests.compute.print
@@ -110,7 +129,8 @@ def main():
       w = f'f{k}_nan' if unpack(k, v) != unpack(k, v) else pml_num(k, v)
       t = f'same{k} ({e}) {w}'
     elif k == 0: t = e if v else f'if {e} {{ false }} else {{ true }}'
-    elif k == -64: t = f'({e}) =?ᵢ₆₄ ({v - 2**64 if v >= 2**63 else v}i64)'
+    elif k == -1: t = f'({e}) =?ᵢ₆₄ ({v - 2**64 if v >= 2**63 else v}i64)'
+    elif k == -32: t = f'({e}) =?₃₂ {v}u32'
     else: t = f'({e}) =? {v}u64'
     texts.append(t); body += f'val main{i} : {{}} = verify ({t})\n'
   with open(f + '.pml', 'w') as ch: ch.write(HEAD + body + 'val last : {} = print "\\n"\n')

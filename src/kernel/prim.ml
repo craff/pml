@@ -6,6 +6,8 @@ type kind = { signed : bool; bits : int; float : bool }
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | To_nat       (** the unary number, only for proofs *)
   | Sqrt | Fma   (** only for floating point numbers: [Fma] is [x*y+z] with one rounding *)
+  | Bits         (** from a floating point number to its bits, or from the bits. The bits of
+                     [nan] are always the same. *)
   | Cast of kind (** For integers, the lowest bits, or the same number in a larger type. To a
                      floating point number, the nearest one. From a floating point number to
                      an integer, the integral part, or the nearest bound, and 0 for [nan]. *)
@@ -68,13 +70,14 @@ let array_ops =
 let shapes = [ ("array", Array_) ; ("part", Part) ]
 let shape_name s = fst (List.find (fun (_,s') -> s = s') shapes)
 
-let float_ops = [ ("sqrt", Sqrt) ; ("fma", Fma) ]
+let float_ops = [ ("sqrt", Sqrt) ; ("fma", Fma) ; ("as_int", Bits) ]
 
 let ops_of k =
   (if k = u64 then [("to_nat", To_nat)] else [])
   @ List.filter_map (fun (s,k') ->
       if k = k' then None else Some ("to_" ^ s, Cast k')) kinds
   @ (if k.float then float_ops else array_new)
+  @ (if List.mem k [u64; { u64 with bits = 32 }] then [("as_float", Bits)] else [])
   @ List.filter (fun (_,o) -> not (k.float && o = Rem)) ops
 
 let op_name k o =
@@ -90,14 +93,17 @@ let find_op : string -> kind * op = fun s ->
   List.find (fun (k,o) -> op_name k o = s) all
 
 let arity = function
-  | To_nat | Cast _ | Sqrt | Array(Min | Max) -> 1
+  | To_nat | Cast _ | Bits | Sqrt | Array(Min | Max) -> 1
   | Fma
   | Array(Make | Init | New | Set | Set_part | Whole) -> 3
   | Array Join                                        -> 5
   | _                                                 -> 2
 
 (** Type of the result, if it is a number. *)
-let result k o = match o with Cast k' -> k' | _ -> k
+let result k o = match o with
+  | Cast k' -> k'
+  | Bits    -> { k with float = not k.float }
+  | _       -> k
 
 (** {5 Floating point numbers}
 
@@ -170,6 +176,7 @@ let float_eval k o l =
   | (Lt  , [x;y])   -> Some (Bool (x < y))
   | (Leq , [x;y])   -> Some (Bool (x <= y))
   | (Eq  , [x;y])   -> Some (Bool (x = y))
+  | (Bits, [x])     -> numb x
   | (Cast k', [x])  -> Some (Numb (if k'.float then of_float k' x else int_of_float k' x))
   | _               -> None
 
@@ -200,6 +207,8 @@ let eval : kind -> op -> int64 list -> result option = fun k o l ->
   | (Mul, [x;y])              -> numb (Int64.mul x y)
   | (Div, [x;y]) when y <> 0L -> numb (div x y)
   | (Rem, [x;y]) when y <> 0L -> numb (rem x y)
+  | (Bits, [x])               ->
+     let k = result k o in Some (Numb (of_float k (to_float k x)))
   | (Cast k', [x]) when k'.float ->
      let x = if k'.bits = 64 then double_of_int k x else float_of_int k x in
      Some (Numb (of_float k' x))
@@ -223,8 +232,8 @@ let print_numb ch k n =
   else if k.signed then Format.fprintf ch "%Ldi%d" n k.bits
   else Format.fprintf ch "%Luu%d" n k.bits
 
-(** The decimal number is first rounded to [f64]. We refuse the ones where the second rounding
-    may be wrong. *)
+(** The decimal number, or the hexadecimal one, is first rounded to [f64]. We refuse the ones
+    where the second rounding may be wrong. *)
 let float_numb k s =
   let x = float_of_string s in
   let middle = Int64.logand (Int64.bits_of_float x) 0x1FFFFFFFL = 0x10000000L in
@@ -232,10 +241,11 @@ let float_numb k s =
   if abs_float (to_float k (of_float k x)) = infinity then failwith "number too big";
   (k, of_float k x)
 
-(** Read a constant, for instance [255u8], [-1i64] or [1.5e3f32]. *)
+(** Read a constant, for instance [255u8], [-1i64], [1.5e3f32] or [0x1.8p-3f64]. *)
 let numb : string -> kind * int64 = fun s ->
-  match String.index_opt s 'f' with
-  | Some i -> float_numb (if String.sub s i 3 = "f32" then f32 else f64) (String.sub s 0 i)
+  let i = max 0 (String.length s - 3) in
+  match List.assoc_opt (String.sub s i (String.length s - i)) [("f32", f32); ("f64", f64)] with
+  | Some k -> float_numb k (String.sub s 0 i)
   | None   ->
   let i = try String.index s 'u' with Not_found -> String.index s 'i' in
   let bits = int_of_string (String.sub s (i+1) (String.length s - i - 1)) in

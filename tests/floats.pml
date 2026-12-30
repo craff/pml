@@ -26,3 +26,11 @@ val product_error : f64_fma 0.1f64 0.1f64 (f64_opp (0.1f64 *ᶠ 0.1f64)) ≡ -8.
 val to_int : f64_to_i64 -3.7f64 ≡ -3i64 = qed
 val too_large : f64_to_i64 1e30f64 ≡ 9223372036854775807i64 = qed
 val from_int : f32_of_i64 16777219i64 ≡ 16777220f32 = qed
+
+// In hexadecimal, a number is exactly what is written.
+val hexa : 0x1.999999999999ap-4f64 ≡ 0.1f64 = qed
+val hexa32 : 0x1.99999ap-4f32 ≡ 0.1f32 = qed
+val negative : -0x1p-1074f64 ≡ -5e-324f64 = qed
+val bits : f64_to_bits -2f64 ≡ 13835058055282163712u64 = qed
+val of_bits : f32_of_bits 1069547520u32 ≡ 1.5f32 = qed
+val nan_bits : f64_to_bits (f64_of_bits 18446744073709551615u64) ≡ f64_to_bits f64_nan = qed

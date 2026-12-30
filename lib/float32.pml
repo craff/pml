@@ -8,6 +8,7 @@ include lib.nat
 include lib.uint64
 include lib.int64
 include lib.int32
+include lib.uint32
 include lib.float64
 
 type float32 = primitive⟨float32⟩
@@ -46,6 +47,10 @@ val f32_of_u64 : uint64 ⇒ float32 = primitive uint64_to_float32
 // 0 for "not a number".
 val f32_to_i64 : float32 ⇒ int64 = primitive float32_to_int64
 val f32_to_u64 : float32 ⇒ uint64 = primitive float32_to_uint64
+
+// The bits of the number: sign, exponent and mantissa. All the "not a number" give the same bits.
+val f32_to_bits : float32 ⇒ uint32 = primitive float32_as_int
+val f32_of_bits : uint32 ⇒ float32 = primitive uint32_as_float
 
 // Conversions between the two types.
 val f32_to_f64 : float32 ⇒ float64 = primitive float32_to_float64

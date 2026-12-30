@@ -314,6 +314,10 @@ let llvm_float set (k : Prim.kind) (o : Prim.op) args =
   | (Sqrt, [x])     -> to_bits k (set "call %s @llvm.sqrt.%s(%s %s)" t name t x)
   | (Fma , [x;y;z]) ->
      to_bits k (set "call %s @llvm.fma.%s(%s %s, %s %s, %s %s)" t name t x t y t z)
+  | (Bits, [x]) when k.float ->
+     let c = set "fcmp uno %s %s, %s" t x x in
+     set "select i1 %s, i64 %Ld, i64 %s" c (Prim.of_float k nan) (to_bits k x)
+  | (Bits, [x])     -> to_bits k x
   | (Cast k', [x])  ->
      let conv s = to_bits k' (set "%s %s %s to %s" s t x (ty k')) in
      if not k.float then conv (sign k ^ "itofp")
@@ -336,7 +340,7 @@ let float_functions =
 (** Print an operation with [set], which gives the name of the result. The numbers are in
     64 bits, like in {!Prim.wrap}. *)
 let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
-  let float = k.float || (match o with Cast k -> k.float | _ -> false) in
+  let float = k.float || o = Bits || (match o with Cast k -> k.float | _ -> false) in
   if float then llvm_float set k o args else
   let wrap (k : Prim.kind) v =
     if k.bits = 64 then v else

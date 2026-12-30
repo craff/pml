@@ -110,3 +110,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.
 - [ ] Ropes.
+- [ ] Deep pattern matching (PROJECT.md, section 12).
+- [ ] For the bootstrap, and useful before: persistent maps and sets, hash tables, strings that grow, and bound
+      variables with numbers (PROJECT.md, section 7).
+- [ ] The time to check and to compile a generated program of 24 000 lines.

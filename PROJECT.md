@@ -303,6 +303,37 @@ This part is also the first step to write PML in PML.
 - The pool of the kernel uses maps that are persistent, and mutable tables: what replaces them?
 - How long may PML take to check itself? `lib` needs 80 s now.
 
+**What the bootstrap needs**, from the 24 000 lines of the compiler in OCaml. The first four are not written
+anywhere else.
+
+- **State that is shared.** The compiler has about 600 uses of hash tables, 670 of references, and it undoes the
+  unification when a proof fails (`timed`). PML has no reference: an array is only changed in place when nobody else
+  uses it. Proposed: a variable of unification is an index in one array, with a journal to go back, and this
+  state is an argument of the functions. The question is how heavy the code becomes; if it is too heavy, a
+  small syntax for an argument that is passed and returned everywhere, or real references.
+- **Bound variables.** `bindlib` uses functions inside of the terms, which the inductive types of PML
+  refuse (the type would appear at the left of an arrow). Proposed: numbers instead of names, and a library that
+  proves the substitution once.
+- **Tables.** Persistent maps and sets, and hash tables, for any type of keys: an order or a hash function
+  as argument (implicit, section 12).
+- **`.pmi` files with a known format.** Today they are written with `Marshal`, which only OCaml can read. A format
+  that both compilers read is needed to replace one part at a time, and to compare.
+- Text: strings that grow, conversions with the numbers, messages with positions, a library to print
+  terms on several lines.
+- The system: arguments of the command, date of a file, files of a directory, start `clang` and wait for it, exit
+  code (sections 1 and 2).
+- The language: deep pattern matching first (the compiler is made of it), then `try … with …`, overloaded infixes,
+  qualified names, and types hidden by an interface (sections 6 and 12).
+- A program of 24 000 lines: the time to check it, and to compile it. Everything is compiled at once today,
+  so a change in one function costs the whole program. Measure with a generated program before the choice.
+- Functions without a proof that they stop, since a check may loop. They exist already.
+- How to start without OCaml: the `.ll` file of the compiler, kept for each version. The compilation for another
+  system gives the other ones.
+
+**Proposed**: an exercise before the bootstrap, useful alone, of 500 to 1 000 lines: the size-change criterion, with
+the same input and output as the one in OCaml. It uses tables, text and files, and would show what is
+missing.
+
 ## 8. In the browser
 
 **Aim.** The programs of PML run in a browser. This comes after the graphical interface, but it limits the
@@ -460,6 +491,7 @@ calling C ──► input and output ──► web server
 strings ──► parsers ─┴─────────────────┘
 ```
 
+**Decided**: the bootstrap is the last one.
+
 **Proposed**: calling C and the parsers first. They do not depend on each other, and all the rest
-needs one of them. The distribution needs section 6. The browser comes after the graphical interface,
-and the bootstrap after the parsers.
+needs one of them. The distribution needs section 6. The browser comes after the graphical interface.

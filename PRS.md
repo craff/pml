@@ -7,7 +7,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 1 | [#111](https://github.com/craff/pml/pull/111) | A lazy value may be applied without force | `master` | +18 −2 |
 | 2 | [#120](https://github.com/craff/pml/pull/120) | Échec d'une preuve : ne pas refaire la recherche pour tous les types des arguments | `master` | +36 −1 |
 | 3 | [#128](https://github.com/craff/pml/pull/128) | Reconnaître une définition fermée lue dans plusieurs fichiers | `master` | +20 −2 |
-| 4 | [#129](https://github.com/craff/pml/pull/129) | Afficher le temps de compilation de chaque fichier | `master` | +11 −2 |
+| 4 | [#129](https://github.com/craff/pml/pull/129) | Afficher le temps de compilation de chaque fichier | `master` | +12 −3 |
 | 5 | [#130](https://github.com/craff/pml/pull/130) | Compiler plusieurs fichiers en même temps (-j) | `master` | +117 −4 |
 | 6 | [#131](https://github.com/craff/pml/pull/131) | Avertissement pour les preuves automatiques lentes | `master` | +32 −10 |
 | 7 | [#133](https://github.com/craff/pml/pull/133) | Exemple : un scheduler écrit avec des continuations | `master` | +36 −0 |
@@ -87,11 +87,12 @@ In this order. Each one only shows its own changes, compared to its base.
 | 81 | [#122](https://github.com/craff/pml/pull/122) | Flottants : axiomes, et l'erreur d'une addition est un flottant | `fix/moved-headers` (#121) | +987 −3 |
 | 82 | [#123](https://github.com/craff/pml/pull/123) | Fast2Sum et 2Sum, avec leur preuve | `float/axioms` (#122) | +651 −2 |
 | 83 | [#124](https://github.com/craff/pml/pull/124) | LU parallèle = LU séquentielle, au bit près | `float/two-sum` (#123) | +472 −17 |
-| 84 | [#125](https://github.com/craff/pml/pull/125) | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +808 −1 |
+| 84 | [#125](https://github.com/craff/pml/pull/125) | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +809 −1 |
 | 85 | [#126](https://github.com/craff/pml/pull/126) | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +486 −34 |
 | 86 | [#127](https://github.com/craff/pml/pull/127) | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +509 −0 |
 | 87 | [#132](https://github.com/craff/pml/pull/132) | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +301 −48 |
-| 88 | [#134](https://github.com/craff/pml/pull/134) | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +558 −328 |
+| 88 | [#134](https://github.com/craff/pml/pull/134) | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +560 −329 |
+| 89 | [#135](https://github.com/craff/pml/pull/135) | Parts of arrays for all the types of indexes, and a sound join | `lib/blit-indexes` (#134) | +409 −359 |
 
 ## Branches to delete
 

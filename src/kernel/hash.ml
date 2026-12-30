@@ -87,7 +87,7 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
                          (A.hash (fun (_,e) -> (hash_bndr V e)) m)
     | FixY(f)       -> hash (`FixY (hash_bndr T f))
     | Prnt(s1)      -> khash1 `Prnt (hash s1)
-    | Repl(_,u)     -> hash_expr u
+    | Repl(t,_)     -> hash_expr t
     | Delm(u)       -> hash_expr u
     | Hint(_,u)     -> hash_expr u
     | CPsi          -> hash `CPsi

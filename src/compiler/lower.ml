@@ -204,6 +204,8 @@ let reuses results =
 
 (** The program is refused if an update is not possible. *)
 let updates info consts =
+  let error k = Output.err_msg "%s: no update, the new value is not built here." (position_of k) in
+  if !(info.not_built) <> [] then (List.iter error !(info.not_built); exit 1);
   if !(info.updates) = [] then (fun _ -> None) else
     let refused results =
       List.exists (function (_, Temporal.Refused _) -> true | _ -> false) results in

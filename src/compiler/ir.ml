@@ -145,6 +145,7 @@ type info =
   ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
   ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
   ; updates : (valu * var) list ref (** records with the old one, given by the user *)
+  ; not_built : Flow.t list ref (** updates where the new value is the result of a call *)
   ; youngs : valu list ref (** those of [update young] *)
   ; values : (Flow.t, valu * const) Hashtbl.t
   (** constructions which are constants, from their nodes: see [value_const] *)
@@ -389,7 +390,7 @@ and appl info env args t = match t with
      in
      (* the arguments of an operation do not need another name *)
      let rec redex ?(operation=false) env lets args t = match (t, args) with
-       | (TValu(VLAbs(_,b)), (_,u)::args) when Live.is_update b ->
+       | (TValu(VLAbs(l,b)), (_,u)::args) when Live.is_update b ->
           let (x, t) = unbind b in
           let (y, lets) = match u with
             | Valu(Var y) -> (y, lets)
@@ -408,6 +409,9 @@ and appl info env args t = match t with
             | Valu(Con(_,_,Some(Rec _ as v)))          -> update v
             (* the first argument identifies an update of an array *)
             | Arr(_,_,Prim.(Set | Set_part),(Var x as v)::_,_) when List.memq x ys -> update v
+            | Case(_,_,l)                              -> List.iter (fun (_,_,t) -> add ys t) l
+            | Appl _                                   -> info.not_built := l :: !(info.not_built)
+            (* nothing to write: an atom, or the only field that is used *)
             | _                                        -> ()
           in
           add [y] t;

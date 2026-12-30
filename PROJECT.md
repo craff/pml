@@ -87,20 +87,38 @@ macOS) and on Windows.
 **Aim.** A very efficient server for HTTP/1, 2 and 3, all in PML. It generates HTML, and CSS, inside the
 language, like `chaml` in simple_httpd.
 
+**Decided**
+- The cryptography, TLS and QUIC may start with a library in C, by section 1. In the end they are in PML
+  with proofs: this is where the attackers find the bugs.
+- Not everything at once.
+
 **Steps**
 1. HTTP/1.1 with static files, compared to simple_httpd and nginx.
 2. HTML in the language. The type ensures that the page is well formed, and that a text is escaped.
-3. HTTP/2.
-4. HTTP/3.
+3. HTTPS and HTTP/2, with a library in C.
+4. HTTP/3, with a library in C.
+5. Replace the libraries, from the outside to the inside: the messages of TLS (parsers of section 5), the
+   states of the protocol, QUIC, and the cryptography last.
+
+**Proposed**
+- For the cryptography in C, prefer code that is already proved: HACL\* (proved in F\*, then translated
+  to C) and Fiat-Crypto (from Coq). The library of the first step is then not the weak point.
+- Prove first what is read before the client is known: the parsers of the messages, and the states of TLS.
 
 **Open**
-- "All in PML", with the cryptography? HTTP/3 needs QUIC, which contains TLS 1.3, and in practice
-  HTTP/2 needs TLS too. A library in C first, by section 1? In PML, the time must not depend on the
-  secrets, and the compiler does not promise this.
+- In PML, the time to compute must not depend on the secrets. The compiler does not promise this, and
+  LLVM may break it. A type for the secrets, and a check of the machine code?
 - HTML and CSS: a syntax of their own in the PML file, given by the grammars of section 5, or
   combinators?
 - What do we prove first? For example: the parser accepts exactly the grammar of the standard, no file
   outside of the directory is given, a wrong request does not stop the server.
+
+**Later: depend as little as possible on the bugs of the kernel**
+- QUIC is above UDP: with HTTP/3 in PML, the kernel only moves packets, and the whole transport is
+  proved. This is the first step, without any special right.
+- TCP in PML needs the raw packets. A raw socket is not enough: the kernel also sees the packets, and
+  closes the connections that it does not know. On Linux, the ways are a TUN interface, AF_XDP, or DPDK.
+- They need rights that a web server should not have. Is what we gain worth it?
 
 This part needs 1, 2 and 5, and the strings.
 

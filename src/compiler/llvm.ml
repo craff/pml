@@ -87,18 +87,18 @@ define internal ptr addrspace(1) @val(ptr %p) alwaysinline #1 {
   ret ptr addrspace(1) %v
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %f = load ptr, ptr addrspace(1) %env
   %here = call ptr @llvm.frameaddress.p0(i32 0)
   %old = call ptr @pml_enter(ptr %here) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   call void @pml_leave(ptr %old) #1
   ret { ptr, ptr addrspace(1) } %r
 }
 
 ; [pml_capture] returns once with the continuation, and then without it each time it is
 ; used. The closure is not in the frame, because the continuation would keep it.
-define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %env) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_capture(ptr %hp)
@@ -111,7 +111,7 @@ first:
   %env1 = call ptr addrspace(1) @val(ptr %e1) #1
   %k1 = call ptr addrspace(1) @val(ptr %k) #1
   %f = load ptr, ptr addrspace(1) %env1
-  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   ret { ptr, ptr addrspace(1) } %r
 resume:
   %v = call ptr @pml_restored() #1
@@ -121,7 +121,7 @@ resume:
   ret { ptr, ptr addrspace(1) } %r1
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %v) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_wait(ptr %hp)
@@ -136,7 +136,7 @@ define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(
 ; A task, computed by another thread.
 define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example" {
   %v1 = call ptr addrspace(1) @val(ptr %v) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   %hp1 = extractvalue { ptr, ptr addrspace(1) } %r, 0
   ret ptr %hp1
 }
@@ -149,7 +149,7 @@ let in_registers = 5
 
 (** The raw integers are in the registers of floating point numbers, that are always free.
     The other ones are in blocks. *)
-let raw_registers = 4
+let raw_registers = 8
 
 (** Kind for each argument: there are not enough registers for all the raw integers. *)
 let limit_raws : Repr.kind list -> Repr.kind list = fun l ->
@@ -284,9 +284,64 @@ let llvm_const c = match c with
   | CMark k    -> Printf.sprintf "inttoptr (i64 %d to %s)" (- 2 * Repr.code k - 3) gc
   | CGlob _    -> assert false
 
+(** The same as {!llvm_prim} when the arguments or the result are floating point numbers. *)
+let llvm_float set (k : Prim.kind) (o : Prim.op) args =
+  let set fmt = Printf.ksprintf set fmt in
+  let ty (k : Prim.kind) =
+    if not k.float then Printf.sprintf "i%d" k.bits
+    else if k.bits = 64 then "double" else "float" in
+  let of_bits (k : Prim.kind) v =
+    let v = if k.bits = 64 then v else set "trunc i64 %s to i%d" v k.bits in
+    if k.float then set "bitcast i%d %s to %s" k.bits v (ty k) else v
+  in
+  let to_bits (k : Prim.kind) v =
+    let v = if k.float then set "bitcast %s %s to i%d" (ty k) v k.bits else v in
+    if k.bits = 64 then v else
+      set "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits v
+  in
+  let t = ty k in
+  let name = Printf.sprintf "f%d" k.bits in
+  let sign (k : Prim.kind) = if k.signed then "s" else "u" in
+  let two s x y = set "%s %s %s, %s" s t x y in
+  match (o, List.map (of_bits k) args) with
+  | (Add , [x;y])   -> to_bits k (two "fadd" x y)
+  | (Sub , [x;y])   -> to_bits k (two "fsub" x y)
+  | (Mul , [x;y])   -> to_bits k (two "fmul" x y)
+  | (Div , [x;y])   -> to_bits k (two "fdiv" x y)
+  | (Lt  , [x;y])   -> two "fcmp olt" x y
+  | (Leq , [x;y])   -> two "fcmp ole" x y
+  | (Eq  , [x;y])   -> two "fcmp oeq" x y
+  | (Sqrt, [x])     -> to_bits k (set "call %s @llvm.sqrt.%s(%s %s)" t name t x)
+  | (Fma , [x;y;z]) ->
+     to_bits k (set "call %s @llvm.fma.%s(%s %s, %s %s, %s %s)" t name t x t y t z)
+  | (Bits, [x]) when k.float ->
+     let c = set "fcmp uno %s %s, %s" t x x in
+     set "select i1 %s, i64 %Ld, i64 %s" c (Prim.of_float k nan) (to_bits k x)
+  | (Bits, [x])     -> to_bits k x
+  | (Cast k', [x])  ->
+     let conv s = to_bits k' (set "%s %s %s to %s" s t x (ty k')) in
+     if not k.float then conv (sign k ^ "itofp")
+     else if k'.float then conv (if k'.bits > k.bits then "fpext" else "fptrunc")
+     else to_bits k' (set "call %s @llvm.fpto%si.sat.%s.%s(%s %s)" (ty k') (sign k') (ty k')
+                        name t x)
+  | _               -> assert false
+
+(** The functions of LLVM which are used here. *)
+let float_functions =
+  let two l f = List.concat_map f l in
+  let fs = [("f32", "float"); ("f64", "double")] in
+  String.concat "" (two fs (fun (f,t) ->
+    Printf.sprintf "declare %s @llvm.sqrt.%s(%s)\ndeclare %s @llvm.fma.%s(%s, %s, %s)\n"
+      t f t t f t t t
+    :: two ["s"; "u"] (fun s -> List.map (fun n ->
+         Printf.sprintf "declare i%d @llvm.fpto%si.sat.i%d.%s(%s)\n" n s n f t)
+         [8; 16; 32; 64])))
+
 (** Print an operation with [set], which gives the name of the result. The numbers are in
     64 bits, like in {!Prim.wrap}. *)
 let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
+  let float = k.float || o = Bits || (match o with Cast k -> k.float | _ -> false) in
+  if float then llvm_float set k o args else
   let wrap (k : Prim.kind) v =
     if k.bits = 64 then v else
       set (Printf.sprintf "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits
@@ -1168,5 +1223,6 @@ let llvm_program allocates has_hp is_used parallel index_bits nums statics funs 
   pr "  ret void\n}\n";
   Printf.fprintf ch "; %s\n" (if parallel then "PARALLEL" else "");
   output_string ch prelude;
+  output_string ch float_functions;
   Buffer.output_buffer ch data; output_char ch '\n';
   Buffer.output_buffer ch b

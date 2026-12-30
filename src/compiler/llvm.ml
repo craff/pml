@@ -481,13 +481,15 @@ let print_llvm :
     start l3; phi ty [(v1,b1); (v2,b2)]
   in
   let header v =
-    let p = set "getelementptr i64, %s %s, i64 -1" gc v in
-    if not parallel then set "load i64, %s %s, !tbaa !7" gc p else
-      (* it is even, and gives the new address, if another thread has moved the block *)
-      let w = set "load atomic i64, %s %s monotonic, align 8" gc p in
-      choose ~prof:", !prof !3" (set "trunc i64 %s to i1" w) "i64" (fun () -> w) (fun () ->
-        let p = set "getelementptr i64, ptr %s, i64 -1" (set "inttoptr i64 %s to ptr" w) in
-        set "load atomic i64, ptr %s monotonic, align 8" p)
+    let load ty v =
+      let p = set "getelementptr i64, %s %s, i64 -1" ty v in
+      if parallel then set "load atomic i64, %s %s monotonic, align 8" ty p
+      else set "load i64, %s %s, !tbaa !7" ty p
+    in
+    (* it is even, and gives the new address, if the block has moved: see GC.md *)
+    let w = load gc v in
+    choose ~prof:", !prof !3" (set "trunc i64 %s to i1" w) "i64" (fun () -> w)
+      (fun () -> load "ptr" (set "inttoptr i64 %s to ptr" w))
   in
   let is_raw p = set "icmp slt i64 %s, 0" (int p) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in

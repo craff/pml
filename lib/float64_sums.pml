@@ -39,6 +39,10 @@ val rec sizes : ∀n∈uint64, family64⟨n⟩ ⇒ ∀o, ∀k∈sized64⟨o⟩, 
   let v = abs (f64_value (x k.int));
   case k { 0u64 → v | p + 1u64 → use pred_leq k.int n {} {}; v +ₙ sizes n x p {} } }
 
+// The exact sum [l], with the terms from [k] to 0.
+val add_values : ∀n∈uint64, family64⟨n⟩ ⇒ ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ sums ⇒ sums = fun n x k h l {
+  { count = S[l.count +ₙ to_nat k.int], total = l.total + values n x k {}, size = l.size +ₙ sizes n x k {} } }
+
 // If the result is finite, all the numbers are finite.
 val rec sum_finite : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, ∀h∈u64_leq k.int n, ∀acc∈float64,
     f64_finite (f64_sum_from n x k h acc) ⇒ f64_finite (acc +ᶠ x k.int) = fun n x k h acc hf {
@@ -49,35 +53,35 @@ val rec sum_finite : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64
   }
 }
 
-type sum_state64⟨m:τ,s:τ,t:τ,e:τ,a:τ⟩ = sum_state⟨largest64 {},m,s,t,e,a⟩
-type sum_error64⟨m:τ,s:τ,t:τ,a:τ⟩ = ∃e, { e : e∈nat ; state : sum_state64⟨m,s,t,e,a⟩ }
+type sum_state64⟨l:τ,s:τ,e:τ⟩ = sum_state⟨format64 {},l,s,e⟩
+type sum_error64⟨l:τ,s:τ⟩ = ∃e, { e : e∈nat ; state : sum_state64⟨l,s,e⟩ }
 
-val f64_sum_step : ∀m e a∈nat, ∀s x∈float64, ∀t∈int, f64_finite (s +ᶠ x) ⇒ sum_state64⟨m,f64_value s,t,e,a⟩ ⇒
-    sum_error64⟨S[m],f64_value (s +ᶠ x),t + f64_value x,a +ₙ abs (f64_value x)⟩ = fun m e a s x t h state {
+val f64_sum_step : ∀l∈sums, ∀s x∈float64, f64_finite (s +ᶠ x) ⇒ sum_error64⟨l,f64_value s⟩ ⇒
+    sum_error64⟨add_term l (f64_value x),f64_value (s +ᶠ x)⟩ = fun l s x h state {
   f64_add_left s x {}; f64_add_right s x {}; let r = s +ᶠ x;
   let vs = f64_value s; let vx = f64_value x; let vr = f64_value r;
-  let e2 = e +ₙ abs (vr - (vs + vx)); let t2 = t + vx; let a2 = a +ₙ abs vx;
-  let state : sum_state64⟨S[m],vr,t2,e2,a2⟩ =
-    sum_step (format64 {}) (last64 {}) m e a vs t vx vr state (f64_number s {}) (f64_add_rounding s x {} {} {});
-  { e = e2, state = state }
+  let e = state.e +ₙ abs (vr - (vs + vx)); let k = add_term l vx;
+  let state : sum_state64⟨k,vr,e⟩ =
+    sum_step (format64 {}) l state.e (f64_number s) (f64_number r) vx state.state (f64_add_rounding s x {});
+  { e = e, state = state }
 }
 
-val rec sum_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, ∀h∈u64_leq k.int n, ∀acc∈float64,
-    ∀m a e∈nat, ∀t∈int, f64_finite (f64_sum_from n x k h acc) ⇒ sum_state64⟨m,f64_value acc,t,e,a⟩ ⇒
-    sum_error64⟨S[m +ₙ to_nat k.int],f64_value (f64_sum_from n x k h acc),t + values n x k h,a +ₙ sizes n x k h⟩ =
-  fun n x k h acc m a e t hf state {
-    let i = k.int; let v = x i; let s = acc +ᶠ v; sum_finite n x k h acc {}; let w = f64_value v; let aw = abs w;
-    let r = f64_sum_step m e a acc v t {} state; add_n_zero m; to_nat_zero;
-    let t2 = t + w; let a2 = a +ₙ aw;
-    case k {
-      0u64     → eq_zero64 i {}; r
-      p + 1u64 →
-        use pred_leq i n {} {}; use dec64 i {}; let j = to_nat p.int; add_n_succ m j;
-        let ts = values n x p {}; let as = sizes n x p {};
-        add_associative t w ts; add_assoc2 a aw as;
-        sum_from_error n x p {} s S[m] a2 r.e t2 {} r.state
-    }
+val rec sum_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ ∀acc∈float64, ∀l∈sums,
+    f64_finite (f64_sum_from n x k {} acc) ⇒ sum_error64⟨l,f64_value acc⟩ ⇒
+    sum_error64⟨add_values n x k {} l,f64_value (f64_sum_from n x k {} acc)⟩ = fun n x k h acc l hf state {
+  let i = k.int; let v = x i; let s = acc +ᶠ v; sum_finite n x k {} acc {}; let w = f64_value v; let aw = abs w;
+  let r = f64_sum_step l acc v {} state; let m = l.count; add_n_zero m; to_nat_zero;
+  case k {
+    0u64     → eq_zero64 i {}; r
+    p + 1u64 →
+      use pred_leq i n {} {}; use dec64 i {}; let j = to_nat p.int; add_n_succ m j;
+      let ts = values n x p {}; let as = sizes n x p {};
+      add_associative l.total w ts; add_assoc2 l.size aw as; let l2 = add_term l w;
+      let count = S[l2.count +ₙ j]; let total = l2.total + ts; let size = l2.size +ₙ as;
+      show add_values n x k {} l ≡ { count = count, total = total, size = size };
+      sum_from_error n x p {} s l2 {} r
   }
+}
 
 // The value of the sum, and the sum of the absolute values.
 val exact_sum : ∀n∈uint64, family64⟨n⟩ ⇒ int = fun n x { use leq_refl64 n; values n x (sized n) {} }
@@ -86,15 +90,27 @@ val absolute_sum : ∀n∈uint64, family64⟨n⟩ ⇒ nat = fun n x { use leq_re
 val pow2_zero_mul : ∀e∈nat, 0 *ₙ pow2 e ≡ 0 = fun e { let g = pow2 e; qed }
 val zero_value64 : {} ⇒ f64_value 0f64 ≡ Zero = fun _ { to_nat_zero; pow2_zero_mul (to_nat (f64_parts 0f64).exponent) }
 
+val no_term : sums = { count = 0, total = Zero, size = 0 }
+// Without any addition, there is no error.
+val exact_state : ∀t∈int, ∀a∈nat, abs t ≤ₙ a ⇒ sum_state64⟨{ count = 0, total = t, size = a },t,0⟩ = fun t a h {
+  let f = format64 {}; let b = f.b; mul_n_zero S[b]; add_inv t; { error = {}, size = {}, bound = {} } }
+val exact_sums : ∀n∈uint64, family64⟨n⟩ ⇒ sums = fun n x {
+  { count = S[to_nat n], total = exact_sum n x, size = absolute_sum n x } }
+val all_values : ∀n∈uint64, ∀x∈family64⟨n⟩, exact_sums n x ≡ add_values n x (sized n) {} no_term =
+  fun n x { use leq_refl64 n; let t = values n x (sized n) {}; let a = sizes n x (sized n) {};
+    show exact_sum n x ≡ t; show absolute_sum n x ≡ a; qed }
+val bits64 : {} ⇒ nat = fun _ { S[largest64 {}] }
+
 // The error is at most 2^-53 * (n + 1) * (|x 0| + ... + |x n|), for the n + 1 additions.
 val f64_sum_error : ∀n∈uint64, ∀x∈family64⟨n⟩, f64_finite (f64_sum n x) ⇒
-    S[largest64 {}] *ₙ abs (f64_value (f64_sum n x) - exact_sum n x) ≤ₙ S[to_nat n] *ₙ absolute_sum n x =
+    bits64 {} *ₙ abs (f64_value (f64_sum n x) - exact_sum n x) ≤ₙ S[to_nat n] *ₙ absolute_sum n x =
   fun n x h {
-    use leq_refl64 n; zero_value64 {}; let b = S[largest64 {}]; mul_n_zero b;
-    let r = sum_from_error n x (sized n) {} 0f64 0 0 0 Zero {} { error = {}, size = {}, bound = {} };
-    let st = r.state; use st.error; use st.bound; let d = abs (f64_value (f64_sum n x) - exact_sum n x);
+    use leq_refl64 n; zero_value64 {}; use bounds64 {}; let b = bits64 {}; mul_n_zero b;
+    let r = sum_from_error n x (sized n) {} 0f64 no_term {} { e = 0, state = exact_state Zero 0 {} };
+    let st = r.state; use st.error; use st.bound; all_values n x;
+    let v = exact_sum n x; let a = absolute_sum n x; let d = abs (f64_value (f64_sum n x) - v);
     leq_refl b; leq_mul b d b r.e {} {};
-    leq_trans (b *ₙ d) (b *ₙ r.e) (S[to_nat n] *ₙ absolute_sum n x) {} {}
+    leq_trans (b *ₙ d) (b *ₙ r.e) (S[to_nat n] *ₙ a) {} {}
   }
 
 //// Compensated sum //////////////////////////////////////////////////////////
@@ -138,83 +154,90 @@ val move_error : ∀r q s x∈int, r + (q + ((s + x) - r)) ≡ (s + q) + x = fun
   let y = s + x; add_commutative q (y - r); add_associative r (y - r) q; add_commutative y (opp r);
   add_associative r (opp r) y; add_inv r; add_associative s x q; add_commutative x q; add_associative s q x; qed }
 
-// The state of the loop: s + q is the exact sum t, where q is the exact sum of the errors, and c is
-// the computed one.
-type sum2_state⟨m:τ,s:τ,c:τ,t:τ,a:τ⟩ = ∃q e e2, { q : q∈int ; e : e∈nat ; e2 : e2∈nat ; exact : s + q ≡ t
-  ; main : sum_state64⟨m,s,t,e,a⟩ ; errors : sum_state64⟨m,c,q,e2,e⟩ }
+// The state of the loop: [s] and the exact sum of the errors [q] give the exact sum, and [c] is the
+// computed sum of the errors.
+type sum2_state⟨l:τ,s:τ,c:τ⟩ = ∃q, { q : q∈(sums | q.count ≡ l.count) ; exact : s + q.total ≡ l.total
+  ; main : sum_state64⟨l,s,q.size⟩ ; errors : sum_error64⟨q,c⟩ }
 
-val f64_sum2_step : ∀m a∈nat, ∀s x c∈float64, ∀t∈int, finite_step⟨s,x,c⟩ ⇒
-    sum2_state⟨m,f64_value s,f64_value c,t,a⟩ ⇒
-    sum2_state⟨S[m],f64_value (s +ᶠ x),f64_value (c +ᶠ (f64_two_sum s x).error),t + f64_value x,
-               a +ₙ abs (f64_value x)⟩ = fun m a s x c t f state {
-  use f.sum; use f.error; use f.next; use state.exact; let r = s +ᶠ x; let v = r -ᶠ s; let d = (f64_two_sum s x).error;
-  let left = s -ᶠ (r -ᶠ v); let right = x -ᶠ v; f64_add_right left right {}; f64_sub_left x v {}; f64_sub_right x v {};
-  f64_add_left s x {}; f64_add_right s x {};
-  let ex = f64_two_sum_exact s x {} {} {} {}; use ex.value;
-  let vs = f64_value s; let vx = f64_value x; let vr = f64_value r; let vd = f64_value d;
-  let q = state.q; let e = state.e;
-  let q2 = q + vd; let t2 = t + vx; let a2 = a +ₙ abs vx; abs_sub vr (vs + vx); let e1 = e +ₙ abs vd;
-  // the exact sum: r + (q + ((s + x) - r)) = (s + q) + x
-  show vr + q2 ≡ t2 using move_error vr q vs vx;
-  let main : sum_state64⟨S[m],vr,t2,e1,a2⟩ =
-    sum_step (format64 {}) (last64 {}) m e a vs t vx vr state.main (f64_number s {}) (f64_add_rounding s x {} {} {});
-  let next = f64_sum_step m state.e2 e c d q {} state.errors;
-  { q = q2, e = e1, e2 = next.e, exact = {}, main = main, errors = next.state }
-}
+val f64_sum2_step : ∀l∈sums, ∀s x c∈float64, finite_step⟨s,x,c⟩ ⇒ sum2_state⟨l,f64_value s,f64_value c⟩ ⇒
+    sum2_state⟨add_term l (f64_value x),f64_value (s +ᶠ x),f64_value (c +ᶠ (f64_two_sum s x).error)⟩ =
+  fun l s x c f state {
+    use f.sum; use f.error; use f.next; use state.exact; let r = s +ᶠ x; let v = r -ᶠ s;
+    let d = (f64_two_sum s x).error; let left = s -ᶠ (r -ᶠ v); let right = x -ᶠ v;
+    f64_add_right left right {}; f64_sub_left x v {}; f64_sub_right x v {}; f64_add_left s x {}; f64_add_right s x {};
+    let ex = f64_two_sum_exact s x {} {}; use ex.value;
+    let vs = f64_value s; let vx = f64_value x; let vr = f64_value r; let vd = f64_value d;
+    let q = state.q; let e = q.total; let t = l.total;
+    let e2 = e + vd; let t2 = t + vx; let ed = q.size +ₙ abs vd; let ad = l.size +ₙ abs vx;
+    let q2 = add_term q vd; let l2 = add_term l vx; abs_sub vr (vs + vx);
+    // the exact sum: r + (q + ((s + x) - r)) = (s + q) + x
+    show vr + e2 ≡ t2 using move_error vr e vs vx;
+    let main : sum_state64⟨l2,vr,q2.size⟩ =
+      sum_step (format64 {}) l q.size (f64_number s) (f64_number r) vx state.main (f64_add_rounding s x {});
+    { q = q2, exact = {}, main = main, errors = f64_sum_step q c d {} state.errors }
+  }
 
-// The error of the result [r]: |r - t| ≤ u * |t| + (1 + u) * e and e ≤ m^2 * u^2 * a, where u = 2^-53.
-type compensated⟨m:τ,r:τ,t:τ,a:τ⟩ = ∃e, { e : e∈nat
-  ; main : S[largest64 {}] *ₙ abs (r - t) ≤ₙ abs t +ₙ S[S[largest64 {}]] *ₙ e
-  ; second : S[largest64 {}] *ₙ (S[largest64 {}] *ₙ e) ≤ₙ m *ₙ (m *ₙ a) }
+// The error of the result [r] for m terms: |r - t| ≤ u * |t| + (1 + u) * e and e ≤ m^2 * u^2 * a, where
+// t is the exact sum, a the sum of the absolute values, and u = 2^-53.
+type compensated⟨l:τ,r:τ⟩ = ∃e, { e : e∈nat
+  ; main : bits64 {} *ₙ abs (r - l.total) ≤ₙ abs l.total +ₙ S[bits64 {}] *ₙ e
+  ; second : bits64 {} *ₙ (bits64 {} *ₙ e) ≤ₙ l.count *ₙ (l.count *ₙ l.size) }
 
-val sum2_end : ∀m a∈nat, ∀s c∈float64, ∀t∈int, f64_finite (s +ᶠ c) ⇒ sum2_state⟨m,f64_value s,f64_value c,t,a⟩ ⇒
-    compensated⟨m,f64_value (s +ᶠ c),t,a⟩ = fun m a s c t h state {
-  f64_add_left s c {}; f64_add_right s c {}; let b = largest64 {}; let n = S[b]; let r = f64_value (s +ᶠ c);
-  let vs = f64_value s; let vc = f64_value c; let q = state.q; let e = state.e2; let y = vs + vc;
-  let er = state.errors; let mn = state.main; use state.exact; use er.error; use er.bound; use mn.bound;
+val f64_add_bound : ∀x y∈finite64, f64_finite (x +ᶠ y) ⇒
+    bits64 {} *ₙ abs (f64_value (x +ᶠ y) - (f64_value x + f64_value y)) ≤ₙ abs (f64_value x + f64_value y) =
+  fun x y h {
+    use bounds64 {}; let f = format64 {}; let b = f.b; let r = f64_value (x +ᶠ y); let t = f64_value x + f64_value y;
+    addition_error f r t (f64_add_rounding x y {}) }
+
+val sum2_end : ∀l∈sums, ∀s c∈float64, f64_finite (s +ᶠ c) ⇒ sum2_state⟨l,f64_value s,f64_value c⟩ ⇒
+    compensated⟨l,f64_value (s +ᶠ c)⟩ = fun l s c h state {
+  f64_add_left s c {}; f64_add_right s c {}; use bounds64 {}; let n = bits64 {}; let r = f64_value (s +ᶠ c);
+  let m = l.count; let a = l.size; let t = l.total; let vs = f64_value s; let vc = f64_value c; let y = vs + vc;
+  let k = state.q; let q = k.total; let er = state.errors; let e = er.e; let es = er.state; let mn = state.main;
+  use state.exact; use es.error; use es.bound; use mn.bound;
   // the distance of s + c to t is the one of c to q
   add_commutative vs vc; add_commutative vs q; sub_common vc q vs; let d = abs (y - t); show d ≤ₙ e;
-  addition_error (format64 {}) (last64 {}) r y (f64_add_rounding s c {} {} {});
-  triangle r y t; leq_refl n; let p = abs (r - y); let k = abs (r - t);
-  leq_refl p; leq_add p d p e {} {}; leq_trans k (p +ₙ d) (p +ₙ e) {} {}; leq_mul n k n (p +ₙ e) {} {};
+  f64_add_bound s c {};
+  triangle r y t; leq_refl n; let p = abs (r - y); let g = abs (r - t);
+  leq_refl p; leq_add p d p e {} {}; leq_trans g (p +ₙ d) (p +ₙ e) {} {}; leq_mul n g n (p +ₙ e) {} {};
   mul_dist_l n p e;
   triangle y t Zero; sub_zero_right y; sub_zero_right t; let at = abs t; leq_refl at;
   leq_add d at e at {} {}; leq_trans (abs y) (d +ₙ at) (e +ₙ at) {} {};
   leq_trans (n *ₙ p) (abs y) (e +ₙ at) {} {}; let ne = n *ₙ e; leq_refl ne;
-  leq_add (n *ₙ p) ne (e +ₙ at) ne {} {}; leq_trans (n *ₙ k) (n *ₙ p +ₙ ne) ((e +ₙ at) +ₙ ne) {} {};
+  leq_add (n *ₙ p) ne (e +ₙ at) ne {} {}; leq_trans (n *ₙ g) (n *ₙ p +ₙ ne) ((e +ₙ at) +ₙ ne) {} {};
   add_comm e at; add_assoc2 at e ne;
   // n * (n * e) ≤ n * (m * e1) = m * (n * e1) ≤ m * (m * a)
-  let e1 = state.e; leq_mul n ne n (m *ₙ e1) {} {}; exchange n m e1; leq_refl m;
+  let e1 = k.size; leq_mul n ne n (m *ₙ e1) {} {}; exchange n m e1; leq_refl m;
   leq_mul m (n *ₙ e1) m (m *ₙ a) {} {}; leq_trans (n *ₙ ne) (n *ₙ (m *ₙ e1)) (m *ₙ (m *ₙ a)) {} {};
   { e = e, main = {}, second = {} }
 }
 
-val rec sum2_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, ∀h∈u64_leq k.int n, ∀s c∈float64,
-    ∀m a∈nat, ∀t∈int, f64_finite (f64_sum2_from n x k h s c) ⇒ sum2_state⟨m,f64_value s,f64_value c,t,a⟩ ⇒
-    compensated⟨S[m +ₙ to_nat k.int],f64_value (f64_sum2_from n x k h s c),t + values n x k h,a +ₙ sizes n x k h⟩ =
-  fun n x k h s c m a t hf state {
-    let i = k.int; let v = x i; let f = sum2_finite n x k h s c {}; use f.sum; use f.next;
-    let w = f64_value v; let aw = abs w; let st = f64_sum2_step m a s v c t f state; two_sum_result s v;
-    let r = f64_two_sum s v; let s1 = r.sum; let c1 = c +ᶠ r.error; add_n_zero m; to_nat_zero;
-    let t2 = t + w; let a2 = a +ₙ aw;
-    case k {
-      0u64     → eq_zero64 i {}; sum2_end S[m] a2 s1 c1 t2 {} st
-      p + 1u64 →
-        use pred_leq i n {} {}; use dec64 i {}; let j = to_nat p.int; add_n_succ m j;
-        let ts = values n x p {}; let as = sizes n x p {}; add_associative t w ts; add_assoc2 a aw as;
-        sum2_from_error n x p {} s1 c1 S[m] a2 t2 {} st
-    }
+val rec sum2_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ ∀s c∈float64, ∀l∈sums,
+    f64_finite (f64_sum2_from n x k {} s c) ⇒ sum2_state⟨l,f64_value s,f64_value c⟩ ⇒
+    compensated⟨add_values n x k {} l,f64_value (f64_sum2_from n x k {} s c)⟩ = fun n x k h s c l hf state {
+  let i = k.int; let v = x i; let f = sum2_finite n x k {} s c {}; use f.sum; use f.next;
+  let w = f64_value v; let aw = abs w; let st = f64_sum2_step l s v c f state; two_sum_result s v;
+  let r = f64_two_sum s v; let s1 = r.sum; let c1 = c +ᶠ r.error; let m = l.count; add_n_zero m; to_nat_zero;
+  let l2 = add_term l w;
+  case k {
+    0u64     → eq_zero64 i {}; sum2_end l2 s1 c1 {} st
+    p + 1u64 →
+      use pred_leq i n {} {}; use dec64 i {}; let j = to_nat p.int; add_n_succ m j;
+      let ts = values n x p {}; let as = sizes n x p {}; add_associative l.total w ts; add_assoc2 l.size aw as;
+      let count = S[l2.count +ₙ j]; let total = l2.total + ts; let size = l2.size +ₙ as;
+      show add_values n x k {} l ≡ { count = count, total = total, size = size };
+      sum2_from_error n x p {} s1 c1 l2 {} st
   }
+}
 
 val f64_sum2_error : ∀n∈uint64, ∀x∈family64⟨n⟩, f64_finite (f64_sum2 n x) ⇒
-    compensated⟨S[to_nat n],f64_value (f64_sum2 n x),exact_sum n x,absolute_sum n x⟩ = fun n x h {
-  use leq_refl64 n; zero_value64 {}; mul_n_zero S[largest64 {}];
-  let empty : sum_state64⟨0,Zero,Zero,0,0⟩ = { error = {}, size = {}, bound = {} };
-  let state : sum2_state⟨0,f64_value 0f64,f64_value 0f64,Zero,0⟩ =
-    { q = Zero, e = 0, e2 = 0, exact = {}, main = empty, errors = empty };
+    compensated⟨exact_sums n x,f64_value (f64_sum2 n x)⟩ = fun n x h {
+  use leq_refl64 n; zero_value64 {}; mul_n_zero (bits64 {}); use bounds64 {};
+  let empty : sum_state64⟨no_term,Zero,0⟩ = exact_state Zero 0 {};
+  let state : sum2_state⟨no_term,f64_value 0f64,f64_value 0f64⟩ =
+    { q = no_term, exact = {}, main = empty, errors = { e = 0, state = empty } };
   let k = sized n; show u64_leq k.int n;
-  let r = sum2_from_error n x k {} 0f64 0f64 0 0 Zero {} state; use r.main; use r.second;
-  let t = values n x k {}; let a = sizes n x k {};
-  show exact_sum n x ≡ t; show absolute_sum n x ≡ a;
+  let r = sum2_from_error n x k {} 0f64 0f64 no_term {} state; use r.main; use r.second;
+  all_values n x;
   { e = r.e, main = {}, second = {} }
 }

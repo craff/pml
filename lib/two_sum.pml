@@ -60,17 +60,11 @@ val triangle : ∀a b c∈int, abs (a - c) ≤ₙ abs (a - b) +ₙ abs (b - c) =
 
 //// The format and the rounding //////////////////////////////////////////////
 
-// The mantissas are at most b = 2 * h - 1.
-type format⟨b,h⟩ = { b : b∈nat ; h : h∈nat ; one : 1 ≤ₙ b ; double : S[b] ≡ h +ₙ h ; big : 8 ≤ₙ h }
-
 // [s] is the result of an operation whose exact value is [t], and which does not overflow.
-type rounding⟨b,emax,s,t⟩ =
-  { number : number⟨b,emax,s⟩ ; near : nearest⟨b,emax,s,t⟩ ;
-    bound : abs t +ₙ abs t ≤ₙ (b +ₙ S[b]) *ₙ pow2 emax }
+type rounding⟨f:τ,s:τ,t:τ⟩ = { near : nearest⟨f,s,t⟩ ; bound : abs t +ₙ abs t ≤ₙ limit f }
 
-val half_leq : ∀b h, format⟨b,h⟩ ⇒ h ≤ₙ b = fun f {
-  let b = f.b; let h = f.h; use f.one; use f.double; use f.big;
-  zero_leq 7; leq_trans 1 8 h {} {}; leq_refl h; leq_add 1 h h h {} {}; qed }
+val half_leq : ∀f∈format, f.h ≤ₙ f.b = fun f {
+  let h = f.h; zero_leq 7; leq_trans 1 8 h {} {}; leq_refl h; leq_add 1 h h h {} {}; qed }
 
 val sub_zero : ∀m n∈int, m - n ≡ Zero ⇒ m ≡ n = fun m n h {
   add_associative m (opp n) n; add_commutative (opp n) n; add_inv n; add_zero_right m; qed }
@@ -88,24 +82,24 @@ val leq_scale : ∀a c e∈nat, a ≤ₙ c ⇒ a *ₙ pow2 e ≤ₙ c *ₙ pow2 
 val shift : ∀m∈int, ∀d e∈nat, m * pow2 (d +ₙ e) ≡ (m * pow2 d) * pow2 e = fun m d e {
   let p = pow2 d; let g = pow2 e; pow2_add d e; mul_nat p g; mul_associative m p g; qed }
 
+val value_scale : ∀x∈digits, abs (value x) ≡ abs x.m *ₙ pow2 x.e = fun x { abs_scale x.m x.e }
+
 // The mantissa may be b + 1 if the exponent is not the largest one.
-val next_number : ∀b h, format⟨b,h⟩ ⇒ ∀emax e∈nat, ∀k∈int, abs k ≤ₙ S[b] ⇒ S[e] ≤ₙ emax ⇒
-    number⟨b,emax,k * pow2 e⟩ = fun f emax e k h1 h2 {
-  let b = f.b; let h = f.h; use f.double; leq_refl e; succ_leq e e {}; leq_trans e S[e] emax {} {};
-  let a = abs k;
-  if a ≤ₙ b { make_number b emax k e {} {} } else {
+val next_number : ∀f∈format, ∀k∈int, ∀e∈nat, abs k ≤ₙ S[f.b] ⇒ S[e] ≤ₙ f.emax ⇒
+    number⟨f,k * pow2 e⟩ = fun f k e h1 h2 {
+  let b = f.b; let h = f.h; leq_refl e; succ_leq e e {}; leq_trans e S[e] f.emax {} {}; let a = abs k;
+  if a ≤ₙ b { { m = k, e = e } } else {
     greater a b {}; leq_anti a S[b] {} {}; half_leq f; abs_nat h; add_nat h h;
     case sign k {
-      Pos → double_scale h e; make_number b emax h S[e] {} {}
-      Neg → abs_opp h; add_opp_opp h h; double_scale (opp h) e; make_number b emax (opp h) S[e] {} {}
+      Pos → double_scale h e; { m = h, e = S[e] }
+      Neg → abs_opp h; add_opp_opp h h; double_scale (opp h) e; { m = opp h, e = S[e] }
     }
   }
 }
 
 // An exact result.
-val exact : ∀b emax∈nat, ∀s t∈int, rounding⟨b,emax,s,t⟩ ⇒ number⟨b,emax,t⟩ ⇒ s ≡ t = fun b emax s t r n {
-  use r.number; let near = r.near;
-  near t n; add_inv t; abs_zero (s - t) {}; sub_zero s t {} }
+val exact : ∀f∈format, ∀s t∈int, nearest⟨f,s,t⟩ ⇒ number⟨f,t⟩ ⇒ s ≡ t = fun f s t near n {
+  near n; add_inv t; abs_zero (s - t) {}; sub_zero s t {} }
 
 val succ_absurd : ∀a, ∀n∈nat, S[n] ≤ₙ n ⇒ a = fun n h {
   leq_refl n; add_n_zero n; add_n_succ n 0; cancel_add n 1 0 {}; ✂ }
@@ -117,44 +111,41 @@ val sub_minus : ∀c t a∈int, c - (t - a) ≡ (a + c) - t = fun c t a {
   sub_associative2 c t a; add_associative c (opp t) a; add_commutative (opp t) a;
   add_associative c a (opp t); add_commutative c a; qed }
 
-// The exact sum is k * 2^ex, where |k| > b: the exponent of the result is larger than [ex].
-val coarse : ∀b h, format⟨b,h⟩ ⇒ ∀emax ex es∈nat, ∀k ms∈int, ex ≤ₙ emax ⇒ S[b] ≤ₙ abs k ⇒ abs ms ≤ₙ b ⇒
-    rounding⟨b,emax,ms * pow2 es,k * pow2 ex⟩ ⇒ { exact : S[ex] ≤ₙ emax ; result : S[ex] ≤ₙ es } =
-  fun f emax ex es k ms hx hk hm near {
-    let b = f.b; let g = pow2 ex; let s = ms * pow2 es; let t = k * g; let a = abs k;
-    abs_scale k ex;
-    show S[ex] ≤ₙ emax using {
-      if S[ex] ≤ₙ emax { qed } else {
-        greater S[ex] emax {}; leq_anti ex emax {} {};
-        use near.bound; mul_dist_r a a g; scale_leq (a +ₙ a) (b +ₙ S[b]) ex {};
+// The exact sum is k * 2^e, where |k| > b: the exponent of the result is larger than [e].
+val coarse : ∀f∈format, ∀k∈int, ∀e∈nat, ∀s∈float⟨f⟩, S[f.b] ≤ₙ abs k ⇒ e ≤ₙ f.emax ⇒
+    rounding⟨f,value s,k * pow2 e⟩ ⇒ { exact : S[e] ≤ₙ f.emax ; result : S[e] ≤ₙ s.e } =
+  fun f k e s hk he r {
+    let b = f.b; let emax = f.emax; let g = pow2 e; let vs = value s; let t = k * g; let a = abs k;
+    abs_scale k e;
+    show S[e] ≤ₙ emax using {
+      if S[e] ≤ₙ emax { qed } else {
+        greater S[e] emax {}; leq_anti e emax {} {};
+        use r.bound; mul_dist_r a a g; scale_leq (a +ₙ a) (b +ₙ S[b]) e {};
         leq_add S[b] S[b] a a {} {}; leq_trans (S[b] +ₙ S[b]) (a +ₙ a) (b +ₙ S[b]) {} {};
         cancel_same S[b] S[b] b {}; succ_absurd b {}
       }
     };
-    show S[ex] ≤ₙ es using {
-      if S[ex] ≤ₙ es { qed } else {
-        greater S[ex] es {};
-        let c = toward S[b] k {}; leq_refl S[b]; let r = abs (c - k); let u = abs (s - t); let v = abs s;
-        let near = near.near; near (c * g) (next_number f emax ex c {} {});
-        sub_mul c k g; abs_scale (c - k) ex;
+    show S[e] ≤ₙ s.e using {
+      if S[e] ≤ₙ s.e { qed } else {
+        let es = s.e; greater S[e] es {};
+        let c = toward S[b] k {}; leq_refl S[b]; let r1 = abs (c - k); let u = abs (vs - t); let v = abs vs;
+        let near = r.near; near (next_number f c e {} {});
+        sub_mul c k g; abs_scale (c - k) e;
         // |t| ≤ |s| + |s - t|
-        add_sub s t; abs_add s (opp (s - t)); abs_opp (s - t);
-        abs_scale ms es; pow2_grows es ex {}; leq_mul (abs ms) (pow2 es) b g {} {};
-        leq_add v u (b *ₙ g) (r *ₙ g) {} {};
-        show v +ₙ u ≤ₙ b *ₙ g +ₙ r *ₙ g;
+        add_sub vs t; abs_add vs (opp (vs - t)); abs_opp (vs - t);
+        value_scale s; pow2_grows es e {}; leq_mul (abs s.m) (pow2 es) b g {} {};
+        leq_add v u (b *ₙ g) (r1 *ₙ g) {} {};
+        show v +ₙ u ≤ₙ b *ₙ g +ₙ r1 *ₙ g;
         show abs t ≤ₙ v +ₙ u;
-        leq_trans (abs t) (v +ₙ u) (b *ₙ g +ₙ r *ₙ g) {} {};
-        mul_dist_r b r g; scale_leq a (b +ₙ r) ex {}; add_comm b r;
-        cancel_add r S[b] b {}; succ_absurd b {}
+        leq_trans (abs t) (v +ₙ u) (b *ₙ g +ₙ r1 *ₙ g) {} {};
+        mul_dist_r b r1 g; scale_leq a (b +ₙ r1) e {}; add_comm b r1;
+        cancel_add r1 S[b] b {}; succ_absurd b {}
       }
     };
     { exact = {}, result = {} }
   }
 
 //// The difference between the result and the largest term ///////////////////
-
-// A mantissa and an exponent.
-type parts⟨b,emax,m,e⟩ = { m : m∈int ; e : e∈nat ; h : abs m ≤ₙ b ; he : e ≤ₙ emax }
 
 val leq_double : ∀a c∈nat, a +ₙ a ≤ₙ c +ₙ c ⇒ a ≤ₙ c = fun a c h {
   if a ≤ₙ c { qed } else {
@@ -166,96 +157,80 @@ val leq_double : ∀a c∈nat, a +ₙ a ≤ₙ c +ₙ c ⇒ a ≤ₙ c = fun a c
 val add_sub_left : ∀m n∈int, (m + n) - m ≡ n = fun m n {
   add_commutative m n; add_associative n m (opp m); add_inv m; add_zero_right n; qed }
 
-// [x] and [y] have the same exponent.
-val same_exponent : ∀b h, format⟨b,h⟩ ⇒ ∀emax e∈nat, ∀c mx my∈int, S[e] ≤ₙ emax ⇒
-    abs mx ≤ₙ b ⇒ abs my ≤ₙ b ⇒ nearest⟨b,emax,(c + c) * pow2 e,(mx + my) * pow2 e⟩ ⇒
-    number⟨b,emax,((c + c) - mx) * pow2 e⟩ =
-  fun f emax e c mx my he hx hy near {
-    let b = f.b; let k = mx + my; let l = c + c; let g = pow2 e; let r = half k; let m = r.c;
+// The sum of [x] and [y] is rounded to a multiple of 2^(e+1), where [e] is the exponent of [y]. If [x]
+// and [y] have the same exponent,
+val same_exponent : ∀f∈format, ∀c∈int, ∀x y∈float⟨f⟩, x.e ≡ y.e ⇒ S[y.e] ≤ₙ f.emax ⇒
+    nearest⟨f,c * pow2 S[y.e],value x + value y⟩ ⇒ number⟨f,c * pow2 S[y.e] - value x⟩ =
+  fun f c x y h he near {
+    let b = f.b; let e = y.e; let mx = x.m; let my = y.m; let k = mx + my; let l = c + c; let g = pow2 e;
+    double_scale c e; mul_dist_right mx my g; let r = half k; let m = r.c;
     abs_add mx my; leq_add (abs mx) (abs my) b b {} {};
     leq_trans (abs k) (abs mx +ₙ abs my) (b +ₙ b) {} {};
     use r.small; use r.dist; leq_trans (abs m +ₙ abs m) (abs k) (b +ₙ b) {} {}; leq_double (abs m) b {};
-    double_scale m e; near ((m + m) * g) (make_number b emax m S[e] {} {});
+    double_scale m e; near { m = m, e = S[e] };
     sub_mul l k g; sub_mul (m + m) k g; abs_scale (l - k) e; abs_scale ((m + m) - k) e;
     scale_leq (abs (l - k)) (abs ((m + m) - k)) e {}; leq_trans (abs (l - k)) (abs ((m + m) - k)) 1 {} {};
     triangle l k mx; add_sub_left mx my;
     leq_add (abs (l - k)) (abs my) 1 b {} {};
     leq_trans (abs (l - mx)) (abs (l - k) +ₙ abs my) S[b] {} {};
-    next_number f emax e (l - mx) {} {}
+    sub_mul l mx g; next_number f (l - mx) e {} {}
   }
 
-// The exponent of [x] is larger.
-val larger_exponent : ∀b h, format⟨b,h⟩ ⇒ ∀emax d e∈nat, ∀c mx my∈int, d +ₙ S[e] ≤ₙ emax ⇒
-    abs mx ≤ₙ b ⇒ abs my ≤ₙ b ⇒
-    nearest⟨b,emax,c * pow2 S[e],mx * pow2 (d +ₙ S[e]) + my * pow2 e⟩ ⇒
-    number⟨b,emax,c * pow2 S[e] - mx * pow2 (d +ₙ S[e])⟩ =
-  fun f emax d e c mx my he hx hy near {
-    let b = f.b; let i = S[e]; let s = c * pow2 i; let x = mx * pow2 (d +ₙ i); let y = my * pow2 e;
-    let t = x + y; let l = c - mx * pow2 d; let a = abs l; let m = abs my;
+// and if the exponent of [x] is larger.
+val larger_exponent : ∀f∈format, ∀c∈int, ∀x y∈float⟨f⟩, S[y.e] ≤ₙ x.e ⇒
+    nearest⟨f,c * pow2 S[y.e],value x + value y⟩ ⇒ number⟨f,c * pow2 S[y.e] - value x⟩ =
+  fun f c x y h near {
+    let i = S[y.e]; let g = pow2 y.e; let vs = c * pow2 i; let vx = value x; let vy = value y;
+    let mx = x.m; let d = difference i x.e {};
+    let t = vx + vy; let l = c - mx * pow2 d; let a = abs l; let m = abs y.m;
     shift mx d i; sub_mul c (mx * pow2 d) (pow2 i);
-    near x (make_number b emax mx (d +ₙ i) {} {});
-    abs_sub x t; add_sub_left x y; triangle s t x; abs_scale my e; abs_scale l i;
-    let v = m *ₙ pow2 e; leq_refl v; leq_add (abs (s - t)) v v v {} {};
-    show a *ₙ pow2 i ≤ₙ v +ₙ v using leq_trans (abs (s - x)) (abs (s - t) +ₙ v) (v +ₙ v) {} {};
-    let g = pow2 e; mul_dist_l a g g; mul_dist_r a a g; mul_dist_r m m g;
-    scale_leq (a +ₙ a) (m +ₙ m) e {}; leq_double a m {}; leq_trans a m b {} {};
-    leq_add_l d i; leq_trans i (d +ₙ i) emax {} {};
-    make_number b emax l i {} {}
+    near x;
+    abs_sub vx t; add_sub_left vx vy; triangle vs t vx; value_scale y; abs_scale l i;
+    let v = m *ₙ g; leq_refl v; leq_add (abs (vs - t)) v v v {} {};
+    show a *ₙ pow2 i ≤ₙ v +ₙ v using leq_trans (abs (vs - vx)) (abs (vs - t) +ₙ v) (v +ₙ v) {} {};
+    mul_dist_l a g g; mul_dist_r a a g; mul_dist_r m m g;
+    scale_leq (a +ₙ a) (m +ₙ m) y.e {}; leq_double a m {}; leq_trans a m f.b {} {};
+    leq_trans i x.e f.emax {} {};
+    { m = l, e = i }
   }
 
-val difference_ordered : ∀b h, format⟨b,h⟩ ⇒ ∀emax d e es∈nat, ∀mx my ms∈int, d +ₙ e ≤ₙ emax ⇒
-    abs mx ≤ₙ b ⇒ abs my ≤ₙ b ⇒ abs ms ≤ₙ b ⇒
-    rounding⟨b,emax,ms * pow2 es,mx * pow2 (d +ₙ e) + my * pow2 e⟩ ⇒
-    number⟨b,emax,ms * pow2 es - mx * pow2 (d +ₙ e)⟩ =
-  fun f emax d e es mx my ms he hx hy hs near {
-    let b = f.b; let x = mx * pow2 (d +ₙ e); let y = my * pow2 e; let s = ms * pow2 es;
-    let k = mx * pow2 d + my;
-    shift mx d e; mul_dist_right (mx * pow2 d) my (pow2 e);
-    leq_add_l d e; leq_trans e (d +ₙ e) emax {} {};
-    if abs k ≤ₙ b {
-      let t = x + y; show s ≡ t using exact b emax s t near (make_number b emax k e {} {});
-      add_sub_left x y; show s - x ≡ y;
-      make_number b emax my e {} {}
-    } else {
-      greater (abs k) b {};
-      let c = coarse f emax e es k ms {} {} {} near; use c.exact; use c.result;
-      let j = difference S[e] es {}; let l = ms * pow2 j; shift ms j S[e]; let near = near.near;
-      case d {
-        Zero → mul_one_right mx; double_scale l e; mul_dist_right mx my (pow2 e);
-               sub_mul (l + l) mx (pow2 e);
-               same_exponent f emax e l mx my {} {} {} near
-        S[p] → add_n_succ p e; larger_exponent f emax p e l mx my {} {} {} near
-      }
-    }
+val difference_ordered : ∀f∈format, ∀x y s∈float⟨f⟩, y.e ≤ₙ x.e ⇒ rounding⟨f,value s,value x + value y⟩ ⇒
+    number⟨f,value s - value x⟩ = fun f x y s h r {
+  let b = f.b; let e = y.e; let vx = value x; let vy = value y; let mx = x.m; let my = y.m; let ms = s.m;
+  let d = difference e x.e {}; let k = mx * pow2 d + my; let near = r.near;
+  shift mx d e; mul_dist_right (mx * pow2 d) my (pow2 e);
+  if abs k ≤ₙ b {
+    let vs = value s; let t = vx + vy; show vs ≡ t using exact f vs t near { m = k, e = e };
+    add_sub_left vx vy; y
+  } else {
+    greater (abs k) b {};
+    let c = coarse f k e s {} {} r; use c.exact; use c.result;
+    let j = difference S[e] s.e {}; let l = ms * pow2 j; shift ms j S[e];
+    if S[e] ≤ₙ x.e { larger_exponent f l x y {} near } else {
+      let i = x.e; greater S[e] i {}; leq_anti i e {} {}; same_exponent f l x y {} {} near }
   }
+}
 
 //// Fast2Sum /////////////////////////////////////////////////////////////////
 
-val opp_number : ∀b emax∈nat, ∀n∈int, number⟨b,emax,n⟩ ⇒ number⟨b,emax,opp n⟩ = fun b emax n h {
-  use h.h; use h.he; use h.eq; let m = h.m; mul_opp_left m (pow2 h.e); abs_opp m;
-  make_number b emax (opp m) h.e {} {} }
+val opp_number : ∀f∈format, ∀x∈float⟨f⟩, ∃n, n∈(number⟨f,opp (value x)⟩ | n.e ≡ x.e) = fun f x {
+  let m = x.m; mul_opp_left m (pow2 x.e); abs_opp m; { m = opp m, e = x.e } }
 
 // A number that is not larger than another one can have the same exponent.
-val smaller_exponent : ∀b emax∈nat, ∀x y∈int, ∀nx∈number⟨b,emax,x⟩, number⟨b,emax,y⟩ ⇒
-    abs y ≤ₙ abs x ⇒ ∃n, n∈(number⟨b,emax,y⟩ | n.e ≤ₙ nx.e) = fun b emax x y nx ny h {
-  let i = nx.e; let j = ny.e; let m = ny.m; use nx.h; use nx.he; use nx.eq; use ny.eq;
-  if j ≤ₙ i { ny } else {
+val smaller_exponent : ∀f∈format, ∀x y∈float⟨f⟩, abs (value y) ≤ₙ abs (value x) ⇒
+    ∃n, n∈(number⟨f,value y⟩ | n.e ≤ₙ x.e) = fun f x y h {
+  let i = x.e; let j = y.e; let m = y.m;
+  if j ≤ₙ i { y } else {
     greater j i {}; leq_refl i; succ_leq i i {}; leq_trans i S[i] j {} {};
     let d = difference i j {}; let c = m * pow2 d; shift m d i;
-    abs_scale c i; abs_scale nx.m i; scale_leq (abs c) (abs nx.m) i {}; leq_trans (abs c) (abs nx.m) b {} {};
-    make_number b emax c i {} {}
+    abs_scale c i; value_scale x; scale_leq (abs c) (abs x.m) i {}; leq_trans (abs c) (abs x.m) f.b {} {};
+    { m = c, e = i }
   }
 }
 
-val difference_parts : ∀b h, format⟨b,h⟩ ⇒ ∀emax∈nat, ∀x y s∈int, ∀nx∈number⟨b,emax,x⟩, ∀ny∈number⟨b,emax,y⟩,
-    ny.e ≤ₙ nx.e ⇒ rounding⟨b,emax,s,x + y⟩ ⇒ number⟨b,emax,s - x⟩ = fun f emax x y s nx ny h near {
-  let ns = near.number; let d = difference ny.e nx.e {};
-  use nx.h; use nx.he; use nx.eq; use ny.h; use ny.eq; use ns.h; use ns.eq;
-  difference_ordered f emax d ny.e ns.e nx.m ny.m ns.m {} {} {} {} near
-}
-val fast_two_sum : ∀b h, format⟨b,h⟩ ⇒ ∀emax∈nat, ∀x y s∈int, number⟨b,emax,x⟩ ⇒ number⟨b,emax,y⟩ ⇒
-    abs y ≤ₙ abs x ⇒ rounding⟨b,emax,s,x + y⟩ ⇒ number⟨b,emax,s - x⟩ = fun f emax x y s nx ny h near {
-  let n = smaller_exponent f.b emax x y nx ny {}; difference_parts f emax x y s nx n {} near }
+val fast_two_sum : ∀f∈format, ∀x y s∈float⟨f⟩, abs (value y) ≤ₙ abs (value x) ⇒
+    rounding⟨f,value s,value x + value y⟩ ⇒ number⟨f,value s - value x⟩ = fun f x y s h r {
+  difference_ordered f x (smaller_exponent f x y {}) s {} r }
 
 //// 2Sum /////////////////////////////////////////////////////////////////////
 
@@ -267,8 +242,7 @@ val two_mul : ∀g∈nat, 2 *ₙ g ≡ g +ₙ g = fun g { add_n_zero g; qed }
 val mantissa_bound : ∀b r∈nat, (b +ₙ r) +ₙ (b +ₙ r) ≤ₙ 2 +ₙ (b +ₙ S[b]) ⇒ r ≤ₙ 1 = fun b r h {
   swap4 b r; let d = b +ₙ b; add_n_succ b b; add_n_succ d 2; add_n_succ d 1; add_n_succ d 0; add_n_zero d;
   let z = r +ₙ r; let y = b +ₙ r; show (d +ₙ z) ≤ₙ (d +ₙ 3); cancel_add d z 3 {};
-  case r { Zero → qed | S[p] → case p { Zero → qed | S[q] → add_n_succ q S[q]; add_n_succ q q; let m = q +ₙ q;
-      show z ≡ S[S[S[S[m]]]]; show (S[S[S[S[m]]]] ≤ₙ 3) ≡ false; ✂ } } }
+  case r { Zero → qed | S[p] → case p { Zero → qed | S[q] → add_n_succ q S[q]; add_n_succ q q; let m = q +ₙ q; ✂ } } }
 
 val sub_common : ∀a c d∈int, (a + d) - (c + d) ≡ a - c = fun a c d {
   add_opp_opp c d; add_commutative (opp c) (opp d); add_associative a d (opp d + opp c);
@@ -301,38 +275,36 @@ val rec divide : ∀d∈nat, ∀m∈int, quotient⟨m,d⟩ = fun d m {
   }
 }
 
-// The exponent [e] of a number is at least [i], and its mantissa is large if e > i.
-type normal⟨b,h,emax,i,n⟩ = ∃m e, { m : m∈int ; e : e∈nat ; h : abs m ≤ₙ b ; he : e +ₙ i ≤ₙ emax ;
-  eq : n ≡ m * pow2 (e +ₙ i) ; cases : [ Zero of e ≡ 0 ; Large of h ≤ₙ abs m ] }
-val rec normalize : ∀b h, format⟨b,h⟩ ⇒ ∀emax i e∈nat, ∀m∈int, abs m ≤ₙ b ⇒ e +ₙ i ≤ₙ emax ⇒
-    normal⟨b,h,emax,i,m * pow2 (e +ₙ i)⟩ = fun f emax i e m hm he {
-  let b = f.b; let h = f.h; let a = abs m;
-  if h ≤ₙ a { { m = m, e = e, h = {}, he = {}, eq = {}, cases = Large } } else {
-    case e {
-      Zero → { m = m, e = 0, h = {}, he = {}, eq = {}, cases = Zero }
+// The exponent of a number is at least [i], and its mantissa is large if it is not [i].
+type normal⟨f:τ,i:τ,n:τ⟩ = ∃x, { x : x∈(number⟨f,n⟩ | i ≤ₙ x.e) ; cases : [ Smallest of x.e ≡ i ; Large of f.h ≤ₙ abs x.m ] }
+val rec normalize : ∀f∈format, ∀i d∈nat, ∀m∈int, abs m ≤ₙ f.b ⇒ d +ₙ i ≤ₙ f.emax ⇒
+    normal⟨f,i,m * pow2 (d +ₙ i)⟩ = fun f i d m hm hd {
+  let b = f.b; let h = f.h; let a = abs m; leq_add_l d i;
+  if h ≤ₙ a { { x = { m = m, e = d +ₙ i }, cases = Large } } else {
+    case d {
+      Zero → { x = { m = m, e = i }, cases = Smallest }
       S[p] →
-        greater h a {}; use f.double; leq_add S[a] S[a] h h {} {}; add_n_succ a a;
+        greater h a {}; leq_add S[a] S[a] h h {} {}; add_n_succ a a;
         let l = a +ₙ a; leq_refl l; succ_leq l l {}; leq_trans l S[l] b {} {};
         abs_add m m; leq_trans (abs (m + m)) l b {} {};
-        double_scale m (p +ₙ i); let q = p +ₙ i; leq_refl q; succ_leq q q {}; leq_trans q S[q] emax {} {};
-        normalize f emax i p (m + m) {} {}
+        let q = p +ₙ i; double_scale m q; leq_refl q; succ_leq q q {}; leq_trans q S[q] f.emax {} {};
+        normalize f i p (m + m) {} {}
     }
   }
 }
 
 // If the exact sum is m * 2^e + r, where |r| ≤ 2^e, then the error is at most 2 * 2^e.
-type candidate⟨b,emax,e,m⟩ = ∃c, { c : c∈int ; number : number⟨b,emax,c * pow2 e⟩ ; dist : abs (c - m) ≤ₙ 1 }
-val find_candidate : ∀b h, format⟨b,h⟩ ⇒ ∀emax e∈nat, ∀m t∈int, e ≤ₙ emax ⇒ abs m ≤ₙ b +ₙ b ⇒
-    abs (m * pow2 e - t) ≤ₙ pow2 e ⇒ abs t +ₙ abs t ≤ₙ (b +ₙ S[b]) *ₙ pow2 emax ⇒
-    candidate⟨b,emax,e,m⟩ = fun f emax e m t he hm hd ht {
-  let b = f.b; let g = pow2 e; let a = abs m;
+type candidate⟨f:τ,e:τ,m:τ⟩ = ∃c, { c : c∈int ; number : number⟨f,c * pow2 e⟩ ; dist : abs (c - m) ≤ₙ 1 }
+val find_candidate : ∀f∈format, ∀e∈nat, ∀m t∈int, e ≤ₙ f.emax ⇒ abs m ≤ₙ f.b +ₙ f.b ⇒
+    abs (m * pow2 e - t) ≤ₙ pow2 e ⇒ abs t +ₙ abs t ≤ₙ limit f ⇒ candidate⟨f,e,m⟩ = fun f e m t he hm hd ht {
+  let b = f.b; let emax = f.emax; let g = pow2 e; let a = abs m;
   if S[e] ≤ₙ emax {
     let r = half m; let c = r.c; let n = abs c; use r.small; use r.dist;
     leq_trans (n +ₙ n) a (b +ₙ b) {} {}; leq_double n b {}; double_scale c e;
-    { c = c + c, number = make_number b emax c S[e] {} {}, dist = {} }
+    { c = c + c, number = { m = c, e = S[e] }, dist = {} }
   } else {
     greater S[e] emax {}; leq_anti e emax {} {};
-    if a ≤ₙ b { add_inv m; zero_leq 1; { c = m, number = make_number b emax m e {} {}, dist = {} } } else {
+    if a ≤ₙ b { add_inv m; zero_leq 1; { c = m, number = { m = m, e = e }, dist = {} } } else {
       greater a b {}; leq_refl b; succ_leq b b {}; leq_trans b S[b] a {} {};
       let c = toward b m {};
       // |m| ≤ b + 1, since there is no overflow
@@ -344,54 +316,52 @@ val find_candidate : ∀b h, format⟨b,h⟩ ⇒ ∀emax e∈nat, ∀m t∈int, 
       leq_trans (v +ₙ v) (w +ₙ (u +ₙ u)) (w +ₙ (b +ₙ S[b]) *ₙ g) {} {};
       mul_dist_r a a g; mul_dist_r 2 (b +ₙ S[b]) g; two_mul g; scale_leq (a +ₙ a) (2 +ₙ (b +ₙ S[b])) e {};
       let r = abs (c - m); add_comm r b; mantissa_bound b r {};
-      leq_refl b; { c = c, number = make_number b emax c e {} {}, dist = {} }
+      leq_refl b; { c = c, number = { m = c, e = e }, dist = {} }
     }
   }
 }
 
-// The exponent of [y] is larger: the error is at most 2 * 2^e, where [e] is this exponent.
-val error_bound : ∀b h, format⟨b,h⟩ ⇒ ∀emax d i∈nat, ∀mx my s∈int, d +ₙ i ≤ₙ emax ⇒ abs mx ≤ₙ b ⇒
-    abs my ≤ₙ b ⇒ rounding⟨b,emax,s,mx * pow2 i + my * pow2 (d +ₙ i)⟩ ⇒
-    abs (s - (mx * pow2 i + my * pow2 (d +ₙ i))) ≤ₙ pow2 (d +ₙ i) +ₙ pow2 (d +ₙ i) =
-  fun f emax d i mx my s he hx hy near {
-    let b = f.b; let e = d +ₙ i; let g = pow2 e; let x = mx * pow2 i; let y = my * g; let t = x + y;
-    let q = divide d mx; let j = q.j; use q.small; use q.dist;
-    let m = j + my; abs_add j my; leq_trans (abs j) (abs mx) b {} {};
-    leq_add (abs j) (abs my) b b {} {}; leq_trans (abs m) (abs j +ₙ abs my) (b +ₙ b) {} {};
-    // m * 2^e - t is j * 2^e - x
-    mul_dist_right j my g; let z = j * g; add_opp_opp x y; sub_common z x y;
-    shift j d i; sub_mul (j * pow2 d) mx (pow2 i); abs_scale (j * pow2 d - mx) i;
-    leq_scale (abs (j * pow2 d - mx)) (pow2 d) i {}; pow2_add d i;
-    show abs (m * g - t) ≤ₙ g;
-    let r = find_candidate f emax e m t {} {} {} near.bound; let c = r.c; use r.dist;
-    let near = near.near; near (c * g) r.number;
-    sub_mul c m g; abs_scale (c - m) e; leq_scale (abs (c - m)) 1 e {}; mul_one_n g;
-    triangle (c * g) (m * g) t; leq_add (abs (c * g - m * g)) (abs (m * g - t)) g g {} {};
-    leq_trans (abs (c * g - t)) (abs (c * g - m * g) +ₙ abs (m * g - t)) (g +ₙ g) {} {};
-    leq_trans (abs (s - t)) (abs (c * g - t)) (g +ₙ g) {} {}
-  }
+// If the exponent [e] of [y] is the largest one, the error is at most 2 * 2^e.
+val error_bound : ∀f∈format, ∀x y∈float⟨f⟩, ∀s∈int, x.e ≤ₙ y.e ⇒ rounding⟨f,s,value x + value y⟩ ⇒
+    abs (s - (value x + value y)) ≤ₙ pow2 y.e +ₙ pow2 y.e = fun f x y s h r {
+  let b = f.b; let i = x.e; let e = y.e; let g = pow2 e; let mx = x.m; let my = y.m;
+  let vx = value x; let vy = value y; let t = vx + vy; let d = difference i e {};
+  let q = divide d mx; let j = q.j; use q.small; use q.dist;
+  let m = j + my; abs_add j my; leq_trans (abs j) (abs mx) b {} {};
+  leq_add (abs j) (abs my) b b {} {}; leq_trans (abs m) (abs j +ₙ abs my) (b +ₙ b) {} {};
+  // m * 2^e - t is j * 2^e - x
+  mul_dist_right j my g; let z = j * g; add_opp_opp vx vy; sub_common z vx vy;
+  shift j d i; sub_mul (j * pow2 d) mx (pow2 i); abs_scale (j * pow2 d - mx) i;
+  leq_scale (abs (j * pow2 d - mx)) (pow2 d) i {}; pow2_add d i;
+  show abs (m * g - t) ≤ₙ g;
+  let l = find_candidate f e m t {} {} {} r.bound; let c = l.c; use l.dist;
+  let near = r.near; near l.number;
+  sub_mul c m g; abs_scale (c - m) e; leq_scale (abs (c - m)) 1 e {}; mul_one_n g;
+  triangle (c * g) (m * g) t; leq_add (abs (c * g - m * g)) (abs (m * g - t)) g g {} {};
+  leq_trans (abs (c * g - t)) (abs (c * g - m * g) +ₙ abs (m * g - t)) (g +ₙ g) {} {};
+  leq_trans (abs (s - t)) (abs (c * g - t)) (g +ₙ g) {} {}
+}
 
 // The difference of two close numbers is exact (Sterbenz).
-val close_difference : ∀b emax∈nat, ∀x y∈int, number⟨b,emax,x⟩ ⇒ number⟨b,emax,y⟩ ⇒
-    abs (x - y) ≤ₙ abs x ⇒ abs (x - y) ≤ₙ abs y ⇒ number⟨b,emax,x - y⟩ = fun b emax x y nx ny h1 h2 {
-  let i = nx.e; let j = ny.e; let m = nx.m; let n = ny.m;
-  use nx.h; use nx.he; use nx.eq; use ny.h; use ny.he; use ny.eq;
+val close_difference : ∀f∈format, ∀x y∈float⟨f⟩, abs (value x - value y) ≤ₙ abs (value x) ⇒
+    abs (value x - value y) ≤ₙ abs (value y) ⇒ number⟨f,value x - value y⟩ = fun f x y h1 h2 {
+  let i = x.e; let j = y.e; let m = x.m; let n = y.m; value_scale x; value_scale y;
   if i ≤ₙ j {
     let d = difference i j {}; shift n d i; let c = m - n * pow2 d; sub_mul m (n * pow2 d) (pow2 i);
-    abs_scale c i; abs_scale m i; scale_leq (abs c) (abs m) i {}; leq_trans (abs c) (abs m) b {} {};
-    make_number b emax c i {} {}
+    abs_scale c i; scale_leq (abs c) (abs m) i {}; leq_trans (abs c) (abs m) f.b {} {};
+    { m = c, e = i }
   } else {
     greater i j {}; leq_refl j; succ_leq j j {}; leq_trans j S[j] i {} {};
     let d = difference j i {}; shift m d j; let c = m * pow2 d - n; sub_mul (m * pow2 d) n (pow2 j);
-    abs_scale c j; abs_scale n j; scale_leq (abs c) (abs n) j {}; leq_trans (abs c) (abs n) b {} {};
-    make_number b emax c j {} {}
+    abs_scale c j; scale_leq (abs c) (abs n) j {}; leq_trans (abs c) (abs n) f.b {} {};
+    { m = c, e = j }
   }
 }
 
 // For the results s of x + y and v of s - x, all the other operations are exact:
 //   back = s - v,  left = x - back,  right = y - v,  and the error is left + right.
-type exact_parts⟨b,emax,x,y,s,v⟩ = { back : number⟨b,emax,s - v⟩ ; left : number⟨b,emax,x - (s - v)⟩ ;
-  right : number⟨b,emax,y - v⟩ ; total : (x - (s - v)) + (y - v) ≡ (x + y) - s }
+type exact_parts⟨f:τ,x:τ,y:τ,s:τ,v:τ⟩ = { back : number⟨f,s - v⟩ ; left : number⟨f,x - (s - v)⟩ ;
+  right : number⟨f,y - v⟩ ; total : (x - (s - v)) + (y - v) ≡ (x + y) - s }
 
 val total : ∀x y s v∈int, (x - (s - v)) + (y - v) ≡ (x + y) - s = fun x y s v {
   sub_associative2 x s v; let d = x - s; add_associative d v (y - v);
@@ -399,78 +369,68 @@ val total : ∀x y s v∈int, (x - (s - v)) + (y - v) ≡ (x + y) - s = fun x y 
     add_commutative y (opp v); add_associative v (opp v) y; add_inv v };
   add_associative x (opp s) y; add_commutative (opp s) y; add_associative x y (opp s); qed }
 
+// The two first operations.
+type two_steps⟨f:τ,x:τ,y:τ,s:τ,v:τ⟩ = { sum : rounding⟨f,s,x + y⟩ ; diff : rounding⟨f,v,s - x⟩ }
+
 // The case where s - x is exact.
-val easy_two_sum : ∀b h, format⟨b,h⟩ ⇒ ∀emax∈nat, ∀x y s v∈int, number⟨b,emax,x⟩ ⇒ number⟨b,emax,y⟩ ⇒
-    rounding⟨b,emax,s,x + y⟩ ⇒ rounding⟨b,emax,v,s - x⟩ ⇒ number⟨b,emax,s - x⟩ ⇒
-    exact_parts⟨b,emax,x,y,s,v⟩ = fun f emax x y s v nx ny rs rv n {
-  let b = f.b; let w = s - x; use f.one;
-  show v ≡ w using exact b emax v w rv n;
-  add_sub s x; show s - v ≡ x; add_inv x; total x y s v; show y - v ≡ (x + y) - s;
-  { back = nx, left = zero_number b emax
-  , right = error_number b emax x y s {} nx ny rs.number rs.near, total = {} }
+val easy_two_sum : ∀f∈format, ∀x y s v∈float⟨f⟩, two_steps⟨f,value x,value y,value s,value v⟩ ⇒
+    number⟨f,value s - value x⟩ ⇒ exact_parts⟨f,value x,value y,value s,value v⟩ = fun f x y s v r n {
+  let vx = value x; let vy = value y; let vs = value s; let vv = value v; let w = vs - vx;
+  let diff = r.diff; let sum = r.sum; show vv ≡ w using exact f vv w diff.near n;
+  add_sub vs vx; show vs - vv ≡ vx; add_inv vx; total vx vy vs vv; show vy - vv ≡ (vx + vy) - vs;
+  { back = x, left = zero_number f, right = error_number f x y s sum.near, total = {} }
 }
 
-val hard_two_sum : ∀b h, format⟨b,h⟩ ⇒ ∀emax d i es∈nat, ∀mx my ms v∈int,
-    abs mx ≤ₙ b ⇒ abs my ≤ₙ b ⇒ abs ms ≤ₙ b ⇒ h ≤ₙ abs my ⇒ d +ₙ i ≤ₙ emax ⇒ i ≤ₙ es ⇒ es ≤ₙ emax ⇒
-    rounding⟨b,emax,ms * pow2 es,mx * pow2 i + my * pow2 (d +ₙ i)⟩ ⇒
-    rounding⟨b,emax,v,ms * pow2 es - mx * pow2 i⟩ ⇒
-    exact_parts⟨b,emax,mx * pow2 i,my * pow2 (d +ₙ i),ms * pow2 es,v⟩ =
-  fun f emax d i es mx my ms v hx hy hs hh he hi hes rs rv {
-    let b = f.b; let h = f.h; let e = d +ₙ i; let g = pow2 e; use f.one;
-    let x = mx * pow2 i; let y = my * g; let s = ms * pow2 es; let t = x + y; let w = s - x;
-    leq_add_l d i; leq_trans i e emax {} {};
-    let nx = make_number b emax mx i {} {}; let ny = make_number b emax my e {} {}; let nv = rv.number;
-    let ox = opp_number b emax x nx;
-    // back: the opposite of v - s
-    let k = difference i es {}; mul_opp_left mx (pow2 i); abs_opp mx; use nv.h; use nv.eq;
-    let back = difference_parts f emax s (opp x) v (make_number b emax ms es {} {}) ox {} rv;
-    let back = opp_number b emax (v - s) back; opp_minus v s;
-    // left: the opposite of the error of s - x
-    let left = error_number b emax s (opp x) v {} (make_number b emax ms es {} {}) ox nv rv.near;
-    let left = opp_number b emax (w - v) left; opp_minus w v; left_error x s v;
-    // right: y and v are close
-    error_bound f emax d i mx my s {} {} {} rs;
-    let r = abs (s - t); error_distance x y s; abs_sub y w; abs_sub v w;
-    let near = rv.near; near y ny;
-    let a = abs (y - v); triangle y w v; let c = g +ₙ g;
-    leq_trans (abs (v - w)) (abs (y - w)) c {} {};
-    leq_add (abs (y - w)) (abs (w - v)) c c {} {}; leq_trans a (abs (y - w) +ₙ abs (w - v)) (c +ₙ c) {} {};
-    let u = abs y; abs_scale my e; use f.big; leq_trans 8 h (abs my) {} {}; leq_scale 8 (abs my) e {};
+// If [y] has a large mantissa and is close to [w], it is also close to the result of the rounding of [w].
+val close_result : ∀f∈format, ∀y v∈float⟨f⟩, ∀w∈int, f.h ≤ₙ abs y.m ⇒
+    abs (value y - w) ≤ₙ pow2 y.e +ₙ pow2 y.e ⇒ nearest⟨f,value v,w⟩ ⇒ number⟨f,value y - value v⟩ =
+  fun f y v w hh hw near {
+    let h = f.h; let m = abs y.m; let g = pow2 y.e; let vy = value y; let vv = value v; let c = g +ₙ g;
+    near y; abs_sub vv w; let a = abs (vy - vv); triangle vy w vv;
+    leq_trans (abs (vv - w)) (abs (vy - w)) c {} {};
+    leq_add (abs (vy - w)) (abs (w - vv)) c c {} {}; leq_trans a (abs (vy - w) +ₙ abs (w - vv)) (c +ₙ c) {} {};
+    let u = abs vy; value_scale y; leq_trans 8 h m {} {}; leq_scale 8 m y.e {};
     eight g; leq_add a a (c +ₙ c) (c +ₙ c) {} {}; leq_trans (a +ₙ a) ((c +ₙ c) +ₙ (c +ₙ c)) u {} {};
     leq_add_l a a; leq_trans a (a +ₙ a) u {} {};
-    let z = abs v; triangle y v Zero; sub_zero_right y; sub_zero_right v;
+    let z = abs vv; triangle vy vv Zero; sub_zero_right vy; sub_zero_right vv;
     leq_trans (a +ₙ a) u (a +ₙ z) {} {}; cancel_add a a z {};
-    let right = close_difference b emax y v ny nv {} {};
-    total x y s v;
+    close_difference f y v {} {}
+  }
+
+val hard_two_sum : ∀f∈format, ∀x y s v∈float⟨f⟩, f.h ≤ₙ abs y.m ⇒ x.e ≤ₙ y.e ⇒ x.e ≤ₙ s.e ⇒
+    two_steps⟨f,value x,value y,value s,value v⟩ ⇒ exact_parts⟨f,value x,value y,value s,value v⟩ =
+  fun f x y s v hh hy hs r {
+    let vx = value x; let vy = value y; let vs = value s; let vv = value v; let w = vs - vx;
+    let ox = opp_number f x; let sum = r.sum; let diff = r.diff;
+    // the opposites of v - s and of the error of s - x
+    opp_minus vv vs; let back : number⟨f,vs - vv⟩ = opp_number f (difference_ordered f s ox v {} diff);
+    opp_minus w vv; left_error vx vs vv;
+    let left : number⟨f,vx - (vs - vv)⟩ = opp_number f (error_number f s ox v diff.near);
+    error_bound f x y vs {} sum; error_distance vx vy vs; abs_sub vy w;
+    let right = close_result f y v w {} {} diff.near;
+    total vx vy vs vv;
     { back = back, left = left, right = right, total = {} }
   }
 
-val two_sum : ∀b h, format⟨b,h⟩ ⇒ ∀emax∈nat, ∀x y s v∈int, number⟨b,emax,x⟩ ⇒ number⟨b,emax,y⟩ ⇒
-    rounding⟨b,emax,s,x + y⟩ ⇒ rounding⟨b,emax,v,s - x⟩ ⇒ exact_parts⟨b,emax,x,y,s,v⟩ =
-  fun f emax x y s v nx ny rs rv {
-    let b = f.b; let i = nx.e; let j = ny.e; let ns = rs.number; let mx = nx.m; let ms = ns.m; let es = ns.e;
-    use nx.h; use nx.he; use nx.eq; use ny.h; use ny.he; use ny.eq; use ns.h; use ns.he; use ns.eq;
-    if j ≤ₙ i {
-      easy_two_sum f emax x y s v nx ny rs rv (difference_parts f emax x y s nx ny {} rs)
-    } else {
-      greater j i {}; leq_refl i; succ_leq i i {}; leq_trans i S[i] j {} {};
-      let d = difference i j {};
-      let n = normalize f emax i d ny.m {} {}; let m = n.m; let p = n.e; use n.h; use n.he; use n.eq;
-      case n.cases {
-        Zero →
-          let n = make_number b emax m i {} {}; leq_refl i;
-          easy_two_sum f emax x y s v nx n rs rv (difference_parts f emax x y s nx n {} rs)
-        Large →
-          let k = mx + m * pow2 p; shift m p i; mul_dist_right mx (m * pow2 p) (pow2 i);
-          if abs k ≤ₙ b {
-            let t = x + y; show s ≡ t using exact b emax s t rs (make_number b emax k i {} {});
-            add_sub_left x y; show s - x ≡ y;
-            easy_two_sum f emax x y s v nx ny rs rv ny
-          } else {
-            greater (abs k) b {}; let c = coarse f emax i es k ms {} {} {} rs; use c.result;
-            leq_trans i S[i] es {} {};
-            hard_two_sum f emax p i es mx m ms v {} {} {} {} {} {} {} rs rv
-          }
-      }
+val two_sum : ∀f∈format, ∀x y s v∈float⟨f⟩, two_steps⟨f,value x,value y,value s,value v⟩ ⇒
+    exact_parts⟨f,value x,value y,value s,value v⟩ = fun f x y s v r {
+  let b = f.b; let i = x.e; let j = y.e; let sum = r.sum;
+  if j ≤ₙ i { easy_two_sum f x y s v r (difference_ordered f x y s {} sum) } else {
+    greater j i {}; leq_refl i; succ_leq i i {}; leq_trans i S[i] j {} {};
+    let d = difference i j {}; let n = normalize f i d y.m {} {}; let y = n.x;
+    case n.cases {
+      Smallest → leq_refl i; easy_two_sum f x y s v r (difference_ordered f x y s {} sum)
+      Large →
+        let vx = value x; let vy = value y; let vs = value s; let p = difference i y.e {}; let m = y.m;
+        let k = x.m + m * pow2 p; shift m p i; mul_dist_right x.m (m * pow2 p) (pow2 i);
+        if abs k ≤ₙ b {
+          let t = vx + vy; show vs ≡ t using exact f vs t sum.near { m = k, e = i };
+          add_sub_left vx vy; easy_two_sum f x y s v r y
+        } else {
+          greater (abs k) b {}; let c = coarse f k i s {} {} sum; use c.result;
+          leq_trans i S[i] s.e {} {};
+          hard_two_sum f x y s v {} {} {} r
+        }
     }
   }
+}

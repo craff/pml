@@ -144,8 +144,8 @@ val find_step : ∀n x∈uint64, (x =? 0u64) ≡ false ⇒ x ≤ n ⇒ step_numb
   use to_nat_zero; use lt_nat 0u64 x; use eq_nat x 0u64; use dec64 x {}; use sub_lt n x {} {};
   use pred_leq x n {} {}; remaining n y {}; { next = {}, small = {}, last = {} } }
 type step_function⟨n⟩ = upto⟨n⟩ ⇒ square⟨float64,n⟩ ⇒ square⟨float64,n⟩
-val rec lu_loop : ∀d n∈uint64, ∀a∈cells⟨n⟩, ∀f∈step_function⟨n⟩,
-    (∀x∈upto⟨n⟩, ∀t∈square⟨float64,n⟩, f x t ≡ lu_step d n (n - x) t) ⇒
+type lu_steps⟨d,n,f⟩ = ∀x∈upto⟨n⟩, ∀t∈square⟨float64,n⟩, f x t ≡ lu_step d n (n - x) t
+val rec lu_loop : ∀d n∈uint64, ∀a∈cells⟨n⟩, ∀f∈step_function⟨n⟩, lu_steps⟨d,n,f⟩ ⇒
     ∀o, ∀k∈sized64⟨o⟩, ∀h∈(k.int ≤ n), ∀t∈square⟨float64,n⟩, invariant⟨n,a,get_cell n t,n - k.int⟩ ⇒
     invariant⟨n,a,get_cell n (down n f k h t),n⟩ = fun d n a f hf k h t inv {
   let x = k.int; let m = n - x; remaining n x {}; hf x t; let u = f x t;
@@ -164,19 +164,22 @@ val first_invariant : ∀n∈uint64, ∀a∈cells⟨n⟩, 0u64 ≤ n ⇒ invaria
   if j < i { if j < z { lt_absurd64 j z {} {} } else { qed } } else {
     if i ≤ z { use leq_anti64 i z {} {}; show i ≡ z; qed } else { qed } } }
 
+val lu_result : uint64 ⇒ ∀n∈uint64, square⟨float64,n⟩ ⇒ cells⟨n⟩ = fun d n t { get_cell n (lu d n t) }
+// The number of the row [i] and of the column [j], computed from the initial matrix [a] and the result [c].
+val lu_cell : ∀n∈uint64, cells⟨n⟩ ⇒ cells⟨n⟩ ⇒ upto⟨n⟩ ⇒ upto⟨n⟩ ⇒ float64 = fun n a c i j {
+  if j < i { reduced n a c i j (sized j) {} /ᶠ c j j } else { reduced n a c i j (sized i) {} } }
+
 // The numbers of the result c. For i ≤ j, this is the upper part:
 //   c i j = a i j - c i 0 * c 0 j - ... - c i (i-1) * c (i-1) j
 // and for j < i, the factors:
 //   c i j = (a i j - c i 0 * c 0 j - ... - c i (j-1) * c (j-1) j) / c j j
 val lu_cells : ∀d n∈uint64, ∀t∈square⟨float64,n⟩, ∀i j∈upto⟨n⟩,
-    get_cell n (lu d n t) i j ≡
-      (if j < i { reduced n (get_cell n t) (get_cell n (lu d n t)) i j (sized j) {} /ᶠ get_cell n (lu d n t) j j }
-       else { reduced n (get_cell n t) (get_cell n (lu d n t)) i j (sized i) {} }) = fun d n t i j {
+    lu_result d n t i j ≡ lu_cell n (get_cell n t) (lu_result d n t) i j = fun d n t i j {
   use leq_refl64 n; use sub_self n; use zero_leq64 n; let a = get_cell n t;
   let f : step_function⟨n⟩ = fun i t { let k = n - i; if k ≤ n { lu_step d n k t } else { t } };
-  let hf : (∀x∈upto⟨n⟩, ∀t∈square⟨float64,n⟩, f x t ≡ lu_step d n (n - x) t) = fun x t { remaining n x {}; qed };
+  let hf : lu_steps⟨d,n,f⟩ = fun x t { remaining n x {}; qed };
   let r = down n f (sized n) {} t; show lu d n t ≡ r;
   let inv = lu_loop d n a f hf (sized n) {} t (first_invariant n a {}); inv i j;
-  let c = get_cell n r; let y = c i j; let z = c j j;
+  let c = get_cell n r; show lu_result d n t ≡ c; let y = c i j; let z = c j j;
   if j < i { use lt_leq_trans64 j i n {} {}; qed } else { qed }
 }

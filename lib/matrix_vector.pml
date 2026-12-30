@@ -20,7 +20,7 @@ include lib.float64_products
 val block_law : ∀a, ∀n∈uint64, ∀f∈(upto⟨n⟩ ⇒ a), ∀lo hi∈uint64, ∀h∈(hi ≤ n), ∀i∈upto⟨n⟩,
     inside (block_init n f lo hi h) i ⇒ array_get (block_init n f lo hi h) i ≡ f i = fun n f lo hi h i c {
   let g = block_function n f lo hi {}; use inside_init lo hi g i;
-  if lo ≤ i && i ≤ hi { use get_init lo hi g i; qed } else { ✂ } }
+  if lo ≤ i { if i ≤ hi { use get_init lo hi g i; qed } else { ✂ } } else { ✂ } }
 
 val par_block_law : ∀a, ∀n∈uint64, ∀size∈pos64, ∀f∈(upto⟨n⟩ ⇒ a), ∀c∈uint64, ∀i∈upto⟨n⟩,
     inside (force (par_block n size f c)) i ⇒ array_get (force (par_block n size f c)) i ≡ f i =
@@ -62,7 +62,6 @@ val matrix_vector : ∀n∈uint64, pos64 ⇒ function_matrix⟨n⟩ ⇒ vec64⟨
 // change the result.
 val matrix_vector_error : ∀n∈uint64, ∀size∈pos64, ∀a∈function_matrix⟨n⟩, ∀u∈vec64⟨n⟩, ∀i∈upto⟨n⟩,
     f64_finite (vector_get n (matrix_vector n size a u) i) ⇒
-    dot_error⟨S[to_nat n],f64_value (vector_get n (matrix_vector n size a u) i),
-              exact_dot n (matrix_row n a i) (entries64 n u),absolute_dot n (matrix_row n a i) (entries64 n u)⟩ =
+    dot_error⟨dot_sums n (matrix_row n a i) (entries64 n u),f64_value (vector_get n (matrix_vector n size a u) i)⟩ =
   fun n size a u i h {
     let r = row_product n a u; use par_init_law n size r i; f64_dot_error n (matrix_row n a i) (entries64 n u) {} }

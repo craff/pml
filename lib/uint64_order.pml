@@ -321,3 +321,33 @@ val dec64 : ∀n∈uint64, (n =? 0u64) ≡ false ⇒ to_nat n ≡ S[to_nat (n - 
     use eq_nat n 0u64;
     case to_nat n { Zero → ✂ | S[_] → use to_nat_succ n {}; qed }
   }
+
+//// From a natural number ///////////////////////////////////////////////////
+
+val rec nat_eq_same : ∀m n∈nat, nat_eq m n ⇒ m ≡ n = fun m n h {
+  case m { Zero → case n { Zero → qed | S[_] → ✂ }
+         | S[p] → case n { Zero → ✂ | S[q] → use nat_eq_same p q {}; qed } } }
+val rec nat_leq_pred : ∀n l∈nat, n ≤ₙ S[l] ⇒ nat_eq n S[l] ≡ false ⇒ n ≤ₙ l = fun n l h e {
+  case n { Zero → case l { Zero → qed | S[_] → qed }
+         | S[p] → case l { Zero → case p { Zero → ✂ | S[_] → ✂ }
+                         | S[q] → use nat_leq_pred p q {} {}; qed } } }
+
+// The machine integer which has this value.
+type machine⟨n⟩ = ∃x, x∈(uint64 | to_nat x ≡ n)
+
+val rec machine_below : ∀k∈nat, ∀u∈uint64, to_nat u ≡ k ⇒ ∀n∈nat, n ≤ₙ k ⇒ machine⟨n⟩ =
+  fun k u e n h {
+    if nat_eq n k { nat_eq_same n k {}; u } else {
+      case k {
+        Zero → case n { Zero → ✂ | S[_] → ✂ }
+        S[l] →
+          use to_nat_zero; use eq_nat u 0u64;
+          if u =? 0u64 { ✂ } else {
+            use dec64 u {}; use nat_leq_pred n l {} {};
+            machine_below l (u - 1u64) {} n {}
+          }
+      }
+    }
+  }
+val machine_nat : ∀u∈uint64, ∀n∈nat, n ≤ₙ to_nat u ⇒ machine⟨n⟩ =
+  fun u n h { machine_below (to_nat u) u {} n {} }

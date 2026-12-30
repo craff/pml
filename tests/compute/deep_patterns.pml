@@ -33,3 +33,5 @@ val rec print_tree : tree ⇒ {} = fun t {
 }
 val rec fill : nat ⇒ tree ⇒ tree = fun n t { case n { 0 → t | S[p] → fill p (black (insert n (black (insert (30 - n) t)))) } }
 val main : {} = let t = fill 12 Leaf; print_tree t; print "\n"; println_nat (depth t)
+val rec last : list⟨nat⟩ ⇒ nat = fun l { case l { [] → 9 | x :: [] → x | x :: y :: l → last (y :: l) } }
+val _ : {} = println_nat (last (3 :: 5 :: 4 :: []))

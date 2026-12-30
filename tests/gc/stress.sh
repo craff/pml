@@ -28,6 +28,7 @@ compile() {
     6) src=tests/compute/parallel_update.pml;;
     7) src=tests/compute/parallel_mixed.pml;;
     8) src=tests/compute/parallel_arrays.pml;;
+    9) src=tests/compute/float_string.pml;;
     *) src=$2.pml
        digits=$(awk -v s="$1" 'BEGIN {
          s = s * 7919 % 262144; split("a b c d e f", x)
@@ -36,7 +37,7 @@ compile() {
          } }')
        sed "s/^val seed .*/val seed : key = { $digits }/" tests/gc/stress.pml > "$src";;
   esac
-  "$pml" --quiet --clang "clang -include $PWD/tests/gc/pause.h" \
+  "$pml" --quiet --constants 0 --clang "clang -include $PWD/tests/gc/pause.h" \
     -c "$src" -o "$2" > "$2.log" 2>&1 \
     && PML_WORKERS=1 "$2" > "$2.ref" && ! grep -q wrong "$2.ref"
 }

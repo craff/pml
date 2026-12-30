@@ -131,15 +131,16 @@ val pml_copy(val *hp, val t) {
 }
 
 /* The first index of an array. */
-static inline word first_index(val t) { return START(W(t)) == 2 ? ((word *)t)[1] : 0; }
+static inline word first_index(val t) { return START(header(t)) == 2 ? ((word *)t)[1] : 0; }
 
 /* Copy the elements of [t] between two indexes in the array [u]. */
 static void copy_part(val u, val t, word lo, word hi, long bits) {
-  char *d = (char *)(F(u) + START(W(u))), *s = (char *)(F(t) + START(W(t)));
+  word w = header(t);
+  char *d = (char *)(F(u) + START(W(u))), *s = (char *)(F(t) + START(w));
   word i = lo - first_index(u), j = lo - first_index(t), n = hi - lo + 1;
-  if (HAS_VALUES(W(t)))
+  if (HAS_VALUES(w))
     for (word k = 0; k < n; k++)
-      write_field(u, START(W(u)) + i + k, LOAD(F(t) + START(W(t)) + j + k));
+      write_field(u, START(W(u)) + i + k, LOAD(F(t) + START(w) + j + k));
   else if (bits >= 8) memcpy(d + i * bits / 8, s + j * bits / 8, n * bits / 8);
   else for (word k = 0; k < n; k++) {
     word a = (i + k) * bits, b = (j + k) * bits, m = (1 << bits) - 1;
@@ -151,7 +152,7 @@ static void copy_part(val u, val t, word lo, word hi, long bits) {
 
 static val new_part(val t, word lo, word hi, long bits, long start) {
   word n = hi - lo + 1;
-  return pml_new_array(0, pml_array_size(n, bits, start), W(t) & 0xfff00, n, lo);
+  return pml_new_array(0, pml_array_size(n, bits, start), header(t) & 0xfff00, n, lo);
 }
 
 /* The array with the elements of the part [t], which has these bounds. There is no copy if

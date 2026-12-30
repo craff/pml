@@ -64,10 +64,12 @@ reads the representation in the header. An array where integers and other values
 has its integers in blocks: the array is converted when the first different element comes.
 
 Since the new address is written in `W`, and not in the fields, **the old copy of a block
-can still be read** by a program that has not seen the new address. But with several
-threads, a program that reads the header must test its lowest bit, and read the one of the
-new block if it is 0. With one thread, all the addresses are updated before the program
-continues.
+can still be read** by a program that has not seen the new address. But a program that reads the
+header must test its lowest bit, and read the one of the new block if it is 0. This is also needed
+with one thread: a block of the active heap does not move when the stack is visited, but the same
+collection copies it if it then finds it in a block of the major heap. The stack keeps the old
+address until the next collection. For the same reason, the state of a lazy value is always read
+and written in its last copy.
 
 
 The stack

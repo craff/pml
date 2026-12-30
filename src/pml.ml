@@ -6,11 +6,8 @@ open Output
 let _ = Printexc.record_backtrace true
 let _ = Sys.catch_break true
 
-<<<<<<< HEAD
 let jobs = ref 1
-=======
 let axioms = ref false
->>>>>>> origin/fix/clock-calls
 
 (* Command line argument parsing. *)
 let files =
@@ -213,15 +210,6 @@ let _ =
       err_msg "Unexpected exception [%s]." (Printexc.to_string e);
       err_msg "%s" (Printexc.get_backtrace ());
   in
-<<<<<<< HEAD
-  let compile () =
-    if !jobs <= 1 || !Compile.output <> None then List.iter (handle_file true) files else
-      let options = List.filter (fun o -> not (List.mem o files)) (List.tl (Array.to_list Sys.argv)) in
-      let colors = if Unix.isatty Unix.stdout then ["--always-colors"] else [] in
-      Parallel.compile !jobs (options @ ["-j"; "1"] @ colors) files
-  in
-  try compile () with
-=======
   let show_axioms file =
     let fn name v =
       if (Pos.pos_info v.Ast.value_name.pos).file_name = file then
@@ -231,11 +219,18 @@ let _ =
     in
     Env.SMap.iter fn !Env.env.global_values
   in
-  try
-    List.iter (handle_file true) files;
-    if !axioms then List.iter show_axioms files
-  with
->>>>>>> origin/fix/clock-calls
+  let compile () =
+    if !jobs <= 1 || !Compile.output <> None then
+      begin
+        List.iter (handle_file true) files;
+        if !axioms then List.iter show_axioms files
+      end
+    else
+      let options = List.filter (fun o -> not (List.mem o files)) (List.tl (Array.to_list Sys.argv)) in
+      let colors = if Unix.isatty Unix.stdout then ["--always-colors"] else [] in
+      Parallel.compile !jobs (options @ ["-j"; "1"] @ colors) files
+  in
+  try compile () with
   | e -> print_exn Pos.phantom_pos e; exit 1
 
 

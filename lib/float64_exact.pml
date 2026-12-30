@@ -48,9 +48,14 @@ val f64_add_overflow : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒
     f64_finite (x +ᶠ y) ≡ f64_fits (f64_value x + f64_value y) =
   fun x y h1 h2 { axiom }
 
+// An infinity or "not a number" never gives a finite sum.
+val f64_add_left : ∀x y∈float64, f64_finite (x +ᶠ y) ⇒ f64_finite x = fun x y h { axiom }
+val f64_add_right : ∀x y∈float64, f64_finite (x +ᶠ y) ⇒ f64_finite y = fun x y h { axiom }
+
 val f64_opp_finite : ∀x∈float64, f64_finite x ⇒ f64_finite (f64_opp x) = fun x h { axiom }
 val f64_opp_value : ∀x∈float64, f64_finite x ⇒ f64_value (f64_opp x) ≡ opp (f64_value x) =
   fun x h { axiom }
+val f64_opp_operand : ∀x∈float64, f64_finite (f64_opp x) ⇒ f64_finite x = fun x h { axiom }
 val f64_sub_opp : ∀x y∈float64, x -ᶠ y ≡ x +ᶠ f64_opp y = fun x y { axiom }
 
 // The comparisons are the ones of the values.

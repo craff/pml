@@ -49,9 +49,14 @@ val f32_add_overflow : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒
     f32_finite (x +ᶠ₃₂ y) ≡ f32_fits (f32_value x + f32_value y) =
   fun x y h1 h2 { axiom }
 
+// An infinity or "not a number" never gives a finite sum.
+val f32_add_left : ∀x y∈float32, f32_finite (x +ᶠ₃₂ y) ⇒ f32_finite x = fun x y h { axiom }
+val f32_add_right : ∀x y∈float32, f32_finite (x +ᶠ₃₂ y) ⇒ f32_finite y = fun x y h { axiom }
+
 val f32_opp_finite : ∀x∈float32, f32_finite x ⇒ f32_finite (f32_opp x) = fun x h { axiom }
 val f32_opp_value : ∀x∈float32, f32_finite x ⇒ f32_value (f32_opp x) ≡ opp (f32_value x) =
   fun x h { axiom }
+val f32_opp_operand : ∀x∈float32, f32_finite (f32_opp x) ⇒ f32_finite x = fun x h { axiom }
 val f32_sub_opp : ∀x y∈float32, x -ᶠ₃₂ y ≡ x +ᶠ₃₂ f32_opp y = fun x y { axiom }
 
 // The comparisons are the ones of the values.

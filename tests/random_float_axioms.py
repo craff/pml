@@ -78,7 +78,9 @@ val examine{n} : bool ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ uint64 ⇒ uint64 ⇒ {
   let x = {f}make a m e; let y = {f}make b n f;
   out{n} x; out{n} y; out{n} (x +ᶠ{s} y); out{n} (x -ᶠ{s} y); out{n} (x +ᶠ{s} {f}opp y); out{n} ({f}opp x);
   boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y);
-  out{n} (x +ᶠ{s} y -ᶠ{s} x); out{n} ({f}two_sum x y).error; out{n} ({f}fast_two_sum x y).error; print "\\n" }}
+  out{n} (x +ᶠ{s} y -ᶠ{s} x); out{n} ({f}two_sum x y).error; out{n} ({f}fast_two_sum x y).error;
+  let z = if x ≤ᶠ{s} y {{ {f}infinity }} else {{ if x =?ᶠ{s} {f}opp x {{ {f}opp {f}infinity }} else {{ {f}nan }} }};
+  boolean ({f}finite z); boolean ({f}finite (x +ᶠ{s} z)); boolean ({f}finite (z +ᶠ{s} y)); boolean ({f}finite ({f}opp z)); print "\\n" }}
 '''
 
 def verify(n, x, y, words):
@@ -105,6 +107,7 @@ def verify(n, x, y, words):
   # these are theorems: this tests the compiled programs
   if finite_sum and v[1]: check(two[1] and two[2] == vx + vy - s, 'f_two_sum_exact')
   if finite_sum and abs(vx) >= abs(vy): check(fast[1] and fast[2] == vx + vy - s, 'f_fast_two_sum_exact')
+  check(words == [0, 0, 0, 0], 'f_add_left, f_add_right, f_opp_operand')
   check(le == (vx <= vy), 'f_leq_value'); check(lt == (vx < vy), 'f_lt_leq'); check(eq == (vx == vy), 'f_eq_leq')
 
 def main():

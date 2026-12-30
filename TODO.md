@@ -48,7 +48,7 @@ The designs are in [C_INTERFACE.md](C_INTERFACE.md) and [GRAPHIC_TOOLKIT.md](GRA
 questions. Two programs, each one in its repository, are written at the same time as the interface with C, and
 follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **PMLHttp** (web server).
 
-- [ ] The runtime and the continuous integration on macOS, Windows and FreeBSD. Only Linux is tested now.
+- [ ] The runtime and the continuous integration on macOS and FreeBSD (written, not tested yet), then on Windows.
 - [ ] Name a C function in a PML file and call it, without stubs. clang gives its type from the header.
 - [ ] The first example: read a file, on Unix, then on Windows.
 - [ ] A definition that depends on the system.

@@ -99,6 +99,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 93 | [#138](https://github.com/craff/pml/pull/138) | Errors by continuations: array_concat and array_sub | `examples/product` (#137) | +94 −42 |
 | 94 | [#139](https://github.com/craff/pml/pull/139) | save does not copy the stack when the continuation is not used after its end | `lib/errors` (#138) | +174 −16 |
 | 95 | [#141](https://github.com/craff/pml/pull/141) | Benchmarks with tasks that are different | `compiler/save-in-place` (#139) | +364 −8 |
+| 96 | [#142](https://github.com/craff/pml/pull/142) | The compiled programs on macOS and FreeBSD | `bench/mixed-tasks` (#141) | +77 −24 |
 
 ## Branches to delete
 

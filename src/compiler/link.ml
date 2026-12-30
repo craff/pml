@@ -283,6 +283,6 @@ let link src exe =
   let frames = if first_line "uname -m" = "x86_64" then "" else "--frame-pointer=all" in
   run "llc %s -relocation-model=static %s -filetype=obj %s -o %s" !level frames
     (q (file "4.bc")) (q (file ".o"));
-  run "%s -no-pie -pthread %s -o %s" !clang (q (file ".o")) (q exe);
+  run "%s -no-pie -pthread %s -o %s -lm" !clang (q (file ".o")) (q exe);
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]

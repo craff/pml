@@ -209,16 +209,25 @@ let%parser lbid =
   ; _false_                                => in_pos _pos "false"
 let%parser lnum = (id::num)                => in_pos _pos id
 
-(* A literal without the type of a machine integer after it. *)
+(* A literal without the type of a number after it, and which is not the beginning of a
+   decimal number. *)
 let no_kind g =
+  let digit c = c >= '0' && c <= '9' in
   Grammar.test_after
-    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u' && c <> 'i') g
+    (fun _ buf pos _ _ ->
+      let (c, buf, pos) = Input.read buf pos in
+      let (d, buf, pos) = Input.read buf pos in
+      let (e, _, _) = Input.read buf pos in
+      not (c = 'u' || c = 'i' || c = 'f' || (c = '.' && digit d)
+           || ((c = 'e' || c = 'E') && (digit d || ((d = '-' || d = '+') && digit e))))) g
 
 (* Int. *)
 let%parser int  = no_kind ((s::INT) => s)
 
 (* Machine integer. *)
 let%parser numb = (s::RE"-?[0-9]+[ui]\\(8\\|16\\|32\\|64\\)")
+    => (try Prim.numb s with Failure _ -> Lex.give_up ())
+  ; (s::RE"-?[0-9]+\\([.][0-9]*\\)?\\([eE][-+]?[0-9]+\\)?f\\(32\\|64\\)")
     => (try Prim.numb s with Failure _ -> Lex.give_up ())
   ; (c::char_lit)
     => (Prim.u8, Int64.of_int (Char.code c))
@@ -502,7 +511,7 @@ and [@cache] term_atom  =
   ; (c::(_true_ => "true" ; _false_ => "false"))
       => in_pos _pos (ECons(in_pos _pos c, None))
   (* Term (array, possibly with its first index) *)
-  ; "[|" (b::~? ((n::numb) ':' => n)) (l::~* [comma] term) "|]"
+  ; "[|" (b::~? ((n::numb) ':' => (if (fst n).Prim.float then Lex.give_up (); n))) (l::~* [comma] term) "|]"
       => array _pos b l
   (* Term (array of characters) *)
   ; ((s,k)::str_index)

@@ -96,13 +96,6 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 ## 7. Language and runtime
 
 - [ ] Overloaded infix symbols, chosen by typing.
-- [ ] `save` without a copy of the stack. The analysis of the updates shows that the continuation, and the closures
-      that contain it, are not used after the return of `save`. Then the address of the top of the stack is enough,
-      and `restore` is a jump. This is the case of all the errors (`lib/error.pml`).
-      - Today `setjmp` is in a function that has returned when `restore` is called: this needs a frame that stays
-        during the whole `save`, as for `delim`.
-      - Between the two, the collector updates the frames themselves: nothing to do.
-      - When the analysis does not succeed: copy only when the program comes back below `save`.
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.

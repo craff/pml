@@ -28,12 +28,11 @@ an `option`. What `fail` receives is the proof of the reason. The example is
 - `delim` around it gives a total function again (`⇒`).
 - With a proof that there is no error, `fail` is an impossible case, and nothing remains in the program.
 - Time for 20 million calls, where 1 % fail: 0.13 s with a function that gives a value, 0.16 s with an `option`,
-  0.40 s with `save`. So `save` costs 13 ns, and more if there are many frames before the `delim`.
+  0.40 s with `save`. So `save` costs 13 ns. The stack is not copied, whatever its size, and the updates are allowed.
 
 **Open**
 - The equalities do not go through `save` and `restore`: without a precise type for the result, nothing is known
   after an error. Is this enough?
-- A continuation used once and only to leave does not need a copy of the stack.
 - It can not leave a task of `parallel`: there, the error must be a value.
 
 ## 1. Calling C

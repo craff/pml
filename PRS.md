@@ -101,6 +101,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 95 | [#141](https://github.com/craff/pml/pull/141) | Benchmarks with tasks that are different | `compiler/save-in-place` (#139) | +364 −8 |
 | 96 | [#142](https://github.com/craff/pml/pull/142) | The compiled programs on macOS and FreeBSD | `bench/mixed-tasks` (#141) | +77 −24 |
 | 97 | [#143](https://github.com/craff/pml/pull/143) | Compile for another system | `runtime/unix` (#142) | +94 −14 |
+| 98 | [#144](https://github.com/craff/pml/pull/144) | The compiled programs on Windows | `compiler/cross` (#143) | +352 −207 |
 
 ## Branches to delete
 

@@ -1,6 +1,6 @@
 // LU decomposition of a square matrix, in place, from a program of Sandmark
 // (https://github.com/ocaml-bench/sandmark). There are at most 32 tasks for each step. The
-// result is the one of the sequential program: see lib/lu.pml.
+// result is the one of the sequential program: see examples/lu.pml.
 include lib.bool
 include lib.uint64
 include lib.array
@@ -9,7 +9,7 @@ include lib.uint64_rec
 include lib.array_part
 include lib.vector
 include lib.matrix
-include lib.lu
+include examples.lu
 include lib.float64
 include lib.float_string
 include lib.string_print

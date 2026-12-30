@@ -1,4 +1,4 @@
-// What the program of lib/lu.pml computes: each number of the result is given by the numbers of the
+// What the program of examples/lu.pml computes: each number of the result is given by the numbers of the
 // initial matrix and by the ones of the result that are before it. No axiom about the operations is
 // needed.
 include lib.bool
@@ -13,7 +13,7 @@ include lib.vector
 include lib.matrix
 include lib.float64
 include lib.matrix_laws
-include lib.lu
+include examples.lu
 
 // a i j - c i 0 * c 0 j - ... - c i (p-1) * c (p-1) j, in this order.
 val rec reduced : ∀n∈uint64, cells⟨n⟩ ⇒ cells⟨n⟩ ⇒ upto⟨n⟩ ⇒ upto⟨n⟩ ⇒ ∀o, ∀p∈sized64⟨o⟩, p.int ≤ n ⇒ float64 =

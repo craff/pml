@@ -204,6 +204,7 @@ val difference_ordered : ∀f∈format, ∀x y s∈float⟨f⟩, y.e ≤ₙ x.e 
     add_sub_left vx vy; y
   } else {
     greater (abs k) b {};
+    let t = k * pow2 e; show vx + vy ≡ t; let r : rounding⟨f,value s,t⟩ = r;
     let c = coarse f k e s {} {} r; use c.exact; use c.result;
     let j = difference S[e] s.e {}; let l = ms * pow2 j; shift ms j S[e];
     if S[e] ≤ₙ x.e { larger_exponent f l x y {} near } else {
@@ -427,7 +428,8 @@ val two_sum : ∀f∈format, ∀x y s v∈float⟨f⟩, two_steps⟨f,value x,va
           let t = vx + vy; show vs ≡ t using exact f vs t sum.near { m = k, e = i };
           add_sub_left vx vy; easy_two_sum f x y s v r y
         } else {
-          greater (abs k) b {}; let c = coarse f k i s {} {} sum; use c.result;
+          greater (abs k) b {}; let t = k * pow2 i; show vx + vy ≡ t;
+          let sum : rounding⟨f,value s,t⟩ = sum; let c = coarse f k i s {} {} sum; use c.result;
           leq_trans i S[i] s.e {} {};
           hard_two_sum f x y s v {} {} {} r
         }

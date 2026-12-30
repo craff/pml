@@ -1,0 +1,170 @@
+# PROJECT
+
+Where PML goes: the aims, what is decided, and what is not. The work in progress is in
+[TODO.md](TODO.md).
+
+In each part, **decided** comes from the author, **proposed** waits for his answer, and an **open**
+question has no answer yet. When a question is solved, it moves to the decisions.
+
+## Already decided, for all the parts
+
+- PML is rewritten in PML in the end.
+- As little code as possible in the runtime. What LLVM can optimise is left to LLVM.
+- `lib` is clean, proved, and as general as possible.
+- The result of the compilation does not depend on the speed of the machine.
+
+## 1. Calling C
+
+**Aim.** Name a C function in PML and call it. The first example is reading a file, on Unix (with
+macOS) and on Windows.
+
+**Decided**
+- No stubs, unlike OCaml: nobody writes C code between PML and the function.
+- The type of the function is not written by hand: the tools of LLVM give it.
+- A definition may depend on the system and on the architecture.
+
+**What we know** (tried with clang 18)
+- The code of LLVM is not enough. `read` is only `i64 (i32, ptr, i64)`: the signs, the types behind the
+  pointers and `const` are lost, and a structure given by value is already cut in registers.
+- clang itself knows everything: `-ast-dump=json` gives `ssize_t (int, void *, size_t)`, from the header.
+- `O_RDONLY` or `errno` are macros, not functions.
+
+**Proposed**
+- Read the types with clang, from the header that is named in the PML file.
+- Let the compiler write, and never show, the small C function that makes the call. clang then follows
+  the rules of each system for the structures. It disappears when it is inlined, as the runtime is already
+  given to LLVM with the program. The constants and `errno` are read in the same way.
+
+**Open**
+- What does the PML type say more than the C type? For `read`, the size is at most the one of the
+  buffer: this is a hypothesis to prove at each call. Is it written next to the name of the function?
+- The result of a C function is unknown for the proofs, and its specification is an axiom. How do we
+  show in a program all the axioms of this kind? How do we test them, as for the floats?
+- Memory: which PML values may be given to C, since the collector moves the blocks? A buffer outside
+  of the heap, or a block that does not move during the call?
+- A slow C function must not stop the collections of the other threads: is it said for each function, or
+  is it the default?
+- Functions that are given to C and called by it: needed for a graphical interface?
+- Syntax for the choice of a system: in a file, or one file for each system with the same interface? How
+  do we check the versions for the other systems on one machine?
+- Must a program still be typed without clang, or without the headers?
+
+## 2. Input, output, and waiting
+
+**Aim.** Many sockets and few threads: a task that waits does not block a thread.
+
+**Decided**
+- One interface, and the best solution of each system behind it: `epoll` on Linux.
+- Only one mechanism to wait. All the synchronisation goes through `epoll` or its equivalent, with an
+  `eventfd` to wake a thread, as in [simple_httpd](https://github.com/craff/simple_httpd).
+- The test is a web server that works.
+
+**What we know**
+- The equivalents: `kqueue` on macOS and BSD (a thread is woken by `EVFILT_USER`), completion ports on
+  Windows (`PostQueuedCompletionStatus`).
+- `epoll` and `kqueue` say that a socket is *ready*. Windows, and `io_uring` on Linux, say that an operation
+  is *finished*. The common interface has to hide this difference.
+- Today the threads of the runtime wait with `pthread_cond_wait`, for a task and for the collector.
+
+**Proposed**
+- The interface is about finished operations ("read into this buffer, then continue"). It is easy to
+  write with `epoll`, and the contrary is not true.
+- The idle threads wait in `epoll_wait` for a task or for a socket. The collector keeps its own
+  mechanism, as it does not wait for the outside.
+- As the interface is written with section 1, almost nothing is added to the runtime.
+
+**Open**
+- What is a task that waits: a continuation, that PML can already capture, or a stack for each task?
+  What does each one cost?
+- Is it the same `parallel` as for computations, or something else for tasks that mostly wait?
+- Fairness: a long computation must not delay the sockets. Do we need to interrupt it?
+- Typing: a read is an effect, and its result changes. How is it written in a type? What can we prove
+  about a program that never stops: that it answers each request?
+- Cancellation and time limits.
+
+## 3. Web server
+
+**Aim.** A very efficient server for HTTP/1, 2 and 3, all in PML. It generates HTML, and CSS, inside the
+language, like `chaml` in simple_httpd.
+
+**Steps**
+1. HTTP/1.1 with static files, compared to simple_httpd and nginx.
+2. HTML in the language. The type ensures that the page is well formed, and that a text is escaped.
+3. HTTP/2.
+4. HTTP/3.
+
+**Open**
+- "All in PML", with the cryptography? HTTP/3 needs QUIC, which contains TLS 1.3, and in practice
+  HTTP/2 needs TLS too. A library in C first, by section 1? In PML, the time must not depend on the
+  secrets, and the compiler does not promise this.
+- HTML and CSS: a syntax of their own in the PML file, given by the grammars of section 5, or
+  combinators?
+- What do we prove first? For example: the parser accepts exactly the grammar of the standard, no file
+  outside of the directory is given, a wrong request does not stop the server.
+
+This part needs 1, 2 and 5, and the strings.
+
+## 4. Graphical interface
+
+**Aim.** A toolkit of PML, with the proofs from the beginning. The goal is
+[CamlSurf](https://github.com/craff/CamlSurf) with a graphical interface to define the polynomials,
+and a proof that the file and the interface always correspond.
+
+**Decided**
+- A new toolkit, and not the interface of an existing one.
+
+**Proposed**
+- The document is a value. What is shown is a function of it, and an action of the user is a function
+  from a document to a document. "The file and the interface correspond" is then a theorem about two
+  functions: reading what is written gives the same document, and each action keeps it valid.
+- Everything is drawn with the graphics card, which CamlSurf needs anyway.
+
+**Open**
+- What do we use to open a window and to draw: OpenGL, which is deprecated on macOS, Vulkan, or
+  WebGPU? A small library for the windows, or the functions of each system?
+- Text is the difficult part: fonts, shaping, writing from right to left, input methods. Which part in PML?
+- Accessibility: a toolkit that draws everything by itself is invisible for a screen reader.
+- If the user changes the file by hand, do we keep its comments and its layout? This changes what
+  "correspond" means.
+- Layout: which properties do we want to prove? No text is cut, no button is outside of the window?
+- Is the loop of the events the one of section 2?
+
+## 5. Parsers
+
+**Aim.** Grammars in the PML file, as in [pacomb](https://github.com/craff/pacomb), and a proof that
+the parser and the printer agree.
+
+**Decided**
+- The rules are written in BNF in the PML file: there is no separate language and no other tool.
+- They are compiled to combinators that use continuations.
+- At least one direction is proved.
+
+**Proposed**
+- The direction to prove first is "reading what is printed gives the same value". The other one is false
+  in general, as the spaces and the useless parentheses are lost.
+- The printer comes from the same grammar. Otherwise each language needs its own proof.
+
+**Open**
+- Left recursion: pacomb accepts it. How do we prove that the parser terminates?
+- Ambiguous grammars: refused, or a priority? The proof needs that what is printed is read in only one
+  way.
+- Is a grammar a value of PML, with a semantics given by a type, or only a syntax for combinators? With
+  a value, one theorem is enough for all the grammars.
+- Can the actions of a grammar have effects, or read the context?
+- Do we read bytes, or characters in UTF-8? The answer is the same as for the strings.
+- Can a grammar change the syntax of PML itself, for example for HTML in section 3?
+
+This part is also the first step to write PML in PML.
+
+## Order
+
+```
+calling C ──► input and output ──► web server
+    │                                  ▲
+    └───────► graphical interface      │
+                     ▲                 │
+strings ──► parsers ─┴─────────────────┘
+```
+
+**Proposed**: calling C and the parsers first. They do not depend on each other, and all the rest
+needs one of them.

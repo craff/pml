@@ -1,7 +1,7 @@
 # TODO
 
 What was asked, and is not finished, in the order of the work. The pull requests to read are in
-[PRS.md](PRS.md).
+[PRS.md](PRS.md). What is not decided is in [PROJECT.md](PROJECT.md).
 
 ## The directories
 

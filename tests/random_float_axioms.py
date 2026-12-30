@@ -59,6 +59,8 @@ include lib.float32
 include lib.uint32
 include lib.float64_parts
 include lib.float32_parts
+include lib.float64_sum
+include lib.float32_sum
 include lib.uint64
 include lib.uint64_rec
 val digit : uint64 ⇒ {} = fun d {
@@ -80,6 +82,7 @@ val examine{n} : bool ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ uint64 ⇒ uint64 ⇒ {
   let x = {f}make a m e; let y = {f}make b n f;
   out{n} x; out{n} y; out{n} (x +ᶠ{s} y); out{n} (x -ᶠ{s} y); out{n} (x +ᶠ{s} {f}opp y); out{n} ({f}opp x);
   boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y);
+  out{n} (x +ᶠ{s} y -ᶠ{s} x); out{n} ({f}two_sum x y).error; out{n} ({f}fast_two_sum x y).error;
   let z = if x ≤ᶠ{s} y {{ {f}infinity }} else {{ if x =?ᶠ{s} {f}opp x {{ {f}opp {f}infinity }} else {{ {f}nan }} }};
   out{n} (x *ᶠ{s} y); out{n} (x /ᶠ{s} y);
   boolean ({f}finite z); boolean ({f}finite (x +ᶠ{s} z)); boolean ({f}finite (z +ᶠ{s} y)); boolean ({f}finite ({f}opp z));
@@ -98,7 +101,7 @@ def verify(n, x, y, words):
     check(bits == make(n, *v), 'the bits of f_make')
     check(finite, 'f_make_finite'); check(value == (-1) ** v[0] * v[1] * 2 ** v[2], 'f_make_value')
   vx, vy = ((-1) ** v[0] * v[1] * 2 ** v[2] for v in (x, y))
-  _, finite, s = number()
+  _, finite, s = number(); finite_sum = finite
   if finite: check(nearest(n, s, vx + vy), 'f_add_nearest')
   check(finite == (2 * abs(vx + vy) < ((2 << p) - 1) << last), 'f_add_overflow')
   sub, add = number(), number()
@@ -106,6 +109,10 @@ def verify(n, x, y, words):
   _, finite, o = number()
   check(finite, 'f_opp_finite'); check(o == -vx, 'f_opp_value')
   le, lt, eq = (words.pop(0) for _ in range(3))
+  v, two, fast = number(), number(), number()
+  # these are theorems: this tests the compiled programs
+  if finite_sum and v[1]: check(two[1] and two[2] == vx + vy - s, 'f_two_sum_exact')
+  if finite_sum and abs(vx) >= abs(vy): check(fast[1] and fast[2] == vx + vy - s, 'f_fast_two_sum_exact')
   unit = 1 << (1074 if n == 64 else 149); limit = ((2 << p) - 1) << last
   product, quotient = number(), number()
   for (_, finite, r), t, d, name in ((product, vx * vy, unit, 'mul'), (quotient, vx * unit, vy, 'div')):

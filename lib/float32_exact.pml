@@ -59,6 +59,28 @@ val f32_opp_value : ∀x∈float32, f32_finite x ⇒ f32_value (f32_opp x) ≡ o
 val f32_opp_operand : ∀x∈float32, f32_finite (f32_opp x) ⇒ f32_finite x = fun x h { axiom }
 val f32_sub_opp : ∀x y∈float32, x -ᶠ₃₂ y ≡ x +ᶠ₃₂ f32_opp y = fun x y { axiom }
 
+// The exact product of x and y is value x * value y / unit32, and the exact quotient is
+// value x * unit32 / value y. These fractions are rounded like the sums. A number that is not finite
+// never gives a finite product.
+val unit32 : {} ⇒ nat = fun _ { pow2 (to_nat 149u64) }
+val f32_fits_over : int ⇒ nat ⇒ bool = fun t d {
+  let a = abs t; let b = largest32 {}; not ((b +ₙ S[b]) *ₙ (pow2 (last32 {}) *ₙ d) ≤ₙ a +ₙ a) }
+val f32_mul_nearest : ∀x y∈float32, f32_finite (x *ᶠ₃₂ y) ⇒ ∀z∈int, number⟨largest32 {},last32 {},z⟩ ⇒
+    abs (f32_value (x *ᶠ₃₂ y) * unit32 {} - f32_value x * f32_value y)
+      ≤ₙ abs (z * unit32 {} - f32_value x * f32_value y) = fun x y h z n { axiom }
+val f32_mul_overflow : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒
+    f32_finite (x *ᶠ₃₂ y) ≡ f32_fits_over (f32_value x * f32_value y) (unit32 {}) = fun x y h1 h2 { axiom }
+val f32_mul_left : ∀x y∈float32, f32_finite (x *ᶠ₃₂ y) ⇒ f32_finite x = fun x y h { axiom }
+val f32_mul_right : ∀x y∈float32, f32_finite (x *ᶠ₃₂ y) ⇒ f32_finite y = fun x y h { axiom }
+
+val f32_div_nearest : ∀x y∈float32, f32_finite y ⇒ f32_finite (x /ᶠ₃₂ y) ⇒
+    ∀z∈int, number⟨largest32 {},last32 {},z⟩ ⇒
+    abs (f32_value (x /ᶠ₃₂ y) * f32_value y - f32_value x * unit32 {})
+      ≤ₙ abs (z * f32_value y - f32_value x * unit32 {}) = fun x y h1 h2 z n { axiom }
+val f32_div_overflow : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒
+    f32_finite (x /ᶠ₃₂ y) ≡ f32_fits_over (f32_value x * unit32 {}) (abs (f32_value y)) = fun x y h1 h2 { axiom }
+val f32_div_left : ∀x y∈float32, f32_finite (x /ᶠ₃₂ y) ⇒ f32_finite x = fun x y h { axiom }
+
 // The comparisons are the ones of the values.
 val f32_leq_value : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒
     (x ≤ᶠ₃₂ y) ≡ non_negative (f32_value y - f32_value x) = fun x y h1 h2 { axiom }

@@ -25,7 +25,11 @@ def number(r, n):                              # sign, mantissa and exponent
   return (r.randrange(2), m, e)
 
 def pair(r, n):
-  p, last = FORMATS[n]
+  p, last = FORMATS[n]; unit = 1074 if n == 64 else 149
+  if r.random() < .4:                          # the product or the quotient is close to one of the bounds
+    x = number(r, n); e = min(last, max(0, r.choice([unit, unit + last]) - x[2] + r.randrange(-p - 60, 3)))
+    y = (r.randrange(2), number(r, n)[1], e if r.random() < .5 else min(last, max(0, x[2] + unit - e)))
+    return x, y
   x = number(r, n); y = number(r, n)
   if r.random() < .8:                          # close exponents
     y = (y[0], y[1], min(last, max(0, x[2] + r.randrange(-p - 3, p + 4))))
@@ -37,8 +41,8 @@ def pair(r, n):
     if x[2] >= k: y = (y[0], min((1 << p) - 1, (1 << (k-1)) + r.choice([0, 0, 1, -1])), x[2] - k)
   return x, y
 
-def nearest(n, s, t):
-  """Is no number of the format closer to t than s? It is enough to look at the ones around s."""
+def nearest(n, s, t, d=1):
+  """Is no number of the format closer to t / d than s? It is enough to look at the ones around s."""
   p, last = FORMATS[n]; top = (1 << p) - 1
   def is_number(z):
     z = abs(z)
@@ -46,7 +50,7 @@ def nearest(n, s, t):
     return z & ((1 << e) - 1) == 0 and e <= last
   check(is_number(s), 'the result is not in the format')
   e = max(0, abs(s).bit_length() - p)
-  return all(abs(s - t) <= abs(z - t)
+  return all(abs(s * d - t) <= abs(z * d - t)
              for g in (1 << e, 1 << max(0, e-1)) for z in (s - g, s + g) if is_number(z))
 
 HEAD = '''include lib.bool
@@ -80,7 +84,9 @@ val examine{n} : bool ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ uint64 ⇒ uint64 ⇒ {
   boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y);
   out{n} (x +ᶠ{s} y -ᶠ{s} x); out{n} ({f}two_sum x y).error; out{n} ({f}fast_two_sum x y).error;
   let z = if x ≤ᶠ{s} y {{ {f}infinity }} else {{ if x =?ᶠ{s} {f}opp x {{ {f}opp {f}infinity }} else {{ {f}nan }} }};
-  boolean ({f}finite z); boolean ({f}finite (x +ᶠ{s} z)); boolean ({f}finite (z +ᶠ{s} y)); boolean ({f}finite ({f}opp z)); print "\\n" }}
+  out{n} (x *ᶠ{s} y); out{n} (x /ᶠ{s} y);
+  boolean ({f}finite z); boolean ({f}finite (x +ᶠ{s} z)); boolean ({f}finite (z +ᶠ{s} y)); boolean ({f}finite ({f}opp z));
+  boolean ({f}finite (x *ᶠ{s} z)); boolean ({f}finite (z *ᶠ{s} y)); boolean ({f}finite (z /ᶠ{s} y)); print "\\n" }}
 '''
 
 def verify(n, x, y, words):
@@ -107,7 +113,12 @@ def verify(n, x, y, words):
   # these are theorems: this tests the compiled programs
   if finite_sum and v[1]: check(two[1] and two[2] == vx + vy - s, 'f_two_sum_exact')
   if finite_sum and abs(vx) >= abs(vy): check(fast[1] and fast[2] == vx + vy - s, 'f_fast_two_sum_exact')
-  check(words == [0, 0, 0, 0], 'f_add_left, f_add_right, f_opp_operand')
+  unit = 1 << (1074 if n == 64 else 149); limit = ((2 << p) - 1) << last
+  product, quotient = number(), number()
+  for (_, finite, r), t, d, name in ((product, vx * vy, unit, 'mul'), (quotient, vx * unit, vy, 'div')):
+    check(finite == (2 * abs(t) < limit * abs(d)), f'f_{name}_overflow')
+    if finite: check(nearest(n, r, t, d), f'f_{name}_nearest')
+  check(words == [0] * 7, 'an operand is not finite')
   check(le == (vx <= vy), 'f_leq_value'); check(lt == (vx < vy), 'f_lt_leq'); check(eq == (vx == vy), 'f_eq_leq')
 
 def main():

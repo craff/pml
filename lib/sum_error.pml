@@ -55,7 +55,8 @@ val sum_step : ∀f∈format, ∀l∈sums, ∀e∈nat, ∀s r∈float⟨f⟩, �
       leq_trans (abs (vs - t)) e i {} {};
       leq_add (abs (vs - t)) (abs (t + x)) i w {} {}; leq_trans (abs y) (abs (vs - t) +ₙ abs (t + x)) (i +ₙ w) {} {};
       leq_trans v (abs y) (i +ₙ w) {} {}; leq_add (n *ₙ e) v u (i +ₙ w) {} {};
-      add_assoc2 u i w; add_comm (u +ₙ i) w; qed
+      add_assoc2 u i w; let z = u +ₙ i; add_comm z w; let r1 = n *ₙ e +ₙ v; let r2 = u +ₙ (i +ₙ w);
+      show n *ₙ (e +ₙ d) ≡ r1; show m *ₙ w ≡ z; show S[m] *ₙ w ≡ r2; qed
     }
   };
   { error = {}, size = {}, bound = {} }

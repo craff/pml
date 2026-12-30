@@ -24,7 +24,7 @@ statements, the order of the arguments and the list of the axioms.
       an array, with it or written for `uint64`.
 - [ ] A merge of arrays that is proved to be sorted, for all the types of indices, then the parallel one. The
       two that exist only prove that the result is filled: they are in `examples` now.
-- [ ] All the types of indices, in this order: `array_ops`, `vector`, `matrix`. Done: `array_part`,
+- [ ] All the types of indices, in this order: `vector`, `matrix`. Done: `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the

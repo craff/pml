@@ -48,13 +48,15 @@ static void start_workers(int n) {
 static void stats(void) {
   long minors = 0;
   size_t promoted = 0, allocated = 1, seen = 0, max_minor = 0;
-  double time = 0, pause = 0;
+  double time = 0, pause = 0, wait_start = 0, wait_end = 0;
   THREADS(t) {
     minors += t->minors;
     promoted += t->promoted;
     allocated += t->allocated;
     seen += t->seen;
     time += t->minor_time;
+    wait_start += t->wait_start;
+    wait_end += t->wait_end;
     if (t->max_minor > max_minor) max_minor = t->max_minor;
     if (t->max_pause > pause) pause = t->max_pause;
   }
@@ -69,8 +71,10 @@ static void stats(void) {
     fprintf(stderr, "waiting for the major GC: %.3fs\n", gc.wait_time);
   if (world.nb > 1)
     fprintf(stderr, "threads: %d, stacks: %d, tasks started by them: %ld, "
-            "GC of all the threads: %ld\n",
-            world.nb, world.nb_fibers, world.started, gc.stops);
+            "GC of all the threads: %ld, %.3fs\n"
+            "waiting for the copies of the others: %.3fs before, %.3fs after\n",
+            world.nb, world.nb_fibers, world.started, gc.stops, gc.stop_time,
+            wait_start, wait_end);
 }
 
 /* Options in PML_GC, for instance PML_GC=heaps=1,size=256,stats. The sizes are in
@@ -87,18 +91,6 @@ static int64_t option(const char *name, int64_t def) {
     if (s) s++;
   }
   return def;
-}
-
-/* Greatest size of a minor heap, in kilobytes. All the minor heaps of several threads
-   must fit in the last cache, which they share. */
-static int64_t max_heap(int threads) {
-  int64_t max = 8 << 10;
-#ifdef _SC_LEVEL3_CACHE_SIZE
-  int64_t cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
-  if (threads > 1 && cache > 0 && cache / (threads * gc.nb) < max)
-    max = cache / (threads * gc.nb);
-#endif
-  return max;
 }
 
 static void pml_init(void) {
@@ -119,7 +111,7 @@ static void pml_init(void) {
   if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
-  gc.max = option("max", max_heap(threads)) << 10;
+  gc.max = option("max", 8 << 10) << 10;
   if (gc.max < gc.min) gc.max = gc.min;
   init_sites();
   heaps.total = threads * SLOTS * REGION;

@@ -193,9 +193,11 @@ static void wait_copies(void) {
   if (self.alone) return;
   FENCE();
   if (!LOAD(&world.copying)) return;
+  double start = now();
   __atomic_add_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
   while (__atomic_load_n(&world.copying, __ATOMIC_SEQ_CST)) sched_yield();
   __atomic_sub_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
+  self.wait_end += now() - start;
 }
 
 static void end_copies(void) {
@@ -209,7 +211,9 @@ static void start_copies(void) {
     __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
     if (!__atomic_load_n(&world.waiting, __ATOMIC_SEQ_CST)) return;
     __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+    double start = now();
     while (LOAD(&world.waiting)) sched_yield();
+    self.wait_start += now() - start;
   }
 }
 
@@ -359,6 +363,7 @@ static void collect_all(size_t need, int is_major) {
   pthread_cond_broadcast(&world.resume);
   double pause = now() - start;
   if (pause > gc.max_pause) gc.max_pause = pause;
+  gc.stop_time += pause;
 }
 
 /* Too many heaps are retired: ask the threads that may use them to do a GC, or do it

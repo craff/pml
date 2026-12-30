@@ -247,7 +247,7 @@ static void add_static(void *p, size_t size) {
 #define STACK ((size_t)16 << 30)
 
 static void *reserve(size_t n) {
-  void *p = mmap(0, n, PROT_READ | PROT_WRITE,
+  void *p = mmap(getenv("PML_AT") ? (void *)strtoul(getenv("PML_AT"), 0, 16) : 0, n, PROT_READ | PROT_WRITE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) pml_abort("cannot reserve memory");
   return p;

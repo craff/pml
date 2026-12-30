@@ -405,6 +405,39 @@ AI: can we show it?
   in the list.
 - Without libraries, Lean and Rocq lose their greatest quality.
 
+## 12. Syntax
+
+**Aim.** Shorter programs and statements. These are translations: the kernel does not change.
+
+**Decided**
+- **Overloaded infix symbols**, as in CAzf: the grammar keeps all the meanings (`merge` of pacomb), and typing
+  chooses. No choice may be left when we reason about the equality, so before the terms enter the pool.
+- **Patterns inside patterns.** When something is ambiguous, a clear error asks for a type, and the translation
+  to `case` uses the types that are given.
+- **Quantifiers added by the compiler**: a variable that is free in a signature is quantified.
+
+**What we know**
+- With polymorphic variants, a branch for all the other cases (`_`) prevents the inference: nothing says what the other
+  constructors are.
+- A pattern that is translated to `case` before the proofs gives small steps, that the automatic proof
+  already follows.
+
+**Proposed**
+- Translate the patterns before typing, when the type of the value is known: from an annotation, or from the
+  constructors that are named when there is no `_`. The proofs then see only `case`, and nothing is added to the kernel.
+  The compiler can put the tests together again, as it does for the machine integers.
+- `_` needs a known type. The error names the value, and gives the constructors that were seen.
+- The order of the tests is the one that is written. A proof about a pattern has the same cases as the program,
+  so the translation has to be simple and fixed: no clever choice of the order.
+- For the infix symbols: the meaning is chosen with the types of the arguments only, not with the type of the
+  result. It is then known when the arguments are typed, and before any equality about this term.
+
+**Open**
+- The free variables of a signature: `∀` in front of everything, or `∃` for the ones that appear only in the result?
+  The sorts (`ο`, `τ`, `ι`) have to be found too.
+- What does an error show in a proof, the pattern or the `case`?
+- Can a hypothesis in a type contain an overloaded symbol, whose meaning depends on a type that is not known yet?
+
 ## Order
 
 ```

@@ -71,6 +71,14 @@ VERSIONS = [
      'total : (x - (s - v)) + (y - v) ≡ s - (x + y) }'),
     ("lib/float64_sum.pml", '2Sum: the second operation may overflow',
      '    f64_finite ((x +ᶠ y) -ᶠ x) ⇒\n', ''),
+    ("lib/matrix_laws.pml", 'new_cell: the row and the column are exchanged',
+     'if j0 ≤ j { f i j x } else { x } } else { x } }',
+     'if j0 ≤ j { f j i x } else { x } } else { x } }'),
+    ("lib/matrix_laws.pml", 'par_rows_law: the last row does not change',
+     '≡ new_cell i1 j0 f i j (array_get t (cell_index m i j)) =',
+     '≡ new_cell i0 j0 f i j (array_get t (cell_index m i j)) ='),
+    ("lib/lu.pml", 'lu_tasks: not the same matrix',
+     'lu d n t ≡ lu e n t =', 'lu d n t ≡ t ='),
 ]
 
 failed = False

@@ -8,7 +8,7 @@ extends Wand and Clinger, *Set Constraints for Destructive Array Update Optimiza
 What we keep from them:
 
 - the algorithm asks **one question** at the update: *can the rest of the program still read the
-  old block?* It never compares the dates of two accesses;
+  old block?* It never compares the dates of two reads;
 - the proof uses dates which are lists of positions, with the lexicographic order. They are not
   in the algorithm.
 
@@ -70,11 +70,15 @@ contains `v`, and the value `v`, which may be another block:
 
     x ──→ | Some | v |        v ──→ | … |
 
-### From a value to its parts
+### Accesses and paths
 
-Later, we need to say where a value is inside another one, by the list of the fields to follow.
-`x.r` is the field `r` of the record `x`. To go through a constructor, we need a name for the step from
-`C[v]` to `v`: we write it `C[]`. For the tree above:
+Later, we need to say where a value is inside another one. An **access** goes from a value to one of
+its parts. It is a notation, not a step of the execution, and there are two kinds:
+
+- `.i`, the field `i` of a record;
+- `.C[]`, the argument of the constructor `C`: it goes from `C[v]` to `v`.
+
+A **path** is a list of accesses. For the tree above:
 
 | written       | what it is                         | block                          |
 |---------------|------------------------------------|--------------------------------|
@@ -82,11 +86,11 @@ Later, we need to say where a value is inside another one, by the list of the fi
 | `x.Node[]`    | its record, `n`                    | the same                       |
 | `x.Node[].r`  | the right subtree, `n.r`           | the one of this subtree        |
 
-**A step `C[]` may stay in the same block**, while the step of a field never does. With `Some[v]`, the
-step `Some[]` goes to another block. The analysis does not try to know in which case it is, and accepts
-both: when it compares two places, `x` and `x.C[]` are possibly the same location. (Even for a record
-we cannot be sure: when only one field is used by the program, the compiler replaces the
-record by this field, so `Node[n]` becomes like `Some[v]`.)
+**The access `.C[]` may stay in the same block**, while the access to a field never does. With
+`Some[v]`, the access `.Some[]` goes to another block. The analysis does not try to know in which case it
+is, and accepts both: when it compares two places, `x` and `x.C[]` are possibly the same location.
+(Even for a record we cannot be sure: when only one field is used by the program, the compiler
+replaces the record by this field, so `Node[n]` becomes like `Some[v]`.)
 
 ### Update
 
@@ -103,41 +107,66 @@ its store is immutable.
 
 ## 2. When is an update invisible?
 
-In the copy semantics, `update` makes a new *version* `ℓ′` of `ℓ`. Two locations are versions of
-the same block, `a ≈ b`, if they are linked by such steps (it is an equivalence). `a` is *older*
-than `ℓ` if `ℓ` comes from `a`, and `ℓ` is older than itself.
+We run the same program with the two semantics, and we compare the two executions. We need two
+relations, which must not be confused.
 
-A **read** of `(a, i)` is a projection `x.i` with `ρ(x) = a`, a case analysis (for `tag`), **or an
-update of `a` that keeps `i`**.
+### Versions: `a ≈ b`
 
-**Definition.** An update of `ℓ` with changes `C` is *safe* if no `(a, i)`, with `i ∈ C` and `a`
-older than `ℓ`, is read after it.
+This relation is **between two locations of the copy semantics**, and it is about their history, not
+about their content. Each time that an update of `ℓ` returns `ℓ′`, we write `ℓ → ℓ′`. Then `≈` is the least
+equivalence that contains `→`, and we say that `a` and `b` are **versions** of the same block:
+
+    let t  = { x = 0, y = 0 }           t → t₁ → t₂
+    let t₁ = update t  { x = 1, … }     t → t₃
+    let t₂ = update t₁ { x = 2, … }
+    let t₃ = update t  { x = 3, … }     t ≈ t₁ ≈ t₂ ≈ t₃
+
+It is not the observational equivalence. The versions of a block are usually **different** for the
+program: here `t.x`, `t₁.x`, `t₂.x` and `t₃.x` are 0, 1, 2 and 3. On the contrary, two records built
+separately with the same fields cannot be distinguished by the program, but they are not
+versions of each other. What `a ≈ b` means is that `a` and `b` are **the same block of memory** when
+all these updates are done in place. So a write in one of them changes the other.
+
+### The same value in the two semantics: `v ∼ w`
+
+This one is between a value `v` of the copy semantics and a value `w` of the place semantics. A map
+`f` sends each location of the first one to a location of the second one: `f ℓ` is where the
+block `ℓ` is, or was, in the place semantics. Then `v ∼ w` if
+
+- `v` and `w` are the same integer, or the same constructor without argument;
+- or `v` is a location and `w = f v`;
+- or they are closures of the same function, and their variables are related by `∼`.
+
+`f` sends all the versions of a block to the same location. This is why it cannot give the content:
+if `t ∼ w`, the field `x` of `w` is maybe already the one of `t₁`. The theorem says that nobody
+looks at it. (In Dimoulas and Wand, `f` is injective: the old location leaves its domain, because the
+whole block is dead. We cannot do this, since other fields are still read.)
+
+### Safe updates
+
+A **read** of `(a, i)` is a projection `x.i` where `x` is `a`, a case analysis of `a` (for `i = tag`), **or
+an update of `a` that keeps `i`**.
+
+**Definition.** An update of `ℓ` with changes `C` is *safe* if, after it, there is no read of `(a, i)`
+with `i ∈ C` and `a ≈ ℓ`, for the locations `a` that exist just before this update.
 
 **Theorem 1.** If all the updates done in place are safe, the two semantics give the same result.
 
-*Proof.* A map `f` sends each location of the copy semantics to one of the place semantics. It
-sends all the versions of a block to the same location. (In Dimoulas and Wand, `f` is injective:
-the old location leaves its domain, because the whole block is dead. We cannot do this, since
-other fields are still read.) The invariant is:
+*Proof.* We follow the two executions together. The terms are the same, the environments and the
+stacks are related by `∼`, and for the two stores `Σ` (copy) and `Σ*` (place):
 
 > (I) if `(a, i)` is read later, then `Σ(a).i ∼ Σ*(f a).i`.
 
-- *Projection, case*: this is a read, so (I) gives similar values.
+- *Projection, case*: this is a read, so (I) gives related values, and the executions go on together.
 - *Allocation*: `f` is extended with a fresh location.
-- *Update of `ℓ` into `ℓ′`*, with `f ℓ′ = f ℓ = m`. Let `(a, i)` be read later, with `f a = m`.
-  - `a = ℓ′`, `i ∈ C`: the value has just been written.
-  - `a = ℓ′`, `i ∉ C`: the update keeps `i`, so it reads `(ℓ, i)`, and (I) held for `(ℓ, i)` just
-    before. The update writes nothing in this field, and `Σ(ℓ′).i = Σ(ℓ).i`.
-  - `a` older than `ℓ`: the update is safe, so `i ∉ C`, and the field is not written.
-
-  There is no other case if the versions of a block form a chain: at the update, `ℓ` is the last
-  version. If `ℓ` had already been updated into `ℓ₂`, the location `m` contains `ℓ₂`. The new
-  update writes `C`. For `(ℓ₂, i)` read later with `i ∈ C`, the theorem fails, so we need:
-
-> (Chain) an update of `ℓ` with changes `C` has no `(a, i)` read after it, `i ∈ C`, for **any**
-> version `a ≈ ℓ` which exists at this time.
-
-So the definition of *safe* is taken with `≈` instead of *older*. ∎
+- *Update of `ℓ` into `ℓ′`, done in place*: the block is `m = f ℓ`, and we take `f ℓ′ = m`. Only the fields
+  `C` of `m` are written. Let `(a, i)` be read later. If `f a ≠ m`, nothing has changed. Otherwise
+  `a ≈ ℓ`, since only the updates give the same location twice, and there are three cases:
+  - `a = ℓ′` and `i ∈ C`: the value has just been written.
+  - `a = ℓ′` and `i ∉ C`: the update keeps `i`, so it is a read of `(ℓ, i)`, and (I) was true for
+    `(ℓ, i)` just before. The field is not written, and `Σ(ℓ′).i = Σ(ℓ).i`.
+  - `a` existed before: the update is safe, so `i ∉ C`, and the field is not written.
+- *Update done by a copy*: like an allocation. ∎
 
 Three programs show that each word counts (all are refused by a correct analysis):
 
@@ -158,12 +187,12 @@ both evaluated are evaluated in this order, and two exclusive branches are not b
 
 **Lemma 2 (frames).** Let an update be done in an activation `A₀`, called at the position `q₁` of
 `A₁`, itself called at `q₂` of `A₂`, etc. What is executed after the update is: the rest of `A₀`,
-then the rest of `A₁` after `q₁`, then the rest of `A₂` after `q₂`, etc. Each access is executed by
+then the rest of `A₁` after `q₁`, then the rest of `A₂` after `q₂`, etc. Each read is executed by
 one of these rests, *directly or in a function that it calls*.
 
 *Proof.* This is the stack `K`. ∎
 
-This is what replaces the comparison of two lists. If we write the date of an access as the list
+This is what replaces the comparison of two lists. If we write the date of a read as the list
 of the calls in progress, the frame `Aₖ` of lemma 2 is where the two lists have their first
 difference. The algorithm goes up along the list of the update only, and the list of the read is
 hidden in *directly or in a function that it calls*.
@@ -173,9 +202,9 @@ hidden in *directly or in a function that it calls*.
 In an activation, a **place** is a set of locations, written `(x, π)`:
 
 - `x` is a variable, or the result of a call;
-- `π` is a list of fields, *exact* (the location is at the end of the path) or *inside* (it is
-  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. The steps
-  `C[]` of section 1 are in the path, but they are not counted when a field follows.
+- `π` is a path (section 1), *exact* (the location is at the end of the path) or *inside* (it is
+  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. The accesses
+  `.C[]` are in the path, but they are not counted when a field follows.
 
 The fields of a path are the ones of records and constructors only. But *inside* means everything
 that can be reached, also through the closures, the lazy values and the arrays: an old version that is
@@ -212,20 +241,20 @@ versions of the same block. This is the least equivalence such that:
 
 **Lemma 4.** If `a ≈ b`, their constructions are in the same class.
 
-*Proof.* By definition, `≈` is generated by the steps `ℓ → ℓ′` of the updates. In such a step, `ℓ` is
+*Proof.* By definition, `≈` is generated by the updates `ℓ → ℓ′`. For each of them, `ℓ` is
 the value of `y`, so its construction is in `flow y`, and `ℓ′` is built by the update. ∎
 
 A place **may be** of the class `κ` when
 
 - `(x, whole)`: a construction of `flow x` is in `κ`;
-- `(x, π)`, for another path: a construction which is reached from `flow x` by the steps of `π` in
-  `sons` is in `κ`. If `π` is not exact, there are one or more other steps, by any field. The
+- `(x, π)`, for another path: a construction which is reached from `flow x` by the accesses of `π` in
+  `sons` is in `κ`. If `π` is not exact, there are one or more other accesses, by any field. The
   variables of a closure or of a suspension are its fields here, and the elements of all the arrays of
   the program are always added;
 - `Fresh`, `Shared` and `Top`: always.
 
 For a class `κ`, a place that may not be of this class is replaced by the empty place. This is done
-at each step of `expand`: in `insert x t`, `x` may not be a tree, so we do not look at the value that
+each time that a rule of `expand` is used: in `insert x t`, `x` may not be a tree, so we do not look at the value that
 the caller gives to `x`, which may be `Top`.
 
 There is one exception to the correctness of `flow x`. The compiler replaces a record with one live
@@ -242,8 +271,8 @@ the least relation such that it is true, **if `P` and `Q` may be of the class `�
 2. for two arguments `x ≠ y` of the function, if it is true for the two values given by one of
    its calls. For a captured variable and another one: always;
 3. for `(x, π)` and `(x, π′)`:
-   - equal paths: true, and also when they only differ by steps `C[]`, which may stay in the same
-     block;
+   - equal paths: true, and also when they only differ by accesses `.C[]`, which may stay in the
+     same block;
    - one is a prefix of the other: true if the short one is *inside*, and if it is *exact*, only
      if `cyclic`;
    - the first different fields are `l` and `m`: only if `twice l m`;
@@ -254,11 +283,11 @@ the least relation such that it is true, **if `P` and `Q` may be of the class `�
 
 The places are compared **before** they are expanded. If they start from the same value of the
 activation (a variable or the result of the same call), rule 3 is used. Otherwise, the one with the
-latest value is replaced by one step of `expand`, and we compare again. This is more precise than to
+latest value is replaced by one application of the rules of `expand`, and we compare again. This is more precise than to
 expand both first. With `let h = split l` and `split l = { left = …, right = … }`, `h.left` and
 `h.right` are compared by `twice left right`, while the expansion gives twice some cells of `l`, and
-nothing says any more that they are different. The order of the steps changes the precision
-only: at each step, by lemma 3, a location of the place is in one of the new places.
+nothing says any more that they are different. The order changes the precision
+only: each time, by lemma 3, a location of the place is in one of the new places.
 
 All of these relations depend on `κ`: there is one `cyclic` for each class.
 
@@ -467,7 +496,7 @@ call for each of them, and the body is executed by the last one.
   `Shared` or a `Captured` place, which is compared as such, whatever `out` is.
 
 **`parallel`.** The same for the identity. The order is only partial: the body is executed at any
-time after its creation, and before the end of the first `force`. For an access done by a task,
+time after its creation, and before the end of the first `force`. For a read done by a task,
 the caller is the creation, so what follows the creation is the rest. For an update done anywhere,
 the tasks that are started before it may not be finished: their reads are added to the rest of each
 frame, for the tasks started by this frame or by a function that it calls. A task is finished if it

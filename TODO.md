@@ -70,7 +70,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Check that all the versions of the other programs do the same work. Done: `nqueens`, `rbtree`,
       `binary_trees`, `fannkuch`, `sieve`.
 - [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
-- [ ] `par_sort` is slower with 8 threads than with one: look at the collections (`PML_GC=stats`).
+- [ ] `par_sort` is slower with 8 threads than with one. This is new: 8 threads were 1.3 times faster than one in the
+      first version, and take 1.89 s now, instead of 1.21 s (1, 2, 4, 8 threads: 1.21, 1.11, 1.45, 1.89). Find the commit.
+      `par_binary_trees` is slower with 8 threads than with 4 (0.29 and 0.41).
 - [ ] `par_array_sort` is slow, and was better compared with C before. With one thread: 1.30 s and 0.89 s in C.
       What we know:
       - the 3 versions do not do the same work: C and OCaml sort in two arrays, and PML makes a new array for each
@@ -111,6 +113,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       to the second one.
 - [ ] Ropes.
 - [ ] Deep pattern matching (PROJECT.md, section 12).
-- [ ] For the bootstrap, and useful before: persistent maps and sets, hash tables, strings that grow, and bound
-      variables with numbers (PROJECT.md, section 7).
+- [ ] For the bootstrap, and useful before: persistent maps and sets, hash tables, strings that grow.
+- [ ] Bound variables in `lib`: compare numbers with the functions of `tests/hoas.pml` on a small example. Then
+      system F: the reduction stops (Girard), and keeps the type. In `examples`, and the normalisation in `bench`.
+- [ ] Shared state that can go back, as `timed`: an array and a journal.
 - [ ] The time to check and to compile a generated program of 24 000 lines.

@@ -330,6 +330,15 @@ anywhere else.
 - How to start without OCaml: the `.ll` file of the compiler, kept for each version. The compilation for another
   system gives the other ones.
 
+**Decided** (30 December)
+- `lib` gets the equivalent of `bindlib`. `tests/hoas.pml` is a first try, with functions in the terms and a
+  parameter `v` for the variables, so that the type is accepted.
+- The exercise for it: system F, with the proof of Girard that the reduction always stops, and the proof that it
+  keeps the type.
+- `lib` also gets the tables, and the shared state with a journal, as `timed`.
+- The `.pmi` files are read and written by functions, by hand or by some generated code. Keep it simple.
+- The size-change criterion may be the first step of the bootstrap.
+
 **Proposed**: an exercise before the bootstrap, useful alone, of 500 to 1 000 lines: the size-change criterion, with
 the same input and output as the one in OCaml. It uses tables, text and files, and would show what is
 missing.

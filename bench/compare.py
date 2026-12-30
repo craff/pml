@@ -12,8 +12,9 @@ versions in OCaml and C are in bench/multicore. This needs OCaml 5: the option -
 switch which has it, if this is not the current one. Otherwise, and for the programs which are
 not there, OCaml uses one thread.
 
-The option -m adds the C programs with another library for [malloc] and [free], such as
-/usr/lib/x86_64-linux-gnu/libmimalloc.so.2: the ones of the system may be slow with several threads."""
+The C programs are also measured with mimalloc instead of the [malloc] and [free] of the system, which may
+be slow, in particular with several threads. It is found in /usr/lib (package libmimalloc2.0), or given by the option
+-m."""
 import argparse, glob, os, resource, shutil, subprocess, sys, tempfile, time
 
 p = argparse.ArgumentParser()
@@ -22,10 +23,12 @@ p.add_argument("-f", "--flambda", metavar="SWITCH")
 p.add_argument("-d", "--domains", metavar="SWITCH")
 p.add_argument("-w", "--workers", type=int, default=min(8, os.cpu_count() or 1),
                help="maximal number of workers (8, or the number of processors)")
-p.add_argument("-m", "--malloc", metavar="LIBRARY")
+p.add_argument("-m", "--malloc", metavar="LIBRARY",
+               default=next(iter(glob.glob("/usr/lib*/libmimalloc.so*") + glob.glob("/usr/lib/*/libmimalloc.so*")), None))
 p.add_argument("-o", "--output", default="compare.png", help="with .svg or .pdf, to zoom")
 p.add_argument("programs", nargs="*")
 args = p.parse_args()
+if not args.malloc: print("mimalloc is not installed: C only uses the malloc of the system", file=sys.stderr)
 
 workers = [2 ** i for i in range(args.workers.bit_length())]
 def is_parallel(n):
@@ -53,19 +56,20 @@ def ocaml(prefix, flags, *modules):
         + [f"{dir}/{m}.ml" for m in modules + (n,)] + ["-o", f"{dir}/exe"]
 def c(src, *flags):
     return lambda n, dir: ["clang", "-O2", "-ffp-contract=off", *flags, f"{src}/{n}.c", "-o", f"{dir}/exe", "-lm"]
+other_malloc = "clang, -O2, mimalloc"
+def c_mallocs(*args_c):
+    return [("clang, -O2", c(*args_c))] + ([(other_malloc, c(*args_c))] if args.malloc else [])
 sequential = [
     ("PML", "#f47230", "#fac7ab", [("PML, -O2", pml_with("-O2")),
                                    ("PML, -O3", pml_with("-O3"))]),
     ("OCaml", "#00b894", "#99e3d4", [("OCaml", ocaml([], []))]
         + ([("OCaml, flambda, -O3", ocaml(switch(args.flambda), ["-O3"]))] if args.flambda else [])),
-    ("C", "#6c7a89", "#6c7a89", [("clang, -O2", c("bench"))]),
+    ("C", "#8e7cc3", "#6c7a89", c_mallocs("bench")),
 ]
-other_malloc = "clang, other malloc"
 parallel = [
     ("PML", "#f47230", "#fac7ab", [("PML, -O3", pml_with("-O3"))]),
     ("OCaml", "#00b894", "#99e3d4", [("OCaml 5", ocaml(switch(args.domains), ["-O3"], "pool"))]),
-    ("C", "#6c7a89", "#8e7cc3", [("clang, -O2", c("bench/multicore", "-pthread"))]
-        + ([(other_malloc, c("bench/multicore", "-pthread"))] if args.malloc else [])),
+    ("C", "#6c7a89", "#8e7cc3", c_mallocs("bench/multicore", "-pthread")),
 ]
 one_thread = ("OCaml", "#00b894", "#99e3d4", [("OCaml, one thread", ocaml([], []))])
 
@@ -192,7 +196,6 @@ if any(map(is_parallel, names)):
     title += ", PML -O3, OCaml 5, clang -O2." if domains else "."
 fig.suptitle(title, x=.01, ha="left")
 handles = [Patch(color=s[1 if j else 2], label=l) for s in sequential for j, (l, _) in enumerate(s[3])]
-if args.malloc: handles.append(Patch(color="#8e7cc3", label=other_malloc))
 fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
 fig.savefig(args.output, facecolor="white", bbox_inches="tight", pad_inches=.12)
 print("graph:", args.output)

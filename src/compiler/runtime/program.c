@@ -105,7 +105,7 @@ static inline int is_young(val v) { return !IS_ATOMIC(v) && v && in_minor(v); }
 /* The program does not use the field [i] of [u] any more, and only this thread can reach
    [u]. The blocks of the major heap do not point to minor heaps, except when they are in
    [fields], which is only used with one thread. */
-static void write_field(val u, long i, val r) {
+static void write_field(val u, int64_t i, val r) {
   if (is_young(r) && (!in_minor(u) || foreign(r))) {
     if (world.nb > 1) r = promote(r);
     else if (!is_young(LOAD(F(u) + i))) {  /* otherwise it is already in the list */
@@ -134,24 +134,24 @@ typedef struct { char *hp; val v; } result_hp;
    self.run->last_frame = (frame){ (word)__builtin_return_address(0), CALLER_SP(),  \
                                    *(char **)__builtin_frame_address(0) })
 
-NOINLINE __attribute__((cold)) char *pml_collect(char *hp, size_t need) {
+API NOINLINE __attribute__((cold)) char *pml_collect(char *hp, size_t need) {
   ENTER(hp);
   pml_gc(need);
   return self.hp;
 }
 
-int pml_full(char *hp, size_t n) {
+API int pml_full(char *hp, size_t n) {
   return __builtin_expect(hp + n > __atomic_load_n(&self.limit, __ATOMIC_RELAXED), 0);
 }
 
-char *pml_enter(char *base) {
+API char *pml_enter(char *base) {
   char *old = self.run->base;
   self.run->base = base;
   return old;
 }
-void pml_leave(char *old) { self.run->base = old; }
-void pml_set_root(val v) { self.run->root = v; }
-val pml_get_root(void) {
+API void pml_leave(char *old) { self.run->base = old; }
+API void pml_set_root(val v) { self.run->root = v; }
+API val pml_get_root(void) {
   val v = self.run->root;
   self.run->root = UNIT;
   return v;
@@ -172,11 +172,11 @@ static NOINLINE cont *new_cont(char *base) {
   return k;
 }
 
-NOINLINE result_hp pml_capture(char *hp) {
+API NOINLINE result_hp pml_capture(char *hp) {
   __builtin_unwind_init();
   ENTER(hp);
   cont *k = new_cont(self.run->base);
-  if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
+  if (SETJMP(k->regs)) return (result_hp){ self.hp, UNIT };
   memcpy(k->data, k->top, k->base - k->top);
   char *slot = (char *)stub_slot(self.run);
   if (slot && slot < k->base)
@@ -186,11 +186,11 @@ NOINLINE result_hp pml_capture(char *hp) {
 
 /* The frames below this one are still there when the continuation is used: only this frame
    is copied. */
-NOINLINE result_hp pml_mark(char *hp) {
+API NOINLINE result_hp pml_mark(char *hp) {
   __builtin_unwind_init();
   ENTER(hp);
   cont *k = new_cont(self.run->last_frame.sp);
-  if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
+  if (SETJMP(k->regs)) return (result_hp){ self.hp, UNIT };
   memcpy(k->data, k->top, k->base - k->top);
   return (result_hp){ self.hp, k };
 }
@@ -198,25 +198,25 @@ NOINLINE result_hp pml_mark(char *hp) {
 /* Arguments that are not in registers. */
 #define MAX_ARGS 1024
 static LOCAL val more_args[MAX_ARGS];
-val *pml_arg(size_t i) { return more_args + i; }
+API val *pml_arg(size_t i) { return more_args + i; }
 
-val pml_restored(void) { return self.restored; }
+API val pml_restored(void) { return self.restored; }
 
-int pml_is_done(val v) { return is_done(v); }
-val pml_result(val v) { return result(v); }
-void pml_start_lazy(val v) { start_lazy(v); }
-void pml_set_lazy(val v, val r) {
+API int pml_is_done(val v) { return is_done(v); }
+API val pml_result(val v) { return result(v); }
+API void pml_start_lazy(val v) { start_lazy(v); }
+API void pml_set_lazy(val v, val r) {
 #ifdef PARALLEL
   if (events) end_task((word)F(v)[0]);
 #endif
   set_lazy(v, r);
 }
-val pml_global(val v) { return global(v); }
+API val pml_global(val v) { return global(v); }
 /* Is it in a minor heap of this thread, without a copy in the major heap? */
-_Bool pml_young(val v) { return in_minor(v) && !foreign(v) && (LOAD(&W(v)) & 1); }
+API _Bool pml_young(val v) { return in_minor(v) && !foreign(v) && (LOAD(&W(v)) & 1); }
 /* The last copy of a block that will be written. The GC of another thread may copy a block of
    its own heap at the same time: we must write in the major heap. */
-val pml_last(val v) {
+API val pml_last(val v) {
   if (IS_ATOMIC(v) || !v) return v;
   word w = LOAD(&W(v));
   /* a branch: the processor reads the fields without waiting for the header */
@@ -224,18 +224,18 @@ val pml_last(val v) {
   return foreign(v) ? promote(v) : v;
 }
 /* Can any block of a minor heap of this thread point to this value? */
-_Bool pml_own(val v) { return IS_ATOMIC(v) || !foreign(v); }
+API _Bool pml_own(val v) { return IS_ATOMIC(v) || !foreign(v); }
 /* Fill a block that only this thread knows. This is rare, so it saves the registers itself. */
-NOINLINE __attribute__((cold, preserve_most)) void pml_plug(val u, long i, val r) { write_field(pml_last(u), i, r); }
-static NOINLINE __attribute__((preserve_most)) void change_field(val u, long i, val r) { write_field(u, i, r); }
-void pml_write(val u, long i, val r) { if (LOAD(F(u) + i) != r) change_field(u, i, r); }
-void pml_print(const char *s) { fputs(s, stdout); }
+NOINLINE __attribute__((cold, preserve_most)) void pml_plug(val u, int64_t i, val r) { write_field(pml_last(u), i, r); }
+static NOINLINE __attribute__((preserve_most)) void change_field(val u, int64_t i, val r) { write_field(u, i, r); }
+API void pml_write(val u, int64_t i, val r) { if (LOAD(F(u) + i) != r) change_field(u, i, r); }
+API void pml_print(const char *s) { fputs(s, stdout); }
 
 static NOINLINE _Noreturn void restore_stack(cont *k) {
   self.run->base = k->delim;
   if (self.run->seen_sp <= k->base) forget_frames(self.run);
   memcpy(k->top, k->data, k->base - k->top);
-  longjmp(k->regs, 1);
+  LONGJMP(k->regs);
 }
 
 static NOINLINE _Noreturn void restore(val c, val v) {
@@ -252,16 +252,4 @@ static NOINLINE _Noreturn void restore(val c, val v) {
 static void add_static(void *p, size_t size) {
   push(&gc.statics, (word)p);
   push(&gc.statics, size / sizeof(val));
-}
-
-#define STACK ((size_t)16 << 30)
-#ifndef MAP_NORESERVE           /* the default on FreeBSD */
-#define MAP_NORESERVE 0
-#endif
-
-static void *reserve(size_t n) {
-  void *p = mmap(0, n, PROT_READ | PROT_WRITE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (p == MAP_FAILED) pml_abort("cannot reserve memory");
-  return p;
 }

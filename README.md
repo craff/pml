@@ -60,6 +60,7 @@ x86-64 or ARM 64 bits: `clang`, `opt`, `llc` and `llvm-link` are called with `-O
 with one of the options `-O0` to `-O3` of `pml`.
 
 The option `--target` compiles for another system: `aarch64-macos`, `x86_64-freebsd`,
+`x86_64-windows-gnu`,
 `aarch64-linux-gnu`, `x86_64-linux-musl` (which depends on no library)... The headers and the
 libraries of these systems come from [zig](https://ziglang.org), which must be installed; its command
 may be given with `--zig`, for example `--zig "python3 -m ziglang"` after `pip install ziglang`.

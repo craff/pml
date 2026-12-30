@@ -88,13 +88,7 @@ static inline val visit(thread *t, val v, int deep) {
 /* LLVM gives a table with the return address of each call where a GC is possible, the
    size of the frame, and the position of the values from the stack pointer. There is a
    mask for each 64 words. */
-/* The name in the object file, without the underscore that macOS adds to the ones of C. */
 extern char __LLVM_StackMaps[] __asm__("__LLVM_StackMaps") __attribute__((weak));
-#ifdef __APPLE__
-#define NAME(s) "_" s
-#else
-#define NAME(s) s
-#endif
 typedef struct { word pc, size, nb; word *masks, mask; } site;
 static struct { site *data; word max; } sites;
 
@@ -109,11 +103,9 @@ static inline site *find_site(word pc) {
 
 #if defined(__x86_64__)
 #define SP 7
-#define CALLER_SP() ((char *)__builtin_frame_address(0) + 16)
 #define RETURN_SLOT(f, s) ((word *)((f).sp + (s)->size))
 #elif defined(__aarch64__)
 #define SP 31
-#define CALLER_SP() ((char *)__builtin_sponentry())
 #define RETURN_SLOT(f, s) ((word *)(f).fp + 1)
 #endif
 
@@ -172,7 +164,7 @@ static inline frame caller(frame f, site *s, ptrdiff_t d) {
 #define VALUES_OF(s, sp, x, code)                                                      \
   for (word i_ = 0; i_ < (s)->nb; i_++)                                             \
     for (word m_ = (s)->nb > 1 ? (s)->masks[i_] : (s)->mask; m_; m_ &= m_ - 1) {    \
-      val *x = (val *)(sp) + 64 * i_ + __builtin_ctzl(m_);                          \
+      val *x = (val *)(sp) + 64 * i_ + __builtin_ctzll(m_);                          \
       code;                                                                         \
     }
 
@@ -222,7 +214,7 @@ static void set_limit(fiber *fib, frame f, site *s) {
 }
 
 /* The program returns to the frame of the limit. The result is its address. */
-__attribute__((used)) word pml_move_limit(void) {
+API __attribute__((used)) word pml_move_limit(void) {
   fiber *fib = self.run;
   word pc = fib->real;
   frame f = { pc, fib->seen_sp, fib->seen_fp };

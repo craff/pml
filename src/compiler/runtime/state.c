@@ -1,24 +1,6 @@
-/* Runtime of the programs compiled by PML. It is compiled to LLVM and linked with the
-   program, whose values are in the native stack. */
-#include <setjmp.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include <sys/mman.h>
-#ifndef __FreeBSD__
-#include <alloca.h>
-#endif
-#include <time.h>
-#include <pthread.h>
-#include <sched.h>
-
 /* Values are pointers to blocks, or odd integers for constructors without
    argument. Dead values and the empty record are UNIT. See GC.md. */
 typedef void *val;
-typedef uintptr_t word;
 #define F(v) ((val *)(v))
 #define UNIT ((val)0)
 #define ATOM(n) ((val)(intptr_t)(2 * (n) + 1))
@@ -57,7 +39,7 @@ typedef uintptr_t word;
 #define REPR(w) ((w) >> 12 & 15)            /* 0: values, 1 to 8: type of the integers */
 #define INDEX(w) ((w) >> 16 & 15)           /* 1 to 8: type of the indexes */
 #define BOXED 15                            /* values, or blocks with an integer */
-#define REPR_BITS(r) ((r) == 0 || (r) == BOXED ? 64 : 8L << (((r) - 1) >> 1))
+#define REPR_BITS(r) ((r) == 0 || (r) == BOXED ? 64 : (int64_t)8 << (((r) - 1) >> 1))
 #define NUMBER 64                           /* flag of a block with an integer */
 
 /* tests/gc/pause.h changes these definitions. */
@@ -82,7 +64,7 @@ typedef uintptr_t word;
 #define NOINLINE __attribute__((noinline))
 #define LIKELY(b) __builtin_expect(!!(b), 1)
 
-NOINLINE _Noreturn void pml_abort(const char *msg) {
+NOINLINE _Noreturn API void pml_abort(const char *msg) {
   fflush(stdout);
   fprintf(stderr, "pml: %s\n", msg);
   exit(2);
@@ -172,7 +154,7 @@ struct thread {
   size_t max_fields;          /* length of [fields] that needs a search of duplicates */
   stack lazys;                /* constant lazy values that have been computed */
   val *tasks;                 /* circular list of tasks */
-  long first, last;           /* only the thread itself changes [last] */
+  int64_t first, last;           /* only the thread itself changes [last] */
   val stolen;                 /* task that this thread tries to take */
   int stopped;                /* it waits: another thread can do its GC */
   int busy;                   /* another thread is doing its GC */
@@ -203,7 +185,7 @@ static struct {
   int snapshot;               /* the collection finds the roots of the major GC */
   long stops;
   double max_pause, wait_time;
-  long max_waiting;           /* greatest number of fibers that wait in a thread. Another
+  int64_t max_waiting;           /* greatest number of fibers that wait in a thread. Another
                                  thread cannot help it to continue them, so it must not
                                  start too many tasks */
 } gc;
@@ -216,7 +198,7 @@ static long nb_events;
 static double now(void);
 static void trace_code(int id, char kind, word code) {
   if (LIKELY(!events)) return;
-  long i = __atomic_fetch_add(&nb_events, 1, __ATOMIC_RELAXED);
+  int64_t i = __atomic_fetch_add(&nb_events, 1, __ATOMIC_RELAXED);
   if (i < EVENTS) events[i] = (struct event){ now(), id, kind, code };
 }
 static void trace(int id, char kind) { trace_code(id, kind, 0); }
@@ -225,9 +207,9 @@ static void write_trace(void) {
   FILE *f = fopen(getenv("PML_TRACE"), "w");
   trace(0, 't');
   if (!f) return;
-  for (long i = 0; i < nb_events && i < EVENTS; i++)
+  for (int64_t i = 0; i < nb_events && i < EVENTS; i++)
     if (events[i].kind == 'C')
-      fprintf(f, "%.7f %d C %lx\n", events[i].time, events[i].id, (long)events[i].code);
+      fprintf(f, "%.7f %d C %llx\n", events[i].time, events[i].id, (long long)events[i].code);
     else fprintf(f, "%.7f %d %c\n", events[i].time, events[i].id, events[i].kind);
   fclose(f);
 }

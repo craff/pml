@@ -67,10 +67,10 @@ val in_columns : uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ bool = fun p j0 k q
 val in_row_cell : ∀a, uint64 ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ a ⇒ a) ⇒ uint64 ⇒ a ⇒ a = fun p j0 k f q x {
   if in_columns p j0 k q { f (q - p) x } else { x } }
 
-type inside⟨lo,hi⟩ = ∃q, q∈((uint64 | lo ≤ q) | q ≤ hi)
+type within⟨lo,hi⟩ = ∃q, q∈((uint64 | lo ≤ q) | q ≤ hi)
 val rec change_row_law : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, ∀f∈(upto⟨m⟩ ⇒ a ⇒ a), ∀lo hi∈uint64,
     ∀t∈between_part⟨a,lo,hi⟩, ∀p∈uint64, lo ≤ p ⇒ ∀h∈in_row⟨p,m,hi⟩,
-    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ ∀q∈inside⟨lo,hi⟩,
+    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ ∀q∈within⟨lo,hi⟩,
     array_get (change_row m j0 f lo hi t p {} h k {}) q ≡ in_row_cell p j0 k.int f q (array_get t q) =
   fun m j0 f lo hi t p h1 h2 k h q {
     let n = k.int; let j = j0 + n; let x0 = p + j; use shift_leq j0 m n {} {};
@@ -144,12 +144,12 @@ val new_cell : ∀a, uint64 ⇒ uint64 ⇒ (uint64 ⇒ uint64 ⇒ a ⇒ a) ⇒ u
   fun last j0 f i j x { if i ≤ last { if j0 ≤ j { f i j x } else { x } } else { x } }
 
 // The array [u] contains the values of [t], changed by [f], for the rows from [i0] to [i1].
-type new_rows⟨u,t,m,i0,i1,f⟩ = ∀i∈inside⟨i0,i1⟩, ∀j∈upto⟨m⟩,
+type new_rows⟨u,t,m,i0,i1,f⟩ = ∀i∈within⟨i0,i1⟩, ∀j∈upto⟨m⟩,
   array_get u (cell_index m i j) ≡ f i j (array_get t (cell_index m i j))
 type change⟨a,n,m⟩ = upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a
 
 val old_cell : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀i1∈upto⟨n⟩, ∀i0∈upto⟨i1⟩, ∀t∈rows⟨a,m,i0,i1⟩,
-    ∀i∈inside⟨i0,i1⟩, ∀j∈upto⟨m⟩, ∃x, x∈(a | array_get t (cell_index m i j) ≡ x) = fun n m h i1 i0 t i j {
+    ∀i∈within⟨i0,i1⟩, ∀j∈upto⟨m⟩, ∃x, x∈(a | array_get t (cell_index m i j) ≡ x) = fun n m h i1 i0 t i j {
   let q = cell_index m i j; let lo = row_start m i0; use leq_trans64 i i1 n {} {};
   use cell_leq n m i i1 j {} {} {} {}; use row_leq n m i0 i {} {} {};
   use leq_trans64 lo (row_start m i) q {} {}; use inside_bounds lo (cell_index m i1 m) t q {} {};
@@ -159,7 +159,7 @@ val old_cell : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀i1∈upto⟨n⟩, �
 val in_row_k : ∀a, uint64 ⇒ uint64 ⇒ (uint64 ⇒ a ⇒ a) ⇒ uint64 ⇒ uint64 ⇒ a ⇒ a =
   fun k j0 g i j x { if i =? k { if j0 ≤ j { g j x } else { x } } else { x } }
 val one_row_law : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀j0∈upto⟨m⟩, ∀g∈(upto⟨m⟩ ⇒ a ⇒ a), ∀i1∈upto⟨n⟩,
-    ∀i0∈upto⟨i1⟩, ∀t∈rows⟨a,m,i0,i1⟩, ∀k∈inside⟨i0,i1⟩, ∀h∈in_row⟨row_start m k,m,cell_index m i1 m⟩,
+    ∀i0∈upto⟨i1⟩, ∀t∈rows⟨a,m,i0,i1⟩, ∀k∈within⟨i0,i1⟩, ∀h∈in_row⟨row_start m k,m,cell_index m i1 m⟩,
     new_rows⟨change_row m j0 g (row_start m i0) (cell_index m i1 m) t (row_start m k) {} h (sized (m - j0)) {},
              t,m,i0,i1,in_row_k k j0 g⟩ =
   fun n m h j0 g i1 i0 t k h2 i j {

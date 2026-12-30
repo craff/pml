@@ -33,8 +33,7 @@ val after_tasks : ∀d e n∈uint64, ∀k∈upto⟨n⟩, ∀f∈cell_change⟨n�
   fun d e n k f t { matrix_after_tasks aligned_f64 d e n n k k f t }
 val after_cells : ∀d n∈uint64, ∀k∈upto⟨n⟩, ∀f∈cell_change⟨n⟩, ∀t∈square⟨float64,n⟩, ∀i j∈upto⟨n⟩,
     matrix_get n n (matrix_change_after aligned_f64 d n n k k f t) i j
-      ≡ (if k < i { if k ≤ j { f i j (matrix_get n n t i j) } else { matrix_get n n t i j } }
-         else { matrix_get n n t i j }) = fun d n k f t i j { matrix_after_get aligned_f64 d n n k k f t i j }
+      ≡ cell_after k k f i j (matrix_get n n t i j) = fun d n k f t i j { matrix_after_get aligned_f64 d n n k k f t i j }
 val lu_step_tasks : ∀d e n∈uint64, ∀k∈upto⟨n⟩, ∀t∈square⟨float64,n⟩, lu_step d n k t ≡ lu_step e n k t =
   fun d e n k t {
     let row = vector_init n (fun j { matrix_get n n t k j });

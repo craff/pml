@@ -62,7 +62,6 @@ val matrix_vector : ∀n∈uint64, pos64 ⇒ function_matrix⟨n⟩ ⇒ vec64⟨
 // change the result.
 val matrix_vector_error : ∀n∈uint64, ∀size∈pos64, ∀a∈function_matrix⟨n⟩, ∀u∈vec64⟨n⟩, ∀i∈upto⟨n⟩,
     f64_finite (vector_get n (matrix_vector n size a u) i) ⇒
-    dot_error⟨S[to_nat n],f64_value (vector_get n (matrix_vector n size a u) i),
-              exact_dot n (matrix_row n a i) (entries64 n u),absolute_dot n (matrix_row n a i) (entries64 n u)⟩ =
+    dot_error⟨dot_sums n (matrix_row n a i) (entries64 n u),f64_value (vector_get n (matrix_vector n size a u) i)⟩ =
   fun n size a u i h {
     let r = row_product n a u; use par_init_law n size r i; f64_dot_error n (matrix_row n a i) (entries64 n u) {} }

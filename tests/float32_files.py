@@ -15,7 +15,7 @@ WORDS = [('f64_to_bits x', 'u32_to_u64 (f32_to_bits x)'),
          ('4503599627370495u64', '8388607u64'),
          ('52u64', '23u64'), ('2047u64', '255u64'), ('2045u64', '253u64'), ('1074', '149'),
          ('2^53', '2^24'), ('2^-53', '2^-24'), ('e ≤ 2045', 'e ≤ 253'), ('is 2046', 'is 254'), ('float64', 'float32'), ('f64_', 'f32_'), ('0f64', '0f32')]
-NAMES = r'\b(\w*(?:parts|largest|last|number|float_of|half|eight|double|limit|sum|format|rounding|result|fits|family|state|error|value|unit|bits|fraction|unit_pos|product))64\b'
+NAMES = r'\b(\w*(?:parts|largest|last|number|finite|mantissa|exponent|bounds|half|eight|double|fits|fits_over|sum|format|rounding|result|fits|family|state|error|value|unit|bits|fraction|unit_pos|product))64\b'
 
 def convert(s):
   for a, b in WORDS: s = s.replace(a, b)

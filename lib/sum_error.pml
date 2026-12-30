@@ -18,40 +18,45 @@ val leq_add_r : ∀a n∈nat, n ≤ₙ n +ₙ a = fun a n { leq_add_l a n; add_c
 val exchange : ∀m n c∈nat, m *ₙ (n *ₙ c) ≡ n *ₙ (m *ₙ c) = fun m n c {
   mul_assoc m n c; mul_assoc n m c; mul_comm m n; qed }
 
-// Before the addition of [x], the result is [s] and the exact sum is [t]. The sum of the errors is [e]
-// and the sum of the absolute values is [a].
-type sum_state⟨b:τ,m:τ,s:τ,t:τ,e:τ,a:τ⟩ = { error : abs (s - t) ≤ₙ e ; size : abs t ≤ₙ a ; bound : S[b] *ₙ e ≤ₙ m *ₙ a }
+// What is known about a sum: the number of additions, the exact sum, and the sum of the absolute values.
+type sums = { count : nat ; total : int ; size : nat }
+val add_term : sums ⇒ int ⇒ sums = fun l x {
+  { count = S[l.count], total = l.total + x, size = l.size +ₙ abs x } }
 
-val sum_step : ∀b h, format⟨b,h⟩ ⇒ ∀emax m e a∈nat, ∀s t x r∈int, sum_state⟨b,m,s,t,e,a⟩ ⇒
-    number⟨b,emax,s⟩ ⇒ rounding⟨b,emax,r,s + x⟩ ⇒
-    sum_state⟨b,S[m],r,t + x,e +ₙ abs (r - (s + x)),a +ₙ abs x⟩ =
-  fun f emax m e a s t x r state ns rs {
-    let b = f.b; let n = S[b]; let y = s + x; let d = abs (r - y); let c = abs x; use state.error; use state.size;
-    use state.bound; leq_refl c; leq_refl d; leq_refl e; leq_refl a;
-    // |r - (t + x)| ≤ d + |s - t|
-    triangle r y (t + x); sub_common s t x; leq_add d (abs (s - t)) d e {} {}; add_comm d e;
-    leq_trans (abs (r - (t + x))) (d +ₙ abs (s - t)) (e +ₙ d) {} {};
-    abs_add t x; leq_add (abs t) c a c {} {}; leq_trans (abs (t + x)) (abs t +ₙ c) (a +ₙ c) {} {};
-    mul_dist_l n e d; let u = m *ₙ a; let v = n *ₙ d; let w = a +ₙ c;
-    show n *ₙ (e +ₙ d) ≤ₙ S[m] *ₙ w using {
-      mul_dist_l m a c; let l = m *ₙ c;
-      if n *ₙ c ≤ₙ a {
-        // [s] is at the distance |x|
-        let near = rs.near; near s ns; sub_add_right s x; abs_opp x; leq_refl n; leq_mul n d n c {} {};
-        leq_trans v (n *ₙ c) a {} {}; leq_add (n *ₙ e) v u a {} {};
-        leq_add_r c a; leq_add_r l u; leq_add a u w (u +ₙ l) {} {}; add_comm u a;
-        leq_trans (n *ₙ e +ₙ v) (u +ₙ a) (w +ₙ (u +ₙ l)) {} {}
-      } else {
-        greater (n *ₙ c) a {}; succ_leq a a {}; leq_trans a S[a] (n *ₙ c) {} {};
-        leq_refl m; leq_mul m a m (n *ₙ c) {} {}; leq_trans (n *ₙ e) u (m *ₙ (n *ₙ c)) {} {};
-        exchange m n c; mul_comm n e; mul_comm n l; zero_leq b; cancel_mul n e l {} {};
-        // |s + x| ≤ e + a + |x|
-        addition_error f emax r y rs; triangle y (t + x) Zero; sub_zero_right y; sub_zero_right (t + x);
-        leq_trans (abs (s - t)) e l {} {};
-        leq_add (abs (s - t)) (abs (t + x)) l w {} {}; leq_trans (abs y) (abs (s - t) +ₙ abs (t + x)) (l +ₙ w) {} {};
-        leq_trans v (abs y) (l +ₙ w) {} {}; leq_add (n *ₙ e) v u (l +ₙ w) {} {};
-        add_assoc2 u l w; add_comm (u +ₙ l) w; qed
-      }
-    };
-    { error = {}, size = {}, bound = {} }
-  }
+// The result is [s], and the sum of the errors is [e].
+type sum_state⟨f:τ,l:τ,s:τ,e:τ⟩ = { error : abs (s - l.total) ≤ₙ e ; size : abs l.total ≤ₙ l.size
+                                  ; bound : S[f.b] *ₙ e ≤ₙ l.count *ₙ l.size }
+
+val sum_step : ∀f∈format, ∀l∈sums, ∀e∈nat, ∀s r∈float⟨f⟩, ∀x∈int, sum_state⟨f,l,value s,e⟩ ⇒
+    rounding⟨f,value r,value s + x⟩ ⇒
+    sum_state⟨f,add_term l x,value r,e +ₙ abs (value r - (value s + x))⟩ = fun f l e s r x state round {
+  let b = f.b; let n = S[b]; let m = l.count; let t = l.total; let a = l.size; let vs = value s; let vr = value r;
+  let y = vs + x; let d = abs (vr - y); let c = abs x; use state.error; use state.size;
+  use state.bound; leq_refl c; leq_refl d; leq_refl e; leq_refl a;
+  // |r - (t + x)| ≤ d + |s - t|
+  triangle vr y (t + x); sub_common vs t x; leq_add d (abs (vs - t)) d e {} {}; add_comm d e;
+  leq_trans (abs (vr - (t + x))) (d +ₙ abs (vs - t)) (e +ₙ d) {} {};
+  abs_add t x; leq_add (abs t) c a c {} {}; leq_trans (abs (t + x)) (abs t +ₙ c) (a +ₙ c) {} {};
+  mul_dist_l n e d; let u = m *ₙ a; let v = n *ₙ d; let w = a +ₙ c;
+  show n *ₙ (e +ₙ d) ≤ₙ S[m] *ₙ w using {
+    mul_dist_l m a c; let i = m *ₙ c;
+    if n *ₙ c ≤ₙ a {
+      // [s] is at the distance |x|
+      let near = round.near; near s; sub_add_right vs x; abs_opp x; leq_refl n; leq_mul n d n c {} {};
+      leq_trans v (n *ₙ c) a {} {}; leq_add (n *ₙ e) v u a {} {};
+      leq_add_r c a; leq_add_r i u; leq_add a u w (u +ₙ i) {} {}; add_comm u a;
+      leq_trans (n *ₙ e +ₙ v) (u +ₙ a) (w +ₙ (u +ₙ i)) {} {}
+    } else {
+      greater (n *ₙ c) a {}; succ_leq a a {}; leq_trans a S[a] (n *ₙ c) {} {};
+      leq_refl m; leq_mul m a m (n *ₙ c) {} {}; leq_trans (n *ₙ e) u (m *ₙ (n *ₙ c)) {} {};
+      exchange m n c; mul_comm n e; mul_comm n i; zero_leq b; cancel_mul n e i {} {};
+      // |s + x| ≤ e + a + |x|
+      addition_error f vr y round; triangle y (t + x) Zero; sub_zero_right y; sub_zero_right (t + x);
+      leq_trans (abs (vs - t)) e i {} {};
+      leq_add (abs (vs - t)) (abs (t + x)) i w {} {}; leq_trans (abs y) (abs (vs - t) +ₙ abs (t + x)) (i +ₙ w) {} {};
+      leq_trans v (abs y) (i +ₙ w) {} {}; leq_add (n *ₙ e) v u (i +ₙ w) {} {};
+      add_assoc2 u i w; add_comm (u +ₙ i) w; qed
+    }
+  };
+  { error = {}, size = {}, bound = {} }
+}

@@ -15,12 +15,17 @@ What was asked, and is not finished, in the order of the work. The pull requests
 
 ## 1. Cleaning of `lib`
 
+When a lot of code uses `lib`, it can not change any more. So it must be right now: the names, the
+statements, the order of the arguments and the list of the axioms.
+
+- **Always**: clean `lib`, and first the new files. Few and short axioms, short statements, nothing written
+  twice, nothing that is not general.
 - [x] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? Nothing: 0.23 s for a loop on
       an array, with it or written for `uint64`.
-- [ ] **Waits for an answer**: the axioms of the parts, and the buffers of the sort.
-- [ ] All the types of indices, in this order: `array_part`, `merge_arrays` and `par_merge`, `array_region`,
-      `array_insert`, `array_merge`, `array_sort`, `array_ops`, `vector`, `matrix`. Done: `array_search`,
-      `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`.
+- [ ] All the types of indices, in this order: `array_part`, `merge_arrays` and `par_merge`, `array_ops`,
+      `vector`, `matrix`. Done: `array_search`, `array_stable_sort`, `array_blit`, `array_concat`,
+      `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
+      `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
       last one, when the regions overlap.
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.

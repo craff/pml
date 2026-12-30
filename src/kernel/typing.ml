@@ -476,7 +476,7 @@ let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
            adone := (Any f) :: !adone;
            let (bound, ctx) =
              match (Norm.whnf o).elt with
-             | Succ(o) -> (o, ctx)
+             | Succ(o) when Variance.monotone f -> (o, ctx)
              | _       ->
                 (** We know that o is positive and wit in a
                     so we can build an eps < o *)
@@ -537,7 +537,7 @@ let learn_neg_equivalences
            adone := (Any f) :: !adone;
            let (bound, ctx) =
              match (Norm.whnf o).elt with
-             | Succ(o) -> (o, ctx)
+             | Succ(o) when Variance.monotone f -> (o, ctx)
              | _       ->
                 (** We know that o is positive and wit in a
                     so we can build an eps < o *)
@@ -848,7 +848,7 @@ let rec subtype =
               let ctx, o' =
                 let o = Norm.whnf o in
                 match o.elt with
-                  Succ o' -> (ctx, o')
+                  Succ o' when Variance.monotone f -> (ctx, o')
                 | _ ->
                    let f o = unroll_FixM s (Pos.none o) f l in
                    let f = raw_binder "o" true 0 (mk_free O) f in
@@ -868,7 +868,7 @@ let rec subtype =
              let ctx, o' =
                let o = Norm.whnf o in
                match o.elt with
-                 Succ o' -> (ctx, o')
+                 Succ o' when Variance.monotone f -> (ctx, o')
                | _ ->
                   let f o = unroll_FixN s (Pos.none o) f l in
                   let f = raw_binder "o" true 0 (mk_free O) f in
@@ -1629,8 +1629,7 @@ and get_relat  : ordi array -> (int * int) list =
       let rec gn o = match (Norm.whnf o).elt with
         | OWMu{valu={contents = (o',_,_)}}
         | OWNu{valu={contents = (o',_,_)}}
-        | OSch(_,Some o',_)
-        | Succ(o') ->
+        | OSch(_,Some o',_) ->
            (try hn (Array.length os - 1) o' with Not_found -> gn o')
         | _ -> ()
       and hn j o' =

@@ -1,5 +1,5 @@
 // All the solutions of the problem of the queens, as in the benchmarks of Koka: lists of
-// lists, that share their ends. The version in C only counts the solutions.
+// lists, that share their ends.
 include lib.bool
 include lib.list
 include lib.uint64

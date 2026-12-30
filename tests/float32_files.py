@@ -3,7 +3,7 @@
 With --check, only verify that they are up to date. Run from the root of the repository."""
 import re, sys
 
-FILES = ['parts', 'exact', 'sum']
+FILES = ['parts', 'exact', 'sum', 'sums']
 WORDS = [('f64_to_bits x', 'u32_to_u64 (f32_to_bits x)'),
          ('f64_of_bits (b + 9223372036854775808u64)', 'f32_of_bits (u32_of_u64 (b + 2147483648u64))'),
          ('f64_of_bits b', 'f32_of_bits (u32_of_u64 b)'),

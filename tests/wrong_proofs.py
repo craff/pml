@@ -77,7 +77,7 @@ VERSIONS = [
     ("lib/matrix_laws.pml", 'par_rows_law: the last row does not change',
      'i0 i1 {} {} t,t,m,i0,i1,new_cell i1 j0 f⟩ =',
      'i0 i1 {} {} t,t,m,i0,i1,new_cell i0 j0 f⟩ ='),
-    ("lib/lu.pml", 'lu_tasks: not the same matrix',
+    ("examples/lu.pml", 'lu_tasks: not the same matrix',
      'lu d n t ≡ lu e n t =', 'lu d n t ≡ t ='),
     ("lib/relative_error.pml", 'addition_error: twice more precise',
      '⇒ S[f.b] *ₙ abs (s - t) ≤ₙ abs t =', '⇒ (S[f.b] +ₙ S[f.b]) *ₙ abs (s - t) ≤ₙ abs t ='),

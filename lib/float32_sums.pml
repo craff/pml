@@ -173,6 +173,7 @@ val f32_sum2_step : ∀l∈sums, ∀s x c∈float32, finite_step⟨s,x,c⟩ ⇒ 
     let q2 = add_term q vd; let l2 = add_term l vx; abs_sub vr (vs + vx);
     // the exact sum: r + (q + ((s + x) - r)) = (s + q) + x
     show vr + e2 ≡ t2 using move_error vr e vs vx;
+    let er = abs (vr - (vs + vx)); show q2.size ≡ q.size +ₙ er;
     let main : sum_state32⟨l2,vr,q2.size⟩ =
       sum_step (format32 {}) l q.size (f32_number s) (f32_number r) vx state.main (f32_add_rounding s x {});
     { q = q2, exact = {}, main = main, errors = f32_sum_step q c d {} state.errors }

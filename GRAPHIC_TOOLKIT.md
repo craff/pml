@@ -108,6 +108,31 @@ change: the equality of addresses is enough.
 - What we lose is what a library already knows: input methods, clipboard, drag and drop, several screens, and the
   borders of the windows, which GNOME does not draw under Wayland. Each one is some work for each system.
 
+**The messages are a subset of Wayland** (idea of the author; proposed: with two differences). There is nothing
+to translate under Wayland, and the other systems get a server that understands the same messages: in PML for X11,
+in C for Windows and macOS, in JavaScript for the browser.
+
+What we take: a surface, a buffer that is attached to it and shown by `commit`, `configure` for a new size, `frame`
+for the right moment to draw, the mouse, the wheel, the request to close. The protocols are given in XML, with the
+types of all the messages: the types and the readers in PML can be made from it.
+
+What does not fit:
+- **The keyboard.** Wayland sends a number, and a description of the whole keyboard to read it. The other systems
+  give the letter. Our message has the key and the text. Under Wayland, the translation is in PML.
+- **What is shared.** Wayland sends file descriptors on its socket, for the pixels and the clipboard. Windows
+  and the browser do not have them. Our message has the number of a buffer, and each system shares it in its way.
+- The borders of the window: drawn by the system on Windows and macOS, by the toolkit under GNOME. One message says
+  who does it.
+
+**In the browser**
+- The page is the server: a surface is a canvas, `frame` is `requestAnimationFrame`, `configure` is the new size of
+  the page. The program runs in a worker, and waits for the messages in a shared memory. There are no sockets, so
+  the network goes through the page too.
+- **Before WebAssembly**: the program runs on the machine, and PMLHttp gives a page that is the server of
+  windows, with a WebSocket between them. The same program is then in a browser without any change of the compiler, and
+  the two projects are used together. Sending the pixels is good enough on one machine. On a network,
+  the messages must describe the drawing (rectangles, texts) and not the pixels.
+
 **The drawing comes in two steps.**
 1. Without the graphics card: the program fills an array of pixels, and gives it to the system. This is enough
    for the controls, for the tests, and for the first triangle.

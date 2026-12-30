@@ -1444,6 +1444,8 @@ and is_instance : ctxt -> bool -> prop -> prop
     let (b1, po) = leq_expr ctx.equations ctx.positives b0 b in
     b1 && fst (leq_expr po ctx.positives a a0) && same_sizes k spe = same
   in
+  (* [leq_expr] goes back to this time: we must not save a later one. *)
+  Timed.Time.rollback ctx.equations.time;
   UTimed.pure_apply test ()
 
 and check_sub : ctxt -> term -> prop -> prop -> check_sub = fun ctx t a b ->

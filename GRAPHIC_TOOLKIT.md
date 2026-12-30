@@ -89,12 +89,22 @@ change: the equality of addresses is enough.
 |---|---|---|
 | Wayland | a socket, with messages in bytes | none |
 | X11 | a socket, with messages in bytes | none |
-| Windows | `user32.dll`: only its functions are stable | the system, which calls a function of PML |
-| macOS | AppKit, by `objc_msgSend` | the system, which calls PML too |
+| Windows | a socket, or the queue of the completion port | a thread that owns the window |
+| macOS | a socket | the first thread, which owns the window |
 
 - Wayland and X11 use the sockets and the parsers of bytes of PMLHttp. This is the best place for the proofs:
   a message has the right size, and an answer that is too short is not read after its end.
-- On Windows and macOS, the calls from C to PML can not be avoided (C_INTERFACE.md, section 5).
+- **On Windows and macOS, C never calls PML** (idea of the author). The functions that the system calls only
+  write the event on a socket, and PML reads it. In the other direction, PML sends requests: change the title,
+  show these pixels. So the four systems look the same: a small server of windows, which exists already on
+  Linux, and that we write in C on the two others.
+- This server has its own thread. While a window is moved or resized, Windows and macOS keep the thread for them:
+  PML goes on, and draws the new size.
+- Some answers are needed at once, such as "is this point on the title bar?". PML gives the rule before, as data
+  (the rectangles, the smallest size). To close a window, the server says no, and sends the question.
+- The server never waits for PML: if the socket is full, it keeps the events, and only the last move of the mouse.
+- For the tests, the server is replaced by a file of events. For the proofs, a program is a function of what
+  it reads, as in PROJECT.md, section 2.
 - What we lose is what a library already knows: input methods, clipboard, drag and drop, several screens, and the
   borders of the windows, which GNOME does not draw under Wayland. Each one is some work for each system.
 

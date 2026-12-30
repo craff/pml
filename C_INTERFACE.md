@@ -10,7 +10,7 @@ It is made at the same time as two programs that need different things from C:
 | Values | file descriptors, `errno`, flags | opaque pointers that must be freed, structures |
 | Memory | C writes in our buffers | C reads large arrays, sometimes after the call |
 | Time | everything goes through `epoll` | short calls, on the first thread only |
-| C calls PML | no | yes, on some systems |
+| C calls PML | no | no: C writes a message, see 5 |
 
 **Order (proposed)**: read a file, then one page served and one triangle drawn at the same time. The
 interface is fixed only after these two.
@@ -109,12 +109,9 @@ What does not fit:
 
 ## 5. C calls PML
 
-Windows needs one function to receive the events of a window, and macOS gives its events to objects.
-
-**Proposed**
-- Avoid it when we can: a library such as SDL already gives a queue of events, that a program reads.
-- If we need it: only a closed function of PML, whose types are the ones of 1. It can not capture its
-  continuation below the C code: `delim` around it, which the effects already check.
+**Decided**: never. A function in C that the system calls writes a message on a socket, or in the queue of the
+completion port, and PML reads it with the other events (GRAPHIC_TOOLKIT.md, section 4). So there is no
+continuation and no collection below a frame of C, and nothing to check about them.
 
 ## 6. Several systems
 

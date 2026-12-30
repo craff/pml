@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare PML, OCaml and C, for the programs of bench/ which are also in OCaml or in C.
 
-Usage: bench/compare.py [-r RUNS] [-f SWITCH] [-d SWITCH] [-w WORKERS] [-o FILE]
+Usage: bench/compare.py [-r RUNS] [-f SWITCH] [-d SWITCH] [-w WORKERS] [-m LIBRARY] [-o FILE]
 [PROGRAM...], from the root of the repository. It needs matplotlib.
 
 -O3 only changes OCaml with flambda: the option -f gives an opam switch which has it. The
@@ -10,7 +10,10 @@ programs use one worker, and we keep the best user time.
 The programs with "parallel", or in bench/multicore, use 1, 2, 4... workers, and we keep the best elapsed time. Their
 versions in OCaml and C are in bench/multicore. This needs OCaml 5: the option -d gives an opam
 switch which has it, if this is not the current one. Otherwise, and for the programs which are
-not there, OCaml uses one thread."""
+not there, OCaml uses one thread.
+
+The option -m adds the C programs with another library for [malloc] and [free], such as
+/usr/lib/x86_64-linux-gnu/libmimalloc.so.2: the ones of the system may be slow with several threads."""
 import argparse, glob, os, resource, shutil, subprocess, sys, tempfile, time
 
 p = argparse.ArgumentParser()
@@ -19,6 +22,7 @@ p.add_argument("-f", "--flambda", metavar="SWITCH")
 p.add_argument("-d", "--domains", metavar="SWITCH")
 p.add_argument("-w", "--workers", type=int, default=min(8, os.cpu_count() or 1),
                help="maximal number of workers (8, or the number of processors)")
+p.add_argument("-m", "--malloc", metavar="LIBRARY")
 p.add_argument("-o", "--output", default="compare.png", help="with .svg or .pdf, to zoom")
 p.add_argument("programs", nargs="*")
 args = p.parse_args()
@@ -56,10 +60,12 @@ sequential = [
         + ([("OCaml, flambda, -O3", ocaml(switch(args.flambda), ["-O3"]))] if args.flambda else [])),
     ("C", "#6c7a89", "#6c7a89", [("clang, -O2", c("bench"))]),
 ]
+other_malloc = "clang, other malloc"
 parallel = [
     ("PML", "#f47230", "#fac7ab", [("PML, -O3", pml_with("-O3"))]),
     ("OCaml", "#00b894", "#99e3d4", [("OCaml 5", ocaml(switch(args.domains), ["-O3"], "pool"))]),
-    ("C", "#6c7a89", "#6c7a89", [("clang, -O2", c("bench/multicore", "-pthread"))]),
+    ("C", "#6c7a89", "#8e7cc3", [("clang, -O2", c("bench/multicore", "-pthread"))]
+        + ([(other_malloc, c("bench/multicore", "-pthread"))] if args.malloc else [])),
 ]
 one_thread = ("OCaml", "#00b894", "#99e3d4", [("OCaml, one thread", ocaml([], []))])
 
@@ -86,10 +92,11 @@ def progress(msg):
     elif msg:
         print(msg, file=sys.stderr, flush=True)
 
-def run(exe, workers, elapsed):
+def run(exe, workers, elapsed, malloc=None):
     with tempfile.TemporaryFile() as out:
         start = time.perf_counter()
-        pid = subprocess.Popen([exe], stdout=out, env=dict(os.environ, PML_WORKERS=str(workers)))
+        env = dict(os.environ, PML_WORKERS=str(workers), **({"LD_PRELOAD": malloc} if malloc else {}))
+        pid = subprocess.Popen([exe], stdout=out, env=env)
         _, status, usage = os.wait4(pid.pid, 0)
         total = time.perf_counter() - start
         pid.returncode = status
@@ -118,7 +125,8 @@ with tempfile.TemporaryDirectory() as tmp:
             results = set()
             for k in keys(n):
                 for w in versions(n)[k[0]][2]:
-                    t, out = run(place(n, k) + "/exe", w, is_parallel(n))
+                    malloc = args.malloc if label(n, k) == other_malloc else None
+                    t, out = run(place(n, k) + "/exe", w, is_parallel(n), malloc)
                     results.add(out)
                     best = times.setdefault((n, k), {})
                     best[w] = min(t, best.get(w, t))
@@ -166,7 +174,7 @@ for ax, n in zip(axes, names):
     start = [sum(len(s[3]) + .6 for s in series[:i]) for i in range(len(series) + 1)]
     top = max(t for k in keys(n) for t in times[n, k].values())
     for i, j in keys(n):
-        colour = series[i][1 if j or is_parallel(n) else 2]
+        colour = series[i][2 if bool(j) == is_parallel(n) else 1]
         bar(ax, start[i] + j, top, times[n, (i, j)], colour)
     # the same place for all the languages, even without a program in one of them
     ax.set_yticks([start[i] + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
@@ -184,6 +192,7 @@ if any(map(is_parallel, names)):
     title += ", PML -O3, OCaml 5, clang -O2." if domains else "."
 fig.suptitle(title, x=.01, ha="left")
 handles = [Patch(color=s[1 if j else 2], label=l) for s in sequential for j, (l, _) in enumerate(s[3])]
+if args.malloc: handles.append(Patch(color="#8e7cc3", label=other_malloc))
 fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
 fig.savefig(args.output, facecolor="white", bbox_inches="tight", pad_inches=.12)
 print("graph:", args.output)

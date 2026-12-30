@@ -27,8 +27,8 @@ What was asked, and is not finished, in the order of the work. The pull requests
 
 ## 2. Time to compile `lib`
 
-- [ ] 90 % of the time is in `auto`. 178 proofs take more than 0.1 s: give the missing equality with
-      `show`, the slowest ones first (`array_sort.pml`:148, `sum_error.pml`:58).
+- **Always**: the slowest automatic proofs, given by the warnings. Give the missing equality with `show`, and
+  name the values with `let`. 90 % of the time is in `auto`.
 - [ ] Why does one search take so long? It types the goal again for each branch.
 - [ ] Commit the `.mem` files of `lib`? They divide the time by two.
 
@@ -56,10 +56,13 @@ The questions are in [PROJECT.md](PROJECT.md).
 - [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
 - [ ] `par_sort` is slower with 8 threads than with one: look at the collections (`PML_GC=stats`).
 - [ ] `nbody` with `update`.
+- [ ] The difference with C for `par_lu` (0.46 s and 0.32 s with one thread) and `par_matmul` (0.10 and 0.07).
 - [ ] Programs with strings.
 
 ## 6. Proofs
 
+- [ ] `par_floyd`: the parallel program gives the shortest paths. The laws of `matrix_change` already say
+      that the number of tasks does not change the result.
 - [ ] Error of the result of `par_spectral_norm`: axiom of the square root, and the iteration.
 - [ ] The conversion of a float to hexadecimal, and back, is the identity.
 

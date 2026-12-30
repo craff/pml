@@ -26,6 +26,15 @@ val not_lt_leq : ∀x y∈uint64, (x < y) ≡ false ⇒ y ≤ x = fun x y h {
 val strict : ∀x y∈uint64, x ≤ y ⇒ (y =? x) ≡ false ⇒ x < y = fun x y h e {
   if y ≤ x { use leq_anti64 x y {} {}; use same64 x; ✂ } else { not_leq_lt x y {} } }
 
+//// Vectors //////////////////////////////////////////////////////////////////
+
+val vector_init_law : ∀a, ∀n∈uint64, ∀f∈(upto⟨n⟩ ⇒ a), ∀i∈upto⟨n⟩, vector_get n (vector_init n f) i ≡ f i =
+  fun n f i { use zero_leq64 i; use zero_leq64 n; use inside_init 0u64 n f i; get_init 0u64 n f i }
+val vector_ext : ∀a, ∀n∈uint64, ∀t u∈vector⟨a,n⟩, (∀i∈upto⟨n⟩, vector_get n t i ≡ vector_get n u i) ⇒ t ≡ u =
+  fun n t u h {
+    let same : (∀q∈index⟨uint64,t⟩, array_get t q ≡ array_get u q) = fun q { use inside_law t q; h q };
+    array_ext t u {} {} same }
+
 //// A row ////////////////////////////////////////////////////////////////////
 
 // The cell before p + (j + k).
@@ -297,6 +306,11 @@ val matrix_ext : ∀a, ∀n m∈uint64, ∀t u∈matrix⟨a,n,m⟩,
     array_ext t u {} {} same
   }
 
+val get_law : ∀a, ∀n m∈uint64, ∀t∈matrix⟨a,n,m⟩, ∀i∈upto⟨n⟩, ∀j∈upto⟨m⟩,
+    matrix_get n m t i j ≡ array_get t (cell_index m i j) = fun n m t i j {
+  use leq_refl64 n; use cell_leq n m i n j {} {} {} {};
+  let p = cell_index m i j; use inside_law t p; use zero_leq64 p; qed }
+
 // The contents after [matrix_change].
 val matrix_change_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m∈uint64, ∀f∈(upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a),
     ∀t∈matrix⟨a,n,m⟩, ∀i∈upto⟨n⟩, ∀j∈upto⟨m⟩,
@@ -353,6 +367,13 @@ val matrix_after_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m k∈u
       if k < i { lt_absurd64 k i {} {} } else { qed }
     }
   }
+val matrix_after_get : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m k∈uint64, ∀j0∈upto⟨m⟩,
+    ∀f∈(upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a), ∀t∈matrix⟨a,n,m⟩, ∀i∈upto⟨n⟩, ∀j∈upto⟨m⟩,
+    matrix_get n m (matrix_change_after al d n m k j0 f t) i j
+      ≡ (if k < i { if j0 ≤ j { f i j (matrix_get n m t i j) } else { matrix_get n m t i j } }
+         else { matrix_get n m t i j }) = fun al d n m k j0 f t i j {
+  let u = matrix_change_after al d n m k j0 f t; let x = matrix_get n m t i j;
+  use matrix_after_law al d n m k j0 f t i j; get_law n m u i j; qed }
 val matrix_after_tasks : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d e n m k∈uint64, ∀j0∈upto⟨m⟩,
     ∀f∈(upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a), ∀t∈matrix⟨a,n,m⟩,
     matrix_change_after al d n m k j0 f t ≡ matrix_change_after al e n m k j0 f t =

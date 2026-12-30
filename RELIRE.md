@@ -11,7 +11,7 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 
 ### `check u for t` est `t` dans l'égalité syntaxique
 <!-- src/kernel/compare.ml | (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *) | | (_             , Repl(t2,_)    ) -> eq_expr e1 t2 -->
-[`src/kernel/compare.ml`, lines 371 to 373](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L371-L373)
+[`src/kernel/compare.ml`, lines 347 to 349](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L347-L349)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
 [`src/kernel/typing.ml`, lines 2489 to 2508](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2489-L2508)
@@ -19,17 +19,17 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 
 ### `try_eval` dans le pool
 <!-- src/kernel/equiv.ml | | Eval    -> | Erase.Erasure_error _ | Exit -> add_term po t) -->
-[`src/kernel/equiv.ml`, lines 420 to 431](https://github.com/craff/pml/blob/latest/src/kernel/equiv.ml#L420-L431)
+**Position lost**: `src/kernel/equiv.ml`
 Un terme qui lit l'horloge n'est plus remplacé par sa valeur. À vérifier aussi : l'évaluation de `save`, et celle
 d'un terme non typé.
 
-## 2. Équivalence et unification
+### Variable d'unification et occur-check (#159)
+<!-- src/kernel/compare.ml | | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 -> | if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true) -->
+[`src/kernel/compare.ml`, lines 224 to 227](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L224-L227)
+Le code qui retirait une condition contenant la variable est supprimé : il prouvait faux. Te souviens-tu du cas de
+l'issue #48 qui en avait besoin ?
 
-### Sous-termes retirés pour éviter l'occur-check
-<!-- src/kernel/compare.ml | | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 -> | if uvar_occurs u1 e2 then false else (uvar_set u1 e2; true) -->
-[`src/kernel/compare.ml`, lines 224 to 237](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L224-L237)
-Quand ?u apparaît dans une condition du type, la condition est retirée, puis le test répond « égal ».
-C'est correct pour une inclusion, dans un seul sens. Le même code sert pour une vraie égalité (arguments de types, témoins).
+## 2. Équivalence et unification
 
 ### β-réduction dans le pool
 <!-- src/kernel/equiv.ml | | (Ptr.V_ptr pf, Ptr.V_ptr pv) -> | | (_           , _           ) -> raise Exit -->

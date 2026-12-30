@@ -77,9 +77,6 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       - so most of the difference is in the sort of the pieces. For `array_sort`, 0.25 s and 0.15 s, with the same
         loops: the C program with the merge of PML takes 0.156 s. Look at the machine code of `sort_to`;
       - find the commit where it was better.
-- [ ] Two or three programs with tasks that are different, above all in what they allocate: a task that
-      allocates a lot next to one that computes. OCaml stops all the domains for each minor collection, and we do
-      not. Look for one in Sandmark first.
 - [ ] The part of the time in the collector, next to each time, if this costs nothing. In C, the same for
       `malloc` and `free`: they are not free either.
 - [ ] `nbody` with `update`.

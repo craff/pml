@@ -25,17 +25,24 @@ def number(r, n):                              # sign, mantissa and exponent
   return (r.randrange(2), m, e)
 
 def pair(r, n):
-  p, last = FORMATS[n]
+  p, last = FORMATS[n]; unit = 1074 if n == 64 else 149
+  if r.random() < .4:                          # the product or the quotient is close to one of the bounds
+    x = number(r, n); e = min(last, max(0, r.choice([unit, unit + last]) - x[2] + r.randrange(-p - 60, 3)))
+    y = (r.randrange(2), number(r, n)[1], e if r.random() < .5 else min(last, max(0, x[2] + unit - e)))
+    return x, y
   x = number(r, n); y = number(r, n)
   if r.random() < .8:                          # close exponents
     y = (y[0], y[1], min(last, max(0, x[2] + r.randrange(-p - 3, p + 4))))
+  if r.random() < .1:                          # the sum is close to the overflow
+    s = r.randrange(2)
+    return (s, (1 << p) - r.randrange(1, 3), last), (s, (1 << (p-1)) + r.randrange(-2, 3), last - p + r.randrange(-1, 2))
   if r.random() < .3:                          # the sum is close to the middle of two numbers
     k = r.randrange(1, p)
     if x[2] >= k: y = (y[0], min((1 << p) - 1, (1 << (k-1)) + r.choice([0, 0, 1, -1])), x[2] - k)
   return x, y
 
-def nearest(n, s, t):
-  """Is no number of the format closer to t than s? It is enough to look at the ones around s."""
+def nearest(n, s, t, d=1):
+  """Is no number of the format closer to t / d than s? It is enough to look at the ones around s."""
   p, last = FORMATS[n]; top = (1 << p) - 1
   def is_number(z):
     z = abs(z)
@@ -43,7 +50,7 @@ def nearest(n, s, t):
     return z & ((1 << e) - 1) == 0 and e <= last
   check(is_number(s), 'the result is not in the format')
   e = max(0, abs(s).bit_length() - p)
-  return all(abs(s - t) <= abs(z - t)
+  return all(abs(s * d - t) <= abs(z * d - t)
              for g in (1 << e, 1 << max(0, e-1)) for z in (s - g, s + g) if is_number(z))
 
 HEAD = '''include lib.bool
@@ -72,7 +79,11 @@ val out{n} : float{n} ⇒ {{}} = fun x {{ let p = {f}parts x;
 val examine{n} : bool ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ uint64 ⇒ uint64 ⇒ {{}} = fun a m e b n f {{
   let x = {f}make a m e; let y = {f}make b n f;
   out{n} x; out{n} y; out{n} (x +ᶠ{s} y); out{n} (x -ᶠ{s} y); out{n} (x +ᶠ{s} {f}opp y); out{n} ({f}opp x);
-  boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y); print "\\n" }}
+  boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y);
+  let z = if x ≤ᶠ{s} y {{ {f}infinity }} else {{ if x =?ᶠ{s} {f}opp x {{ {f}opp {f}infinity }} else {{ {f}nan }} }};
+  out{n} (x *ᶠ{s} y); out{n} (x /ᶠ{s} y);
+  boolean ({f}finite z); boolean ({f}finite (x +ᶠ{s} z)); boolean ({f}finite (z +ᶠ{s} y)); boolean ({f}finite ({f}opp z));
+  boolean ({f}finite (x *ᶠ{s} z)); boolean ({f}finite (z *ᶠ{s} y)); boolean ({f}finite (z /ᶠ{s} y)); print "\\n" }}
 '''
 
 def verify(n, x, y, words):
@@ -89,12 +100,18 @@ def verify(n, x, y, words):
   vx, vy = ((-1) ** v[0] * v[1] * 2 ** v[2] for v in (x, y))
   _, finite, s = number()
   if finite: check(nearest(n, s, vx + vy), 'f_add_nearest')
-  else: check(abs(vx + vy) >= (1 << p) << last - (0 if abs(vx + vy) >= (1 << p) << last else 1), 'overflow')
+  check(finite == (2 * abs(vx + vy) < ((2 << p) - 1) << last), 'f_add_overflow')
   sub, add = number(), number()
   check(sub == add, 'f_sub_opp')
   _, finite, o = number()
   check(finite, 'f_opp_finite'); check(o == -vx, 'f_opp_value')
-  le, lt, eq = words
+  le, lt, eq = (words.pop(0) for _ in range(3))
+  unit = 1 << (1074 if n == 64 else 149); limit = ((2 << p) - 1) << last
+  product, quotient = number(), number()
+  for (_, finite, r), t, d, name in ((product, vx * vy, unit, 'mul'), (quotient, vx * unit, vy, 'div')):
+    check(finite == (2 * abs(t) < limit * abs(d)), f'f_{name}_overflow')
+    if finite: check(nearest(n, r, t, d), f'f_{name}_nearest')
+  check(words == [0] * 7, 'an operand is not finite')
   check(le == (vx <= vy), 'f_leq_value'); check(lt == (vx < vy), 'f_lt_leq'); check(eq == (vx == vy), 'f_eq_leq')
 
 def main():

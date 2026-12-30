@@ -84,6 +84,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 78 | [#124](https://github.com/craff/pml/pull/124) | LU parallèle = LU séquentielle, au bit près | `float/two-sum` (#123) | +447 −17 |
 | 79 | [#125](https://github.com/craff/pml/pull/125) | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +779 −4 |
 | 80 | [#126](https://github.com/craff/pml/pull/126) | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +515 −41 |
+| 81 | [#127](https://github.com/craff/pml/pull/127) | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +524 −7 |
 
 ## Branches to delete
 

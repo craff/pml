@@ -104,6 +104,15 @@ static fiber *new_fiber(void) {
 
 static void work(void);
 
+/* A thread without a task waits a little before it sleeps: it takes much longer to wake it
+   up than to compute a small task. */
+#define SPINS 2000
+#if defined(__x86_64__)
+#define RELAX() __builtin_ia32_pause()
+#else
+#define RELAX() __asm__ volatile("yield")
+#endif
+
 /* A fiber that calls [work]. */
 static fiber *free_fiber(void) {
   fiber *f = self.unused;
@@ -115,10 +124,19 @@ static fiber *free_fiber(void) {
   return f;
 }
 
+/* Without the mutex: may this thread find a task or a result? */
+static int may_run(void) {
+  if (__atomic_load_n(&self.ready, __ATOMIC_ACQUIRE)) return 1;
+  if (self.waiting >= gc.max_waiting) return 0;
+  THREADS(t) if (!t->private && LOAD(&t->first) < LOAD(&t->last)) return 1;
+  return 0;
+}
+
 /* Choose what the thread does when a fiber waits, or has finished its task. It returns
    when this fiber has its result, or a new task in [self.stolen]. */
 static void schedule(void) {
   fiber *f = self.run, *g;
+  int spins = SPINS;
   stop();
   for (;;) {
     if (world.stopping || self.busy) {
@@ -129,13 +147,21 @@ static void schedule(void) {
       if (!(self.ready = g->next)) self.last_ready = &self.ready;
       break;
     }
-    /* before the search: see [spawn] */
-    self.sleeping = 1;
-    __atomic_add_fetch(&world.hungry, 1, __ATOMIC_SEQ_CST);
+    if (!spins) {
+      /* before the search: see [spawn] */
+      self.sleeping = 1;
+      __atomic_add_fetch(&world.hungry, 1, __ATOMIC_SEQ_CST);
+    }
     if (self.waiting < gc.max_waiting && (self.stolen = find_task())) {
       world.started++;
       g = f->runner ? free_fiber() : f;
       break;
+    }
+    if (spins) {
+      unlock();
+      while (--spins && !may_run()) RELAX();
+      lock();
+      continue;
     }
     trace(self.id, 't');
     while (self.sleeping) pthread_cond_wait(&self.wake, &world.mutex);

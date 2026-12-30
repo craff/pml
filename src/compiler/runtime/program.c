@@ -32,9 +32,7 @@ static inline void forget(val v) {
 static inline void start_lazy(val v) { forget(resolve(v)); }
 
 static inline int is_done(val v) {
-#ifdef PARALLEL
   if (STATE(v) != DONE) v = resolve(v);
-#endif
   return STATE(v) == DONE;
 }
 
@@ -72,7 +70,7 @@ static inline val result(val v) {
   if (copy && !in_minor(r)) wait_copies();
   return r;
 #else
-  return F(v)[2];
+  return F(STATE(v) == DONE ? v : resolve(v))[2];
 #endif
 }
 
@@ -80,7 +78,7 @@ static inline val result(val v) {
    its own block or in a block of the major heap. */
 static void set_lazy(val v, val r) {
   for (;;) {
-    val u = world.nb == 1 ? v : resolve(v), x = r;
+    val u = resolve(v), x = r;
     int minor = in_minor(u), young = !IS_ATOMIC(r) && r && in_minor(r);
     if (world.nb > 1 && !IS_ATOMIC(r) && r) {
       if (young ? foreign(r) || foreign(u) : 0) {

@@ -64,10 +64,12 @@ reads the representation in the header. An array where integers and other values
 has its integers in blocks: the array is converted when the first different element comes.
 
 Since the new address is written in `W`, and not in the fields, **the old copy of a block
-can still be read** by a program that has not seen the new address. But with several
-threads, a program that reads the header must test its lowest bit, and read the one of the
-new block if it is 0. With one thread, all the addresses are updated before the program
-continues.
+can still be read** by a program that has not seen the new address. But a program that reads the
+header must test its lowest bit, and read the one of the new block if it is 0. This is also needed
+with one thread: a block of the active heap does not move when the stack is visited, but the same
+collection copies it if it then finds it in a block of the major heap. The stack keeps the old
+address until the next collection. For the same reason, the state of a lazy value is always read
+and written in its last copy.
 
 
 The stack
@@ -486,7 +488,8 @@ change of fiber is to save a few registers.
   which fibers can continue.
 - When a fiber waits or has finished, its thread continues the first of its fibers that
   has its result. If there is none, it starts a task: one of its own, or one of the
-  thread that computes the result, or one of any thread. Otherwise, it sleeps.
+  thread that computes the result, or one of any thread. Otherwise, it looks for one during
+  a few dozen microseconds before it sleeps: to wake a thread up takes longer than that.
 - A running fiber is never interrupted. There is no deadlock, because a value does not
   depend on its own result.
 - At most four fibers of a thread wait. If a thread started all the tasks, and they had to

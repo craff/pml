@@ -1,47 +1,55 @@
 # TODO
 
-What was asked, and is not finished. The pull requests to read are in [PRS.md](PRS.md).
+What was asked, and is not finished, in the order of the work. The pull requests to read are in
+[PRS.md](PRS.md).
 
-## Compilation of `lib`
+## The directories
 
-- [ ] Time: about 90 % is in `auto`, and a few calls are most of it. Give the missing equality with
-      `show` at these places; then see why one search takes 0.3 s.
-- [ ] A command or an option that shows the time in `auto`, and its slowest calls.
-- [ ] Compile the independent files in parallel.
-- [ ] Print the time of each file, next to its name between brackets.
-- [ ] Commit the `.mem` files of `lib`, or not? They divide the time by two.
+- `lib`: the library of PML. Very clean, proved, and as general as possible. All what is about arrays
+  works for all the types of indices.
+- `examples`: examples. The code may be for one type of index.
+- `tests`: tests for typing and proofs.
+- `bench`: tests for the compilation.
 
-## Cleaning of `lib`
+## 1. Cleaning of `lib`
 
-- [ ] Loops on `uint64` with a `case`, not with a copy in `nat` (`to_nat`): `array_blit`, then
-      `array_region`, `array_insert`, `array_merge`, `array_sort`, `array_stable_sort`, `array_search`,
-      `array_concat`, `merge_arrays`, `par_merge`, `matrix`.
-- [ ] `array_blit` for all the types of indices, with `indexes⟨i⟩` (`lib/index.pml`).
-- [ ] What is an example, and not a library, goes out of `lib`: LU, and its error.
+- [ ] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? It must be nothing, when the
+      type is known. To measure before the next lines.
+- [ ] All the types of indices: `array_blit` first, then `array_region`, `array_part`, `array_concat`,
+      `array_insert`, `array_merge`, `array_sort`, `array_ops`, `merge_arrays`, `par_merge`, `vector`,
+      `matrix`. Done: `array_search`, `array_stable_sort`.
+- [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
+- [ ] What is not general goes to `examples`. Done: LU.
 
-## Integers
+## 2. Time to compile `lib`
 
-- [ ] Integers with an array of `uint32`, proved. `nat` is only used for the induction on the size.
+- [ ] 90 % of the time is in `auto`. 178 proofs take more than 0.1 s: give the missing equality with
+      `show`, the slowest ones first (`array_sort.pml`:148, `sum_error.pml`:58).
+- [ ] Why does one search take so long? It types the goal again for each branch.
+- [ ] Commit the `.mem` files of `lib`? They divide the time by two.
 
-## Benchmarks
+## 3. Integers
 
-- [ ] The versions of a program do the same work. `nqueens` only counts in C, and builds the solutions
-      in PML and OCaml. Check all the others.
-- [ ] More programs in C: `array_sort`, `counter`, `list_sort`, `nat`, `queue`, `read`, `search`, `sort`,
-      `stream`, `subsets`, `tree`, `run_nat_bin`.
-- [ ] Graph: the times under the bars, in the present space.
-- [ ] `-O3` gives almost nothing more than `-O2` in PML: explain it.
-- [ ] `nbody` with `update`.
+- [ ] Integers of any size with an array of `uint32`, proved from the examples that exist (`bignat`).
+      `nat` is only used for the induction on the size. They are for the programs: no proof computes
+      in unary now.
+
+## 4. Benchmarks
+
+- [ ] Check that all the versions of the other programs do the same work. Done: `nqueens`, `rbtree`,
+      `binary_trees`, `fannkuch`, `sieve`.
+- [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
 - [ ] `par_sort` is slower with 8 threads than with one: look at the collections (`PML_GC=stats`).
+- [ ] `nbody` with `update`.
+- [ ] Programs with strings.
 
-## Proofs
+## 5. Proofs
 
 - [ ] Error of the result of `par_spectral_norm`: axiom of the square root, and the iteration.
 - [ ] The conversion of a float to hexadecimal, and back, is the identity.
 
-## Language and runtime
+## 6. Language and runtime
 
 - [ ] Overloaded infix symbols, chosen by typing.
-- [ ] Benchmarks with strings.
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] Ropes.

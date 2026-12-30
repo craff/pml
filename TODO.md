@@ -97,6 +97,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.
 - [ ] `try … with …`, compiled to a `save` that never copies the stack: an error if this is not possible.
 - [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today.
+- [ ] `use lib.array` instead of `include lib.array`, at the top level only. Both are accepted at first: the change of
+      all the files waits for the pull requests to be merged.
 - [ ] Small syntax: `else if`, a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
 - [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?
 - [ ] Read again the multi-thread part of the runtime.

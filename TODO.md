@@ -78,4 +78,6 @@ The questions are in [PROJECT.md](PROJECT.md).
 
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Read again the multi-thread part of the runtime.
+- [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
+      to the second one.
 - [ ] Ropes.

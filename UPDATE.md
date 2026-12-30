@@ -144,6 +144,23 @@ whole block is dead. We cannot do this, since other fields are still read.)
 
 ### Safe updates
 
+**The idea.** When the update of `ℓ` into `ℓ′` is done in place, everybody who has `ℓ` now sees `ℓ′`. So
+the execution in place is the one where `ℓ` is replaced by `ℓ′` everywhere: in the stack, in the
+environments and in the store. The update is invisible if this replacement does not change the
+result:
+
+> `⟨ℓ′, K, Σ⟩` and `⟨ℓ′, K, Σ⟩[ℓ := ℓ′]` are observationally equivalent.
+
+In other words, `ℓ` and `ℓ′` are equivalent **for the rest of this program**, with all its possible
+executions. It is important not to ask it for all contexts: a context can read any field, so `ℓ` and
+`ℓ′` would need to have the same content, and only the useless updates would be accepted.
+
+This property is not decidable. We use a sufficient condition: the rest of the program never
+reads a field where `ℓ` and `ℓ′` may be different, that is a field of `C`. (It is not necessary: the
+program may read this field and give the same result.) The relation `≈` appears because there are
+several updates: `ℓ` was maybe itself written in the block of an older version, which has
+been replaced by `ℓ` in the same way, so reading this older version is also reading `ℓ`.
+
 A **read** of `(a, i)` is a projection `x.i` where `x` is `a`, a case analysis of `a` (for `i = tag`), **or
 an update of `a` that keeps `i`**.
 

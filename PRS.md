@@ -78,6 +78,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 72 | [#117](https://github.com/craff/pml/pull/117) | bench: the parallel programs of Sandmark with floating point numbers | `float/strings` (#116) | +409 −24 |
 | 73 | [#118](https://github.com/craff/pml/pull/118) | Un fil sans tâche attend un peu avant de s'endormir | `bench/sandmark-floats` (#117) | +31 −4 |
 | 74 | [#119](https://github.com/craff/pml/pull/119) | par_fold : compteur entier machine | `runtime/spin` (#118) | +8 −8 |
+| 75 | [#121](https://github.com/craff/pml/pull/121) | Résultat faux avec un seul fil : lire l'en-tête de la dernière copie d'un bloc | `bench/par-fold-counter` (#119) | +43 −21 |
 
 ## Branches to delete
 
@@ -90,7 +91,7 @@ git push origin --delete \
   compiler/temporal
 ```
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `float/axioms`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `float/axioms`.
 
 ## Local branches
 

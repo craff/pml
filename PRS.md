@@ -16,7 +16,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 8 | [#140](https://github.com/craff/pml/pull/140) | ✅ merge | Timed: the rollback does not use the stack | `master` | +8 −8 |
 | 9 | [#146](https://github.com/craff/pml/pull/146) | 👀 look first | check u for t: the same term everywhere, and u is total | `master` | +25 −6 |
 | 10 | [#147](https://github.com/craff/pml/pull/147) | 👀 look first | try_eval: not for a term which reads the clock | `master` | +50 −16 |
-| 11 | [#39](https://github.com/craff/pml/pull/39) | 👀 look first | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
+| 11 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
 | 12 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 13 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
 | 14 | [#44](https://github.com/craff/pml/pull/44) | ✅ merge | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
@@ -111,10 +111,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 103 | [#151](https://github.com/craff/pml/pull/151) |  | Option --axioms: the axioms that each value uses | `bench/two-mallocs` (#150) | +48 −1 |
 | 104 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
 | 105 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
+| 106 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
 
 ## Reviews
 
-- **#39** 👀 look first: `update r t` writes t in the block of r, or the compilation fails; for the typing it is only `let $update = r; t`, so it adds nothing to the logic, and about 30 programs (aliases, closures, continuations, lazy values, tasks) gave no wrong value with the executable of #44. Look at `add` in `appl` (src/compiler/ir.ml): when t does not end with a visible record (a call, an `if`), the update is silently ignored, but the PR says "always, or an error".
+- **#39** ✅ merge: `update r t` writes t in the block of r, or the compilation fails; for the typing it is only `let $update = r; t`, so it adds nothing to the logic. About 30 programs (aliases, closures, continuations, lazy values, tasks) gave no wrong value. An update from a call or an `if` was silently ignored: corrected in #154.
 - **#41** ✅ merge: The clock of the axiom of choice becomes a global variable changed by an atomic operation; the changes in the runtime and the flow graph were read, and direct uses of χ give the same numbers as the interpreter.
 - **#43** ✅ merge: Erases unused variables that call no function, tests with one possible branch, and records with one live field; hidden prints, updates of such records and constructors with a record gave the same results as the interpreter.
 - **#44** ✅ merge: Erases the calls without effect whose result is not used. The review found that a call which reads the clock was erased too: corrected in #152.

@@ -226,9 +226,10 @@ either: a survivor is visited and copied once, whatever the size. Keeping a smal
 case, because no other size seems better, is a trap: the next phase of the program may need a
 big one, and the sizes just above are not enough to see it (`bench/binary_trees.pml`).
 
-The greatest size is 8 megabytes. With several threads, it is reduced so that all their
-minor heaps fit in the last cache, which they share: otherwise a program that allocates a
-lot is limited by the memory.
+The greatest size is 8 megabytes, also with several threads, even if all their minor heaps do not
+fit in the last cache: smaller heaps cost more collections and copies, and more waiting between
+the threads. With 8 threads and a cache of 24 megabytes, `bench/par_sort.pml` needs 1.13 s, and
+1.97 s with 1.5 megabytes for each heap.
 
 An array of more than 32 kilobytes is allocated in the major heap: it is never copied, and
 does not change the size of the minor heaps.

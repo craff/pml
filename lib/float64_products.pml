@@ -20,20 +20,17 @@ include lib.float64_exact
 include lib.float64_sum
 include lib.float64_sums
 
-val bits64 : {} ⇒ nat = fun _ { S[largest64 {}] }
-
-type fraction64⟨s:τ,t:τ,d:τ⟩ = fraction_rounding⟨largest64 {},last64 {},s,t,d⟩
+type fraction64⟨s:τ,t:τ,d:τ⟩ = fraction_rounding⟨format64 {},s,t,d⟩
 
 val unit_pos64 : {} ⇒ 1 ≤ₙ unit64 {} = fun _ { pow2_pos (to_nat 1074u64) }
 // There is no overflow.
-val fits_bound : ∀t∈int, ∀d∈nat, f64_fits_over t d ⇒
-    abs t +ₙ abs t ≤ₙ (largest64 {} +ₙ S[largest64 {}]) *ₙ (pow2 (last64 {}) *ₙ d) = fun t d h {
-  let a = abs t; let b = largest64 {}; let l = (b +ₙ S[b]) *ₙ (pow2 (last64 {}) *ₙ d); let e = a +ₙ a;
+val fits_bound : ∀t∈int, ∀d∈nat, fits_over64 t d ⇒ abs t +ₙ abs t ≤ₙ limit (format64 {}) *ₙ d = fun t d h {
+  let a = abs t; let l = limit (format64 {}) *ₙ d; let e = a +ₙ a;
   if l ≤ₙ e { ✂ } else { greater l e {}; leq_refl e; succ_leq e e {}; leq_trans e S[e] l {} {} } }
 
 val f64_mul_rounding : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒
     fraction64⟨f64_value (x *ᶠ y),f64_value x * f64_value y,unit64 {}⟩ = fun x y h {
-  f64_mul_left x y {}; f64_mul_right x y {}; f64_mul_overflow x y {} {};
+  f64_mul_left x y {}; f64_mul_right x y {}; f64_mul_overflow x y;
   let t = f64_value x * f64_value y; let u = unit64 {}; abs_nat u;
   { near = f64_mul_nearest x y {}, bound = fits_bound t u {} } }
 
@@ -42,8 +39,8 @@ val f64_mul_error : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒
     bits64 {} *ₙ abs (f64_value (x *ᶠ y) * unit64 {} - f64_value x * f64_value y)
       ≤ₙ abs (f64_value x * f64_value y) +ₙ bits64 {} *ₙ unit64 {} = fun x y h {
   let u = unit64 {}; let t = f64_value x * f64_value y; let s = f64_value (x *ᶠ y); let n = bits64 {};
-  unit_pos64 {}; abs_nat u; let r = abs (s * u - t); let a = abs t; let l = n *ₙ u;
-  let e : small_error⟨largest64 {},t,u,r⟩ = rounding_error (format64 {}) (last64 {}) s t u {} (f64_mul_rounding x y {});
+  unit_pos64 {}; abs_nat u; let r = abs (s * u - t); let a = abs t; let l = n *ₙ u; use bounds64 {};
+  let e : small_error⟨largest64 {},t,u,r⟩ = rounding_error (format64 {}) s t u {} (f64_mul_rounding x y {});
   case e {
     Relative → leq_add_r l a; leq_trans (n *ₙ r) a (a +ₙ l) {} {}; qed
     Small    → leq_add_l r r; leq_trans r (r +ₙ r) u {} {}; leq_refl n; leq_mul n r n u {} {};
@@ -72,45 +69,60 @@ val sub_sum : ∀a b c d∈int, (a - c) + (b - d) ≡ (a + b) - (c + d) = fun a 
   let c2 = opp c; let d2 = opp d; add_associative a c2 (b + d2); add_associative c2 b d2; add_commutative c2 b;
   add_associative b c2 d2; add_opp_opp c d; add_associative a b (c2 + d2); qed }
 
-// The sum of the errors of m products is [r]. The computed products have the sum v, and a for their
-// absolute values. The exact ones have the sum t, and q for their absolute values.
-type product_errors⟨m:τ,v:τ,a:τ,t:τ,q:τ⟩ = ∃r, { r : r∈nat ; dist : abs (v * unit64 {} - t) ≤ₙ r
-  ; size : a *ₙ unit64 {} ≤ₙ q +ₙ r ; bound : bits64 {} *ₙ r ≤ₙ q +ₙ m *ₙ (bits64 {} *ₙ unit64 {}) }
+// The sums of the terms from [k] to 0: the computed products, and the exact ones.
+val sums_from : ∀n∈uint64, family64⟨n⟩ ⇒ ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ sums = fun n x k h {
+  { count = S[to_nat k.int], total = values n x k {}, size = sizes n x k {} } }
+val products_from : ∀n∈uint64, family64⟨n⟩ ⇒ family64⟨n⟩ ⇒ ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ sums =
+  fun n x y k h {
+    { count = S[to_nat k.int], total = products n x y k {}, size = product_sizes n x y k {} } }
 
-val one_product : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒ product_errors⟨1,f64_value (x *ᶠ y),
-    abs (f64_value (x *ᶠ y)),f64_value x * f64_value y,abs (f64_value x * f64_value y)⟩ = fun x y h {
+val one_term : int ⇒ sums = fun x { { count = 1, total = x, size = abs x } }
+val add_sums : sums ⇒ sums ⇒ sums = fun l k {
+  { count = l.count +ₙ k.count, total = l.total + k.total, size = l.size +ₙ k.size } }
+
+// The sum of the errors of the computed products [l] is [r], and [p] is about the exact ones.
+type product_errors⟨l:τ,p:τ⟩ = ∃r, { r : r∈nat ; dist : abs (l.total * unit64 {} - p.total) ≤ₙ r
+  ; size : l.size *ₙ unit64 {} ≤ₙ p.size +ₙ r
+  ; bound : bits64 {} *ₙ r ≤ₙ p.size +ₙ p.count *ₙ (bits64 {} *ₙ unit64 {}) }
+
+val one_product : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒
+    product_errors⟨one_term (f64_value (x *ᶠ y)),one_term (f64_value x * f64_value y)⟩ = fun x y h {
   let u = unit64 {}; let v = f64_value (x *ᶠ y); let t = f64_value x * f64_value y; let r = abs (v * u - t);
+  let a = abs v; let q = abs t;
   f64_mul_error x y {}; mul_one_n (bits64 {} *ₙ u); leq_refl r;
-  triangle (v * u) t Zero; sub_zero_right (v * u); sub_zero_right t; abs_mul v u; abs_nat u; add_comm r (abs t);
+  triangle (v * u) t Zero; sub_zero_right (v * u); sub_zero_right t; abs_mul v u; abs_nat u; add_comm r q;
   { r = r, dist = {}, size = {}, bound = {} }
 }
-val more_products : ∀m a1 q1 a2 q2∈nat, ∀v1 t1 v2 t2∈int, product_errors⟨1,v1,a1,t1,q1⟩ ⇒
-    product_errors⟨m,v2,a2,t2,q2⟩ ⇒ product_errors⟨S[m],v1 + v2,a1 +ₙ a2,t1 + t2,q1 +ₙ q2⟩ =
-  fun m a1 q1 a2 q2 v1 t1 v2 t2 e f {
-    let u = unit64 {}; let n = bits64 {}; let l = n *ₙ u; let r1 = e.r; let r2 = f.r; let r = r1 +ₙ r2;
-    use e.dist; use e.size; use e.bound; use f.dist; use f.size; use f.bound;
-    mul_dist_right v1 v2 u; let x1 = v1 * u; let x2 = v2 * u; sub_sum x1 x2 t1 t2;
-    abs_add (x1 - t1) (x2 - t2); leq_add (abs (x1 - t1)) (abs (x2 - t2)) r1 r2 {} {};
-    leq_trans (abs ((x1 + x2) - (t1 + t2))) (abs (x1 - t1) +ₙ abs (x2 - t2)) r {} {};
-    mul_dist_r a1 a2 u; leq_add (a1 *ₙ u) (a2 *ₙ u) (q1 +ₙ r1) (q2 +ₙ r2) {} {}; swap_middle q1 r1 q2 r2;
-    mul_dist_l n r1 r2; leq_add (n *ₙ r1) (n *ₙ r2) (q1 +ₙ 1 *ₙ l) (q2 +ₙ m *ₙ l) {} {};
-    swap_middle q1 (1 *ₙ l) q2 (m *ₙ l); mul_dist_r 1 m l;
-    { r = r, dist = {}, size = {}, bound = {} }
-  }
+val more_products : ∀l1 p1 l2 p2∈sums, product_errors⟨l1,p1⟩ ⇒ product_errors⟨l2,p2⟩ ⇒
+    product_errors⟨add_sums l1 l2,add_sums p1 p2⟩ = fun l1 p1 l2 p2 e f {
+  let u = unit64 {}; let n = bits64 {}; let l = n *ₙ u; let r1 = e.r; let r2 = f.r; let r = r1 +ₙ r2;
+  let m1 = p1.count; let v1 = l1.total; let a1 = l1.size; let t1 = p1.total; let q1 = p1.size;
+  let m2 = p2.count; let v2 = l2.total; let a2 = l2.size; let t2 = p2.total; let q2 = p2.size;
+  use e.dist; use e.size; use e.bound; use f.dist; use f.size; use f.bound;
+  mul_dist_right v1 v2 u; let x1 = v1 * u; let x2 = v2 * u; sub_sum x1 x2 t1 t2;
+  abs_add (x1 - t1) (x2 - t2); leq_add (abs (x1 - t1)) (abs (x2 - t2)) r1 r2 {} {};
+  leq_trans (abs ((x1 + x2) - (t1 + t2))) (abs (x1 - t1) +ₙ abs (x2 - t2)) r {} {};
+  mul_dist_r a1 a2 u; leq_add (a1 *ₙ u) (a2 *ₙ u) (q1 +ₙ r1) (q2 +ₙ r2) {} {}; swap_middle q1 r1 q2 r2;
+  mul_dist_l n r1 r2; leq_add (n *ₙ r1) (n *ₙ r2) (q1 +ₙ m1 *ₙ l) (q2 +ₙ m2 *ₙ l) {} {};
+  swap_middle q1 (m1 *ₙ l) q2 (m2 *ₙ l); mul_dist_r m1 m2 l;
+  { r = r, dist = {}, size = {}, bound = {} }
+}
 
-val rec dot_errors : ∀n∈uint64, ∀x y∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, ∀h∈u64_leq k.int n, ∀acc∈float64,
-    f64_finite (f64_sum_from n (product64 n x y) k h acc) ⇒
-    product_errors⟨S[to_nat k.int],values n (product64 n x y) k h,sizes n (product64 n x y) k h,
-                   products n x y k h,product_sizes n x y k h⟩ = fun n x y k h acc hf {
-  let p = product64 n x y; let i = k.int; let a = x i; let b = y i; let v = a *ᶠ b; sum_finite n p k h acc {};
+val rec dot_errors : ∀n∈uint64, ∀x y∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, u64_leq k.int n ⇒ ∀acc∈float64,
+    f64_finite (f64_sum_from n (product64 n x y) k {} acc) ⇒
+    product_errors⟨sums_from n (product64 n x y) k {},products_from n x y k {}⟩ = fun n x y k h acc hf {
+  let p = product64 n x y; let i = k.int; let a = x i; let b = y i; let v = a *ᶠ b; sum_finite n p k {} acc {};
   show p i ≡ v; f64_add_right acc v {}; let e = one_product a b {}; let s = acc +ᶠ v; to_nat_zero;
+  let w = f64_value v; let aw = abs w; let t = f64_value a * f64_value b; let at = abs t;
   case k {
     0u64     → eq_zero64 i {}; e
     l + 1u64 →
       use pred_leq i n {} {}; use dec64 i {}; let f = dot_errors n x y l {} s {};
-      let m = S[to_nat l.int]; let w = f64_value v; let t = f64_value a * f64_value b;
-      let vs = values n p l {}; let as = sizes n p l {}; let ts = products n x y l {}; let qs = product_sizes n x y l {};
-      more_products m (abs w) (abs t) as qs w t vs ts e f
+      let l1 = sums_from n p l {}; let p1 = products_from n x y l {};
+      let r = more_products (one_term w) (one_term t) l1 p1 e f;
+      let v1 = values n p l {}; let a1 = sizes n p l {}; let v2 = w + v1; let a2 = aw +ₙ a1;
+      let t1 = products n x y l {}; let q1 = product_sizes n x y l {}; let t2 = t + t1; let q2 = at +ₙ q1;
+      show sums_from n p k {} ≡ add_sums (one_term w) l1; show products_from n x y k {} ≡ add_sums (one_term t) p1; r
   }
 }
 
@@ -119,19 +131,23 @@ val exact_dot : ∀n∈uint64, family64⟨n⟩ ⇒ family64⟨n⟩ ⇒ int = fun
   use leq_refl64 n; products n x y (sized n) {} }
 val absolute_dot : ∀n∈uint64, family64⟨n⟩ ⇒ family64⟨n⟩ ⇒ nat = fun n x y {
   use leq_refl64 n; product_sizes n x y (sized n) {} }
+val dot_sums : ∀n∈uint64, family64⟨n⟩ ⇒ family64⟨n⟩ ⇒ sums = fun n x y {
+  { count = S[to_nat n], total = exact_dot n x y, size = absolute_dot n x y } }
 
-// The error of [s] for m products of exact sum [t], where [q] is the sum of the absolute values. With
+// The error of [s] for m products of exact sum t, where q is the sum of the absolute values. With
 // u = 2^-53, it is at most ((m + 1) * u + m * u^2) * q, and a term for the smallest numbers.
-type dot_error⟨m:τ,s:τ,t:τ,q:τ⟩ = ∃r, { r : r∈nat
-  ; main : bits64 {} *ₙ abs (s * unit64 {} - t) ≤ₙ m *ₙ (q +ₙ r) +ₙ (q +ₙ m *ₙ (bits64 {} *ₙ unit64 {}))
-  ; second : bits64 {} *ₙ r ≤ₙ q +ₙ m *ₙ (bits64 {} *ₙ unit64 {}) }
+type dot_error⟨p:τ,s:τ⟩ = ∃r, { r : r∈nat
+  ; main : bits64 {} *ₙ abs (s * unit64 {} - p.total)
+             ≤ₙ p.count *ₙ (p.size +ₙ r) +ₙ (p.size +ₙ p.count *ₙ (bits64 {} *ₙ unit64 {}))
+  ; second : bits64 {} *ₙ r ≤ₙ p.size +ₙ p.count *ₙ (bits64 {} *ₙ unit64 {}) }
 
 val f64_dot_error : ∀n∈uint64, ∀x y∈family64⟨n⟩, f64_finite (f64_dot n x y) ⇒
-    dot_error⟨S[to_nat n],f64_value (f64_dot n x y),exact_dot n x y,absolute_dot n x y⟩ = fun n x y h {
+    dot_error⟨dot_sums n x y,f64_value (f64_dot n x y)⟩ = fun n x y h {
   use leq_refl64 n; let p = product64 n x y; let k = sized n; let b = bits64 {}; let u = unit64 {};
-  let e = dot_errors n x y k {} 0f64 {}; f64_sum_error n p {};
   let s = f64_value (f64_dot n x y); let v = exact_sum n p; let a = absolute_sum n p;
-  let t = exact_dot n x y; let q = absolute_dot n x y; let m = S[to_nat n]; let r = e.r;
+  let t = exact_dot n x y; let q = absolute_dot n x y; let m = S[to_nat n];
+  show v ≡ values n p k {}; show a ≡ sizes n p k {};
+  let e = dot_errors n x y k {} 0f64 {}; f64_sum_error n p {}; let r = e.r;
   use e.dist; use e.size; use e.bound;
   // |s * u - t| ≤ |s - v| * u + r
   let d = abs (s - v); sub_mul s v u; abs_mul (s - v) u; abs_nat u; triangle (s * u) (v * u) t;

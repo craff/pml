@@ -8,6 +8,7 @@ include lib.uint64_proofs
 include lib.uint64_rec
 include lib.array
 include lib.vector
+include lib.matrix_laws
 include lib.float64
 include lib.float64_parts
 include lib.float64_exact
@@ -15,13 +16,6 @@ include lib.float64_sums
 include lib.float64_products
 
 //// Parallel initialisation /////////////////////////////////////////////////
-
-val vector_init_law : ∀a, ∀n∈uint64, ∀f∈(upto⟨n⟩ ⇒ a), ∀i∈upto⟨n⟩, vector_get n (vector_init n f) i ≡ f i =
-  fun n f i { use zero_leq64 i; use zero_leq64 n; use inside_init 0u64 n f i; get_init 0u64 n f i }
-val vector_ext : ∀a, ∀n∈uint64, ∀t u∈vector⟨a,n⟩, (∀i∈upto⟨n⟩, vector_get n t i ≡ vector_get n u i) ⇒ t ≡ u =
-  fun n t u h {
-    let same : (∀q∈index⟨uint64,t⟩, array_get t q ≡ array_get u q) = fun q { use inside_law t q; h q };
-    array_ext t u {} {} same }
 
 val block_law : ∀a, ∀n∈uint64, ∀f∈(upto⟨n⟩ ⇒ a), ∀lo hi∈uint64, ∀h∈(hi ≤ n), ∀i∈upto⟨n⟩,
     inside (block_init n f lo hi h) i ⇒ array_get (block_init n f lo hi h) i ≡ f i = fun n f lo hi h i c {
@@ -68,7 +62,6 @@ val matrix_vector : ∀n∈uint64, pos64 ⇒ function_matrix⟨n⟩ ⇒ vec64⟨
 // change the result.
 val matrix_vector_error : ∀n∈uint64, ∀size∈pos64, ∀a∈function_matrix⟨n⟩, ∀u∈vec64⟨n⟩, ∀i∈upto⟨n⟩,
     f64_finite (vector_get n (matrix_vector n size a u) i) ⇒
-    dot_error⟨S[to_nat n],f64_value (vector_get n (matrix_vector n size a u) i),
-              exact_dot n (matrix_row n a i) (entries64 n u),absolute_dot n (matrix_row n a i) (entries64 n u)⟩ =
+    dot_error⟨dot_sums n (matrix_row n a i) (entries64 n u),f64_value (vector_get n (matrix_vector n size a u) i)⟩ =
   fun n size a u i h {
     let r = row_product n a u; use par_init_law n size r i; f64_dot_error n (matrix_row n a i) (entries64 n u) {} }

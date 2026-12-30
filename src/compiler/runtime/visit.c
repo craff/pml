@@ -88,7 +88,13 @@ static inline val visit(thread *t, val v, int deep) {
 /* LLVM gives a table with the return address of each call where a GC is possible, the
    size of the frame, and the position of the values from the stack pointer. There is a
    mask for each 64 words. */
-extern char __LLVM_StackMaps[] __attribute__((weak));
+/* The name in the object file, without the underscore that macOS adds to the ones of C. */
+extern char __LLVM_StackMaps[] __asm__("__LLVM_StackMaps") __attribute__((weak));
+#ifdef __APPLE__
+#define NAME(s) "_" s
+#else
+#define NAME(s) s
+#endif
 typedef struct { word pc, size, nb; word *masks, mask; } site;
 static struct { site *data; word max; } sites;
 
@@ -234,20 +240,20 @@ __attribute__((used)) word pml_move_limit(void) {
 /* It keeps the registers that contain the result of a function: at most three addresses, and
    four integers in the registers of the floating point numbers. */
 #if defined(__x86_64__)
-__asm__(".text\n.globl pml_stub\npml_stub:\n"
+__asm__(".text\n.globl " NAME("pml_stub") "\n" NAME("pml_stub") ":\n"
         "push %rbp\nmov %rsp, %rbp\nsub $64, %rsp\nand $-16, %rsp\n"
         "mov %rax, -8(%rbp)\nmov %rdx, -16(%rbp)\nmov %rcx, -24(%rbp)\n"
         "movsd %xmm0, -32(%rbp)\nmovsd %xmm1, -40(%rbp)\n"
         "movsd %xmm2, -48(%rbp)\nmovsd %xmm3, -56(%rbp)\n"
-        "call pml_move_limit\nmov %rax, %r11\n"
+        "call " NAME("pml_move_limit") "\nmov %rax, %r11\n"
         "mov -8(%rbp), %rax\nmov -16(%rbp), %rdx\nmov -24(%rbp), %rcx\n"
         "movsd -32(%rbp), %xmm0\nmovsd -40(%rbp), %xmm1\n"
         "movsd -48(%rbp), %xmm2\nmovsd -56(%rbp), %xmm3\nmov %rbp, %rsp\npop %rbp\n"
         "jmp *%r11\n");
 #else
-__asm__(".text\n.globl pml_stub\npml_stub:\n"
+__asm__(".text\n.globl " NAME("pml_stub") "\n" NAME("pml_stub") ":\n"
         "stp x0, x1, [sp, #-64]!\nstr x2, [sp, #16]\nstp d0, d1, [sp, #32]\n"
-        "stp d2, d3, [sp, #48]\nbl pml_move_limit\nmov x16, x0\n"
+        "stp d2, d3, [sp, #48]\nbl " NAME("pml_move_limit") "\nmov x16, x0\n"
         "ldp d2, d3, [sp, #48]\nldp d0, d1, [sp, #32]\nldr x2, [sp, #16]\n"
         "ldp x0, x1, [sp], #64\nbr x16\n");
 #endif

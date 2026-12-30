@@ -70,6 +70,44 @@ jobs:
       - run: opam exec -- make compile_tests
       - run: opam exec -- tests/gc/stress.sh 60
 
+  macos:
+    name: LLVM (macos-15)
+    if: ${{ !(inputs.gc_minutes > 0) }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "4.14"
+      - run: brew install llvm@18 coreutils
+      - run: |
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - run: opam install . --deps-only
+      - run: opam exec -- make compile_tests
+      - run: opam exec -- tests/gc/stress.sh 60
+
+  freebsd:
+    name: LLVM (FreeBSD)
+    if: ${{ !(inputs.gc_minutes > 0) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cross-platform-actions/action@v0.31.0
+        with:
+          operating_system: freebsd
+          version: "14.3"
+          memory: 8G
+          run: |
+            sudo pkg install -y llvm18 gmake python3 ocaml-opam bash
+            for f in clang llc opt llvm-link; do sudo ln -sf /usr/local/bin/${f}18 /usr/local/bin/$f; done
+            opam init -y --bare --disable-sandboxing
+            opam switch create . ocaml-base-compiler.4.14.2 --deps-only -y
+            opam exec -- gmake compile_tests
+            opam exec -- tests/gc/stress.sh 60
+
   gc-stress:
     name: GC stress (${{ matrix.os }})
     if: ${{ inputs.gc_minutes > 0 }}

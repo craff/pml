@@ -7,9 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <alloca.h>
 #include <sys/mman.h>
-#include <sys/resource.h>
+#ifndef __FreeBSD__
+#include <alloca.h>
+#endif
 #include <time.h>
 #include <pthread.h>
 #include <sched.h>

@@ -90,10 +90,11 @@ In this order. Each one only shows its own changes, compared to its base.
 | 84 | [#125](https://github.com/craff/pml/pull/125) | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +809 −1 |
 | 85 | [#126](https://github.com/craff/pml/pull/126) | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +486 −34 |
 | 86 | [#127](https://github.com/craff/pml/pull/127) | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +509 −0 |
-| 87 | [#132](https://github.com/craff/pml/pull/132) | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +301 −48 |
+| 87 | [#132](https://github.com/craff/pml/pull/132) | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +308 −54 |
 | 88 | [#134](https://github.com/craff/pml/pull/134) | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +560 −329 |
 | 89 | [#135](https://github.com/craff/pml/pull/135) | Parts of arrays for all the types of indexes, and a sound join | `lib/blit-indexes` (#134) | +409 −359 |
 | 90 | [#136](https://github.com/craff/pml/pull/136) | array_ops for all the types of indexes, with proofs | `lib/part-indexes` (#135) | +163 −78 |
+| 91 | [#137](https://github.com/craff/pml/pull/137) | Example: an error is a continuation that receives a proof | `lib/array-ops-indexes` (#136) | +73 −0 |
 
 ## Branches to delete
 

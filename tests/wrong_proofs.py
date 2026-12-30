@@ -79,6 +79,15 @@ VERSIONS = [
      '≡ new_cell i0 j0 f i j (array_get t (cell_index m i j)) ='),
     ("lib/lu.pml", 'lu_tasks: not the same matrix',
      'lu d n t ≡ lu e n t =', 'lu d n t ≡ t ='),
+    ("lib/relative_error.pml", 'addition_error: twice more precise',
+     '    S[b] *ₙ abs (s - t) ≤ₙ abs t =', '    (S[b] +ₙ S[b]) *ₙ abs (s - t) ≤ₙ abs t ='),
+    ("lib/sum_error.pml", 'sum_step: the number of additions does not change',
+     'sum_state⟨b,S[m],r,t + x', 'sum_state⟨b,m,r,t + x'),
+    ("lib/float64_sums.pml", 'f64_sum_error: twice more precise',
+     '≤ₙ S[to_nat n] *ₙ absolute_sum n x =', '≤ₙ absolute_sum n x ='),
+    ("lib/float64_sums.pml", 'f64_sum2_error: the error of a simple sum is forgotten',
+     'main : S[largest64 {}] *ₙ abs (r - t) ≤ₙ abs t +ₙ S[S[largest64 {}]] *ₙ e',
+     'main : S[largest64 {}] *ₙ abs (r - t) ≤ₙ S[S[largest64 {}]] *ₙ e'),
 ]
 
 failed = False

@@ -113,37 +113,37 @@ val matrix_init : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ (uint64 ⇒ uint64 �
 
 //// Changes in place ////////////////////////////////////////////////////////
 
-// The cells of a row from the column [k] to 0. The row starts at the index [p].
+// The cells of a row from the column [j0 + k] to [j0]. The row starts at the index [p].
 type in_row⟨p:τ,m:τ,hi:τ⟩ = ∀j∈upto⟨m⟩, (p ≤ p + j && p + j ≤ hi)
-val rec #loop change_row : ∀a, ∀m∈uint64, (upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀lo hi∈uint64,
+val rec #loop change_row : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, (upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀lo hi∈uint64,
     between_part⟨a,lo,hi⟩ ⇒ ∀p∈uint64, lo ≤ p ⇒ in_row⟨p,m,hi⟩ ⇒
-    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m ⇒ between_part⟨a,lo,hi⟩ =
-  fun m f lo hi t p h1 h2 k h {
-    let j = k.int; let q = p + j;
+    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ between_part⟨a,lo,hi⟩ =
+  fun m j0 f lo hi t p h1 h2 k h {
+    let j = j0 + k.int; let q = p + j; use shift_leq j0 m k.int {} {};
     use h2 j; use leq_trans64 lo p q {} {}; use inside_bounds lo hi t q {} {};
     let x = f j (part_get t q);
     use min_part t q x; use max_part t q x;
     let t' = part_update t q x;
     case k {
       0u64     → t'
-      l + 1u64 → use pred_leq j m {} {}; change_row m f lo hi t' p {} h2 l {}
+      l + 1u64 → use pred_leq k.int (m - j0) {} {}; change_row m j0 f lo hi t' p {} h2 l {}
     }
   }
 
 // The rows from [i0 + d] to [i0], in a part which contains the rows from [i0] to [i1].
 type rows⟨a,m,i0,i1⟩ = between_part⟨a,row_start m i0,cell_index m i1 m⟩
-val rec #loop change_rows : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒
-    ∀i0 i1∈uint64, i0 ≤ i1 ⇒ i1 ≤ n ⇒ rows⟨a,m,i0,i1⟩ ⇒
+val rec #loop change_rows : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ upto⟨m⟩ ⇒
+    (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀i0 i1∈uint64, i0 ≤ i1 ⇒ i1 ≤ n ⇒ rows⟨a,m,i0,i1⟩ ⇒
     ∀o, ∀d∈sized64⟨o⟩, d.int ≤ i1 - i0 ⇒ rows⟨a,m,i0,i1⟩ =
-  fun n m h f i0 i1 h1 h2 t d hd {
+  fun n m h j0 f i0 i1 h1 h2 t d hd {
     let i = i0 + d.int; use shift_leq i0 i1 d.int {} {}; use leq_trans64 i i1 n {} {};
     use row_leq n m i0 i {} {} {};
     let g : in_row⟨row_start m i,m,cell_index m i1 m⟩ = fun j { cell_leq n m i i1 j {} {} {} {} };
-    use leq_refl64 m;
-    let t = change_row m (f i) (row_start m i0) (cell_index m i1 m) t (row_start m i) {} g (sized m) {};
+    let w = m - j0; use leq_refl64 w;
+    let t = change_row m j0 (f i) (row_start m i0) (cell_index m i1 m) t (row_start m i) {} g (sized w) {};
     case d {
       0u64     → t
-      e + 1u64 → use pred_leq d.int (i1 - i0) {} {}; change_rows n m {} f i0 i1 {} {} t e {}
+      e + 1u64 → use pred_leq d.int (i1 - i0) {} {}; change_rows n m {} j0 f i0 i1 {} {} t e {}
     }
   }
 
@@ -173,16 +173,16 @@ val split_rows : ∀n m i0 c i1∈uint64, shape⟨n,m⟩ ⇒ i0 ≤ c ⇒ c < i1
   }
 close change_row change_rows
 
-// A new value for all the cells from the row [i0] to [i1], with at most 2^d tasks. [al] tells
+// A new value for all the cells from the row [i0] to [i1] and from the column [j0], with at most 2^d tasks. [al] tells
 // that two tasks never write in the same byte.
 val rec par_rows : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ ∀o, sized64⟨o⟩ ⇒ ∀n m∈uint64, shape⟨n,m⟩ ⇒
-    (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀i0 i1∈uint64, i0 ≤ i1 ⇒ i1 ≤ n ⇒ rows⟨a,m,i0,i1⟩ ⇒
+    upto⟨m⟩ ⇒ (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀i0 i1∈uint64, i0 ≤ i1 ⇒ i1 ≤ n ⇒ rows⟨a,m,i0,i1⟩ ⇒
     rows⟨a,m,i0,i1⟩ =
-  fun al d n m h f i0 i1 h1 h2 t {
+  fun al d n m h j0 f i0 i1 h1 h2 t {
     let c = i0 + (i1 - i0) / 2u64;
     let z = i1 - i0; use leq_refl64 z;
     case d {
-      0u64     → change_rows n m {} f i0 i1 {} {} t (sized z) {}
+      0u64     → change_rows n m {} j0 f i0 i1 {} {} t (sized z) {}
       e + 1u64 →
         if i0 ≤ c && c < i1 {
           let k = c + 1u64;
@@ -191,12 +191,12 @@ val rec par_rows : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ ∀o, sized64⟨o⟩ �
           use lt_leq c i1 {}; use leq_trans64 c i1 n {} {}; use lt_leq lo s {};
           use bounds_left t lo hi {} s {} al; use bounds_right t lo hi {} s {} al;
           let l = part_left t s al; let r = part_right t s al;
-          let l = parallel { par_rows al e n m {} f i0 c {} {} l };
-          let r = par_rows al e n m {} f k i1 {} {} r;
+          let l = parallel { par_rows al e n m {} j0 f i0 c {} {} l };
+          let r = par_rows al e n m {} j0 f k i1 {} {} r;
           let l = force l;
           use bounds_join l r lo s hi {} {} {} {};
           part_join l r lo s hi {} {} {}
-        } else { change_rows n m {} f i0 i1 {} {} t (sized z) {} }
+        } else { change_rows n m {} j0 f i0 i1 {} {} t (sized z) {} }
     }
   }
 close par_rows
@@ -206,8 +206,26 @@ val matrix_change : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ uint64 ⇒ ∀n m∈ui
     (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ matrix⟨a,n,m⟩ ⇒ matrix⟨a,n,m⟩ =
   fun al d n m f t {
     let hi = cell_index m n m;
-    use zero_leq64 n; use leq_refl64 n; use row_zero n m {};
-    let r = par_rows al (sized d) n m {} f 0u64 n {} {} t;
+    use zero_leq64 m; use zero_leq64 n; use leq_refl64 n; use row_zero n m {};
+    let r = par_rows al (sized d) n m {} 0u64 f 0u64 n {} {} t;
     use bounds_array r 0u64 hi {};
     part_array r 0u64 hi {}
+  }
+
+// The same for the cells which are after the row [k], and from the column [j0].
+val matrix_change_after : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ uint64 ⇒ ∀n m∈uint64, uint64 ⇒ upto⟨m⟩ ⇒
+    (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ matrix⟨a,n,m⟩ ⇒ matrix⟨a,n,m⟩ =
+  fun al d n m k j0 f t {
+    if k < n {
+      let hi = cell_index m n m; let c = k + 1u64; let s = row_start m c;
+      use zero_leq64 k; use zero_leq64 n; use leq_refl64 n; use row_zero n m {};
+      use split_rows n m 0u64 k n {} {} {} {}; use next_index k n {}; use lt_leq 0u64 s {};
+      use bounds_left t 0u64 hi {} s {} al; use bounds_right t 0u64 hi {} s {} al;
+      let l = part_left t s al; let r = part_right t s al;
+      let r = par_rows al (sized d) n m {} j0 f c n {} {} r;
+      use bounds_join l r 0u64 s hi {} {} {} {};
+      let r = part_join l r 0u64 s hi {} {} {};
+      use bounds_array r 0u64 hi {};
+      part_array r 0u64 hi {}
+    } else { t }
   }

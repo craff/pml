@@ -28,6 +28,14 @@ type non_zero_i8 = ∃n, n∈(int8 | (n =?ᵢ₈ 0i8) ≡ false)
 val (/ᵢ₈) : int8 ⇒ non_zero_i8 ⇒ int8 = primitive int8_div
 val (%ᵢ₈) : int8 ⇒ non_zero_i8 ⇒ int8 = primitive int8_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with the sign.
+val i8_and : int8 ⇒ int8 ⇒ int8 = primitive int8_and
+val i8_or  : int8 ⇒ int8 ⇒ int8 = primitive int8_or
+val i8_xor : int8 ⇒ int8 ⇒ int8 = primitive int8_xor
+val i8_shl : int8 ⇒ int8 ⇒ int8 = primitive int8_shl
+val i8_shr : int8 ⇒ int8 ⇒ int8 = primitive int8_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val i8_to_i64 : int8 ⇒ int64 = primitive int8_to_int64
 val i8_of_i64 : int64 ⇒ int8 = primitive int64_to_int8

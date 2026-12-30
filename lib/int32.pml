@@ -28,6 +28,14 @@ type non_zero_i32 = ∃n, n∈(int32 | (n =?ᵢ₃₂ 0i32) ≡ false)
 val (/ᵢ₃₂) : int32 ⇒ non_zero_i32 ⇒ int32 = primitive int32_div
 val (%ᵢ₃₂) : int32 ⇒ non_zero_i32 ⇒ int32 = primitive int32_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with the sign.
+val i32_and : int32 ⇒ int32 ⇒ int32 = primitive int32_and
+val i32_or  : int32 ⇒ int32 ⇒ int32 = primitive int32_or
+val i32_xor : int32 ⇒ int32 ⇒ int32 = primitive int32_xor
+val i32_shl : int32 ⇒ int32 ⇒ int32 = primitive int32_shl
+val i32_shr : int32 ⇒ int32 ⇒ int32 = primitive int32_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val i32_to_i64 : int32 ⇒ int64 = primitive int32_to_int64
 val i32_of_i64 : int64 ⇒ int32 = primitive int64_to_int32

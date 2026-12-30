@@ -412,10 +412,11 @@ let rec add_term :  bool -> bool -> pool -> term
                            if not !use_eval then raise Exit;
                            let open Erase in
                            let open Eval in
-                           let t = Pos.in_pos t.pos
-                                     (Valu (to_valu (eval (term_erasure t))))
-                           in
-                           add_term po t
+                           let reads = clock_reads () in
+                           let v = eval (term_erasure t) in
+                           (* the clock gives another value each time *)
+                           if clock_reads () <> reads then raise Exit;
+                           add_term po (Pos.in_pos t.pos (Valu (to_valu v)))
                          with
                            Erase.Erasure_error _ | Exit -> add_term po t)
     | Coer(_,t,_) -> add_term po t

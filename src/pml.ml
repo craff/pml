@@ -195,14 +195,9 @@ let _ =
   in
   let compile () =
     if !jobs <= 1 || !Compile.output <> None then List.iter (handle_file true) files else
-      let rec options = function
-        | "-j" :: _ :: l                 -> options l
-        | o :: l when List.mem o files   -> options l
-        | o :: l                         -> o :: options l
-        | []                             ->
-           if Unix.isatty Unix.stdout then ["--always-colors"] else []
-      in
-      Parallel.compile !jobs (options (List.tl (Array.to_list Sys.argv))) files
+      let options = List.filter (fun o -> not (List.mem o files)) (List.tl (Array.to_list Sys.argv)) in
+      let colors = if Unix.isatty Unix.stdout then ["--always-colors"] else [] in
+      Parallel.compile !jobs (options @ ["-j"; "1"] @ colors) files
   in
   try compile () with
   | e -> print_exn Pos.phantom_pos e; exit 1

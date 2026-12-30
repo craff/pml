@@ -590,6 +590,21 @@ let is_conv : ordi -> bool = fun o ->
   | Conv -> true
   | _    -> false
 
+(** Time for one automatic proof, in seconds, over which there is a warning. *)
+let auto_time = ref 0.1
+
+(** Run a function, and print a warning with its position if it is too slow. *)
+let warn_slow : pos -> (unit -> 'a) -> 'a = fun pos fn ->
+  let start = Sys.time () in
+  let warn () =
+    let time = Sys.time () -. start in
+    if time > !auto_time then
+      wrn_msg "%.1fs for an automatic proof %a" time Pos.print_wrn_pos pos
+  in
+  match fn () with
+  | r           -> warn (); r
+  | exception e -> warn (); raise e
+
 let type_chrono = Chrono.create "typing"
 let sub_chrono = Chrono.create "subtyping"
 let check_fix_chrono = Chrono.create "chkfix"
@@ -1301,16 +1316,19 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
          let r = check p in
          used l; add_proof ctx.proofs goal (Proof(l,p)); r
     in
-    match find_proof ctx.proofs goal, clvl, tlvl with
-    | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
-       used (c',t'); add_proof ctx.proofs goal r; failed ()
-    | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
-       begin
-         match check p with
-         | res -> used l; add_proof ctx.proofs goal r; res
-         | exception e when not (is_break e) -> new_proof ()
-       end
-    | _ -> new_proof ()
+    let prove () =
+      match find_proof ctx.proofs goal, clvl, tlvl with
+      | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
+         used (c',t'); add_proof ctx.proofs goal r; failed ()
+      | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
+         begin
+           match check p with
+           | res -> used l; add_proof ctx.proofs goal r; res
+           | exception e when not (is_break e) -> new_proof ()
+         end
+      | _ -> new_proof ()
+    in
+    if doing then prove () else warn_slow t.pos prove
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->

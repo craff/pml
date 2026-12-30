@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compare the LU decomposition of lib/lu.pml with the initial matrix, with exact numbers: the bounds of
-lib/lu_error.pml must hold for the compiled program.
+"""Compare the LU decomposition of examples/lu.pml with the initial matrix, with exact numbers: the bounds of
+examples/lu_error.pml must hold for the compiled program.
 
 Usage: tests/random_lu.py SEED NUMBER, from the root of the repository, after dune build."""
 import os, random, subprocess, sys

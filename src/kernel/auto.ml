@@ -362,6 +362,16 @@ let blocked_for : pool -> rel -> blocked list = fun pool rel ->
 (** Raised when a relation is not proved, with the blocked evaluations. *)
 exception Failed_to_prove of rel * blocked list
 
+(** Copy a relation with the values of its unification variables: they are lost when
+    the time is rolled back. *)
+let instantiate : rel -> rel = fun rel ->
+  let mapper : type a. Mapper.recall -> a ex loc -> a ebox =
+    fun {default; _} e -> default e in
+  let copy t = unbox (Mapper.map ~mapper:{mapper} t) in
+  match rel with
+  | Equiv(t,b,u) -> Equiv(copy t, b, copy u)
+  | NoBox v      -> NoBox (copy v)
+
 (** The blocked evaluations are searched only if [blocked] is true. *)
 let prove : pool -> bool -> rel -> unit = fun po blocked rel ->
   let st = save_time po in
@@ -370,7 +380,7 @@ let prove : pool -> bool -> rel -> unit = fun po blocked rel ->
   | Some po ->
      let bls = if blocked then blocked_for po rel else [] in
      UTimed.Time.rollback st;
-     raise (Failed_to_prove(rel, bls))
+     raise (Failed_to_prove(instantiate rel, bls))
 
 (** {6 The search problem} *)
 

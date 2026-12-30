@@ -96,9 +96,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.
 - [ ] `try … with …`, compiled to a `save` that never copies the stack: an error if this is not possible.
-- [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today. `include` does not
-      add anything to the signature of the file, so it should be called `open`. But `open` and `close` are already used
-      for the definitions that the proofs see: another name for these ones (`transparent` and `opaque`?).
+- [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today.
 - [ ] Small syntax: `else if`, a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
 - [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?
 - [ ] Read again the multi-thread part of the runtime.

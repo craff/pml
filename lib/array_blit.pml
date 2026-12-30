@@ -1,5 +1,5 @@
 // Copy of a region of an array to another one, for all the types of indexes: they may be different for
-// the two arrays. A region has [d + 1] elements from the index [p].
+// the two arrays.
 include lib.bool
 include lib.nat
 include lib.nat_proofs
@@ -9,17 +9,6 @@ include lib.uint64_order
 include lib.uint64_rec
 include lib.array
 include lib.index
-
-type fits⟨ix:τ,t:τ,p:τ,d:τ⟩ = ((ix.leq (array_min t) p && ix.leq p (array_max t)) && d ≤ ix.dist p (array_max t)) ≡ true
-
-val fits_first : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, fits⟨ix,t,p,d⟩ ⇒ inside t p =
-  fun ix t p d h { use ix.bounds t p; qed }
-
-val fits_next : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, (d =? 0u64) ≡ false ⇒ fits⟨ix,t,p,d⟩ ⇒
-    fits⟨ix,t,ix.shift p 1u64,d - 1u64⟩ = fun ix t p d h1 h2 {
-  let hi = array_max t; use index_apart ix p hi d {} {} {}; let s = index_step ix p hi {} {};
-  use s.below; use s.above; use s.dist; let q = ix.shift p 1u64;
-  use index_trans ix (array_min t) p q {} {}; use leq_pred64 d (ix.dist p hi) {} {}; qed }
 
 //// Copy ////////////////////////////////////////////////////////////////////
 

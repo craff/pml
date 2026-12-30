@@ -5,6 +5,7 @@ include lib.nat
 include lib.uint64
 include lib.uint8
 include lib.array
+include lib.index
 include lib.array_ops
 include lib.string
 
@@ -14,7 +15,7 @@ val show_char : char ⇒ {} = fun c {
   if c =?₈ 'c' { print "c" } else { if c =?₈ 'A' { print "A" } else {
   if c =?₈ '0' { print "0" } else { if c =?₈ '1' { print "1" } else {
   if c =?₈ '9' { print "9" } else { print "?" }}}}}}} }
-val show_str : str ⇒ {} = fun s { array_iter show_char s; print "\n" }
+val show_str : str ⇒ {} = fun s { array_iter index_u64 show_char s; print "\n" }
 val show_cmp : cmp ⇒ {} = fun c {
   case c { Ls → print "<\n" | Eq → print "=\n" | Gr → print ">\n" } }
 val _ : {} =

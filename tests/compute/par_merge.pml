@@ -3,13 +3,14 @@ include lib.bool
 include lib.nat
 include lib.uint64
 include lib.array
+include lib.index
 include lib.array_ops
 include examples.par_merge
 include tests.compute.print
 
 val show_all : array⟨uint64,uint64⟩ ⇒ {} = fun t {
   let f = fun x { print_nat (to_nat x); print " " };
-  array_iter f t; print "\n" }
+  array_iter index_u64 f t; print "\n" }
 val less : uint64 ⇒ uint64 ⇒ bool = fun x y { x ≤ y }
 val evens : uint64 ⇒ array⟨uint64,uint64⟩ = fun n { array_init 3u64 n (fun i { 2u64 * i }) }
 val odds : uint64 ⇒ array⟨uint64,uint64⟩ = fun n { array_init 1u64 n (fun i { 2u64 * i + 1u64 }) }

@@ -108,6 +108,50 @@ jobs:
             opam exec -- gmake compile_tests
             opam exec -- tests/gc/stress.sh 60
 
+  cross:
+    name: Cross compilation
+    if: ${{ !(inputs.gc_minutes > 0) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "4.14"
+      - run: sudo apt-get install -y clang llvm qemu-user
+      - run: pip install --break-system-packages ziglang==0.17.1
+      - run: opam install . --deps-only
+      - run: |
+          eval $(opam env); make bin; mkdir cross
+          for target in aarch64-linux-musl aarch64-macos; do
+            for p in tests/compute/save_here bench/par_binary_trees bench/fannkuch; do
+              dune exec --no-build -- pml --quiet -c $p.pml --zig "python3 -m ziglang" \
+                --target $target -o cross/$(basename $p).$target
+            done
+          done
+      - run: |
+          qemu-aarch64 cross/save_here.aarch64-linux-musl
+          qemu-aarch64 cross/par_binary_trees.aarch64-linux-musl 12 2
+          qemu-aarch64 cross/fannkuch.aarch64-linux-musl 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: cross/*macos
+
+  cross-macos:
+    name: Programs for macOS compiled on Linux
+    needs: cross
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+      - run: |
+          chmod +x *.aarch64-macos
+          ./save_here.aarch64-macos
+          ./par_binary_trees.aarch64-macos 12 2
+          ./fannkuch.aarch64-macos 7
+
   gc-stress:
     name: GC stress (${{ matrix.os }})
     if: ${{ inputs.gc_minutes > 0 }}

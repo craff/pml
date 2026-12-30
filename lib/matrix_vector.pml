@@ -20,7 +20,7 @@ include lib.float64_products
 val block_law : ∀a, ∀n∈uint64, ∀f∈(upto⟨n⟩ ⇒ a), ∀lo hi∈uint64, ∀h∈(hi ≤ n), ∀i∈upto⟨n⟩,
     inside (block_init n f lo hi h) i ⇒ array_get (block_init n f lo hi h) i ≡ f i = fun n f lo hi h i c {
   let g = block_function n f lo hi {}; use inside_init lo hi g i;
-  if lo ≤ i && i ≤ hi { use get_init lo hi g i; qed } else { ✂ } }
+  if lo ≤ i { if i ≤ hi { use get_init lo hi g i; qed } else { ✂ } } else { ✂ } }
 
 val par_block_law : ∀a, ∀n∈uint64, ∀size∈pos64, ∀f∈(upto⟨n⟩ ⇒ a), ∀c∈uint64, ∀i∈upto⟨n⟩,
     inside (force (par_block n size f c)) i ⇒ array_get (force (par_block n size f c)) i ≡ f i =

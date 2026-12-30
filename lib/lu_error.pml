@@ -138,8 +138,7 @@ val f64_div_rounding : ∀x∈float64, ∀y∈finite64, f64_finite (x /ᶠ y) �
 val f64_divisor : ∀x∈float64, ∀y∈finite64, f64_finite (x /ᶠ y) ⇒ 1 ≤ₙ abs (f64_value y) = fun x y h {
   f64_div_left x y {}; f64_div_overflow x y; let t = f64_value x * unit64 {}; let d = abs (f64_value y);
   case d {
-    Zero → let l = limit (format64 {}); mul_n_zero l; let a = abs t; let e = a +ₙ a; zero_leq e;
-           show fits_over64 t d ≡ false; ✂
+    Zero → let l = limit (format64 {}); mul_n_zero l; let a = abs t; let e = a +ₙ a; zero_leq e; ✂
     S[p] → zero_leq p; qed
   }
 }

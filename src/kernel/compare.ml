@@ -216,32 +216,8 @@ let {eq_expr; eq_bndr } =
        else (uvar_set u2 e1; true)
     (* the variables with a negative key are only used by [Print], and are always set *)
     | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 ->
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Impl(c,e) when uvar_occurs_rel u1 c
-           -> remove_occur_check e
-         | Func(tot,{elt = Memb(t,a)}, b, l, f) when uvar_occurs u1 t
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | Func(tot,{elt = Rest(a,c)}, b, l, f) when uvar_occurs_rel u1 c
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e2 = remove_occur_check e2 in
        if uvar_occurs u1 e2 then false else (uvar_set u1 e2; true)
     | (_             , UVar(_,u2)    ) when not strict || u2.uvar_key < 0 ->
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Rest(e,c) when uvar_occurs_rel u2 c ->
-             remove_occur_check e
-         | Memb(t,a) when uvar_occurs u2 t     ->
-             remove_occur_check a
-         | Func(tot,{elt = Impl(c,a)}, b, l, f) when uvar_occurs_rel u2 c ->
-             remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e1 = remove_occur_check e1 in
        if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true)
     | (HApp(s1,f1,a1), HApp(s2,f2,a2)) ->
         begin

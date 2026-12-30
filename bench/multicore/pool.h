@@ -62,7 +62,10 @@ static void run_pool(void (*f)(void)) {
   char *s = getenv("PML_WORKERS");
   int n = s ? atoi(s) : (int)sysconf(_SC_NPROCESSORS_ONLN);
   pthread_t *threads = malloc(n * sizeof(pthread_t));
-  for (int i = 1; i < n; i++) pthread_create(&threads[i], 0, worker, 0);
+  pthread_attr_t attr;   // room for the deep recursions
+  pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, (size_t)1 << 30);
+  for (int i = 1; i < n; i++) pthread_create(&threads[i], &attr, worker, 0);
   f();
   pthread_mutex_lock(&mutex);
   stopped = 1;

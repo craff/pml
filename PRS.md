@@ -74,13 +74,15 @@ In this order. Each one only shows its own changes, compared to its base.
 | 68 | [#115](https://github.com/craff/pml/pull/115) | Operations on the bits of the machine integers | `float/types` (#114) | +138 −2 |
 | 69 | [#116](https://github.com/craff/pml/pull/116) | Floating point numbers from and to strings | `int/bits` (#115) | +1200 −0 |
 | 70 | [#117](https://github.com/craff/pml/pull/117) | bench: the parallel programs of Sandmark with floating point numbers | `float/strings` (#116) | +409 −24 |
-| 71 | [#111](https://github.com/craff/pml/pull/111) | A lazy value may be applied without force | `master` | +18 −2 |
+| 71 | [#118](https://github.com/craff/pml/pull/118) | Un fil sans tâche attend un peu avant de s'endormir | `bench/sandmark-floats` (#117) | +31 −4 |
+| 72 | [#119](https://github.com/craff/pml/pull/119) | par_fold : compteur entier machine | `runtime/spin` (#118) | +8 −8 |
+| 73 | [#111](https://github.com/craff/pml/pull/111) | A lazy value may be applied without force | `master` | +18 −2 |
 
 ## Branches to delete
 
 No open PR uses them. Then `git fetch --prune` removes the local copies of their names.
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `float/axioms`.
 
 ## Local branches
 

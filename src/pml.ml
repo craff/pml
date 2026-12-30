@@ -93,6 +93,9 @@ let files =
     ; ( "--check-flow"
       , Arg.Set Flow.check
       , " check the flow graph of values during evaluation.")
+    ; ( "--temporal"
+      , Arg.Set Compile.temporal
+      , " with -c, print the records that can reuse the block of an older one.")
     ; ( "--flow-limit"
       , Arg.Set_int Flow.limit
       , Printf.sprintf "n bound for the search of the types in the flow graph \

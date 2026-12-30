@@ -1,0 +1,126 @@
+(** Evaluation of the intermediate language, where the records are written in the blocks
+    of older ones as {!module:Temporal} says. It checks that a field is never read after
+    it has been overwritten. *)
+
+open Ast
+open Ir
+module I = Map.Make(Int)
+
+type value =
+  | VUnit
+  | VCon of string * value
+  | VRec of record
+  | VFun of lam * env ref
+  | VLaz of lam * env ref * value option ref
+  | VSav of (value -> value)
+  | VRef of value ref           (** recursive value *)
+
+and record =
+  { node   : Flow.t
+  ; values : (int * value) list
+  ; seen   : (int * int) list   (** versions of the fields when it was built *)
+  ; block  : block }
+
+(** Number of times that each field was written, and the last record. *)
+and block =
+  { versions     : (int, int) Hashtbl.t
+  ; mutable last : record option }
+
+and env = value I.t
+
+type stats = { mutable built : int; mutable reused : int; mutable errors : int }
+
+exception Stop of string
+
+let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
+  let stats = { built = 0; reused = 0; errors = 0 } in
+  let globals = Hashtbl.create 101 in
+  let rec deref v = match v with VRef r -> deref !r | _ -> v in
+  let version b i = try Hashtbl.find b.versions i with Not_found -> 0 in
+  let build env v node values =
+    stats.built <- stats.built + 1;
+    let old = match reuse v with
+      | None   -> None
+      | Some r ->
+         match deref (I.find r.old.id env) with
+         | VRec o -> Some (o, r.changes)
+         | _      -> None
+    in
+    let block = match old with
+      | None       -> { versions = Hashtbl.create 3; last = None }
+      | Some (o,l) ->
+         stats.reused <- stats.reused + 1;
+         (match o.block.last with
+          | Some r when r == o -> ()
+          | _                  -> stats.errors <- stats.errors + 1);
+         List.iter (fun i -> Hashtbl.replace o.block.versions i (version o.block i + 1)) l;
+         o.block
+    in
+    let seen = List.map (fun (i,_) -> (i, version block i)) values in
+    let r = { node; values; seen; block } in
+    block.last <- Some r; VRec r
+  in
+  let rec glob g =
+    try Hashtbl.find globals g.gname with Not_found ->
+      let v = term I.empty g.gterm (fun v -> v) in
+      Hashtbl.add globals g.gname v; v
+
+  and valu env v = match v with
+    | Var x           -> I.find x.id env
+    | Glob g          -> glob g
+    | Unit            -> VUnit
+    | Lam l           ->
+       if l.laz = NoLz then VFun(l, ref env) else VLaz(l, ref env, ref None)
+    | Con(k,_,w)      ->
+       let c = match k with Flow.Con(_,c) -> c | _ -> "" in
+       VCon(c, match w with Some w -> valu env w | None -> VUnit)
+    | Rec(k,fs)       -> build env v k (List.map (fun (i,v) -> (i, valu env v)) fs)
+
+  and term : env -> term -> (value -> value) -> value = fun env t k -> match t with
+    | Valu v       -> k (valu env v)
+    | Let(x,t,u)   -> term env t (fun v -> term (I.add x.id v env) u k)
+    | Fix(x,v)     ->
+       let r = ref VUnit in
+       r := valu (I.add x.id (VRef r) env) v; k !r
+    | Save l       -> term (I.add l.arg.id (VSav k) env) l.body k
+    | Delm l       -> k (term env l.body (fun v -> v))
+    | Rest(x,t)    ->
+       term env t (fun v ->
+         match I.find x.id env with VSav k -> k v | _ -> raise (Stop "bad restore"))
+    | Prnt _       -> k VUnit
+    | Fail s       -> raise (Stop s)
+    | Proj(_,v,l)  ->
+       (match deref (valu env v) with
+        | VRec r ->
+           let i = Layout.field info.layout r.node l in
+           if version r.block i <> List.assoc i r.seen then stats.errors <- stats.errors + 1;
+           k (List.assoc i r.values)
+        | _      -> raise (Stop "bad projection"))
+    | Case(_,v,bs) ->
+       (match deref (valu env v) with
+        | VCon(c,v) ->
+           let (_,x,t) = List.find (fun (c',_,_) -> c = c') bs in
+           term (I.add x.id v env) t k
+        | _         -> raise (Stop "bad case"))
+    | Appl(t,args) ->
+       let rec eval args vs = match args with
+         | []       -> term env t (fun f -> apply f vs k)
+         | (_,u)::l -> term env u (fun v -> eval l (v::vs))
+       in
+       eval (List.rev args) []
+
+  and apply f vs k = match vs with
+    | []    -> k f
+    | v::vs ->
+       match deref f with
+       | VFun(l,env)   -> term (I.add l.arg.id v !env) l.body (fun f -> apply f vs k)
+       | VLaz(l,env,r) ->
+          let v = match !r with
+            | Some v -> v
+            | None   -> let v = term !env l.body (fun v -> v) in r := Some v; v
+          in
+          apply v vs k
+       | _             -> raise (Stop "bad application")
+  in
+  List.iter (fun g -> ignore (glob g)) (List.rev !(info.defs));
+  stats

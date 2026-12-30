@@ -1,0 +1,521 @@
+(** Which constructions of records can be written in the block of an older one ? The
+    fields that change must not be read after the construction.
+
+    The time of an instruction is the list of the calls that lead to it, with their
+    positions in their functions, and its own position. The lexicographic order on these
+    times is the order of the execution. If an old record is still read after the
+    construction, the times of these two instructions have a first difference: a variable
+    that contains the record has two uses, one that leads to the construction, and one that
+    leads to the projection. So we only have to compare the uses of a variable in the
+    execution of a function, and to propagate this information along the flow.
+
+    TEMPORAL.md explains this analysis, and compares it to other works. These times are the
+    computation addresses of Wand and Clinger, "Set constraints for destructive array update
+    optimization" (JFP 2001). The closest analysis is in Dimoulas and Wand, "The higher-order
+    aggregate update problem" (VMCAI 2009). *)
+
+open Ast
+open Ir
+
+module S = Set.Make(String)
+module M = Map.Make(String)
+module I = Map.Make(Int)
+
+(** A block for a record: its size, and the constructor written in the same block. *)
+type shape =
+  | Nothing
+  | Block of int * string option
+  | Other
+
+let join a b = match (a, b) with
+  | (Nothing, c) | (c, Nothing) -> c
+  | _                           -> if a = b then a else Other
+
+(** Why is a field read too late ? The use of a variable that leads to the
+    construction, and the one that leads to the projection. *)
+type why = Flow.loc * Flow.loc
+
+(** The values of a variable, of a field, or of the result of a function. *)
+type point =
+  { mutable uses   : use list    (** in the function that binds the variable *)
+  ; mutable next   : point list  (** where a field or a result goes *)
+  ; mutable born   : int
+  ; mutable origin : origin option (** field of a variable of the same function *)
+  ; mutable shape  : shape
+  (* fields read from this point, during the use that leads to it, or later *)
+  ; mutable now    : S.t
+  ; mutable later  : S.t
+  (* fields read during this use, whose value may be examined later *)
+  ; mutable kept   : S.t
+  (* fields read elsewhere after we get the value, and those read elsewhere before but
+     whose value may still be examined *)
+  ; mutable late   : why M.t
+  ; mutable others : S.t
+  ; mutable shared : string option (** we know nothing, for this reason *) }
+
+and origin =
+  { parent : point
+  ; field  : string
+  ; read   : use          (** of the parent *)
+  ; from   : point list }
+
+(** The uses are ordered by [at], if they are not in distinct branches. *)
+and use =
+  { fn      : fn           (** where it is *)
+  ; at      : int
+  ; branch  : (int * int) list
+  ; loc     : Flow.loc
+  ; reads   : (string * point list * point) list
+  (** projections: field, origin and destination of its value *)
+  ; writes  : (point * (string -> bool)) option
+  (** result of a construction in the same block, and the fields that do not change *)
+  ; call    : bool         (** the targets are the arguments of functions *)
+  ; targets : point list }
+
+(** Something that may capture the continuation, until [stop]. *)
+and event =
+  { time : int
+  ; path : (int * int) list
+  ; stop : int ref
+  ; what : [ `Save | `Call of fn list ] }
+
+and fn =
+  { params         : point list
+  ; result         : point
+  ; mutable events : event list
+  ; mutable saves  : bool }
+
+type construction =
+  { value  : valu
+  ; node   : Flow.t
+  ; con    : string option
+  ; fields : (int * valu) list
+  ; time   : int
+  ; path   : (int * int) list
+  ; env    : point I.t
+  ; fn     : fn
+  ; dest   : point }
+
+(** The old record, and the positions which change. *)
+type reuse = { old : var; changes : int list }
+
+type result =
+  | Reuse   of reuse
+  | Refused of string * why option
+  | Nothing_to_reuse
+
+let compatible p q = not (List.exists (fun (c,b) ->
+  match List.assoc_opt c q with Some b' -> b <> b' | None -> false) p)
+
+let write = "="
+
+(** {5 Points and uses of a program} *)
+
+let collect : info -> calls -> point list * construction list = fun info calls ->
+  let points = ref [] in
+  let constructions = ref [] in
+  let clock = ref 0 in
+  let tick () = incr clock; !clock in
+  let point () =
+    let p = { uses = []; next = []; born = tick (); origin = None; shape = Nothing
+            ; now = S.empty; later = S.empty; kept = S.empty
+            ; late = M.empty; others = S.empty; shared = None } in
+    points := p :: !points; p
+  in
+  let share p why = if p.shared = None then p.shared <- Some why in
+  let slots = Hashtbl.create 101 in
+  let slot k i =
+    try Hashtbl.find slots (k,i) with Not_found ->
+      let p = point () in Hashtbl.add slots (k,i) p; p
+  in
+  (* the records and constructors of each projection or case analysis *)
+  let sources = Hashtbl.create 101 in
+  let add k = List.iter (fun u -> Hashtbl.add sources u k) (info.users k) in
+  Hashtbl.iter (fun k () -> match k with
+    | Flow.Rec _ | Flow.Con _ -> add k
+    | _                       -> ()) info.live.nodes;
+  let functions = Hashtbl.create 101 in
+  let func l =
+    try Hashtbl.find functions l.arg.id with Not_found ->
+      let n = calls.arity l.node in
+      let params = List.init n (fun _ -> point ()) in
+      let f = { params; result = point (); events = []; saves = false } in
+      if l.laz <> NoLz then share f.result "result of a lazy value";
+      Hashtbl.add functions l.arg.id f; f
+  in
+  (* [q] has just been read from [p] *)
+  let set_origin p q =
+    let read = List.hd p.uses in
+    let (field, from, _) = List.find (fun (_,_,r) -> r == q) read.reads in
+    q.origin <- Some { parent = p; field; read; from }
+  in
+  let globals = Hashtbl.create 101 in
+  let use p u = p.uses <- u :: p.uses in
+  let flow fn at branch loc =
+    { fn; at; branch; loc; reads = []; writes = None; call = false; targets = [] }
+  in
+  let conts = Hashtbl.create 101 in
+  let rec glob g =
+    try Hashtbl.find globals g.gname with Not_found ->
+      let p = point () in
+      share p "global value";
+      Hashtbl.add globals g.gname p;
+      let fn = { params = []; result = p; events = []; saves = false } in
+      term fn I.empty [] (ref max_int) ("",0,0) p g.gterm; p
+
+  (* [at] is the time when the value goes to [dest] *)
+  and valu ?con fn env branch loc at dest v = match v with
+    | Var x           -> use (I.find x.id env) { (flow fn at branch loc) with targets = [dest] }
+    | Glob g          -> let p = glob g in p.next <- dest :: p.next
+    | Unit            -> dest.shape <- Other
+    | Con(_,_,None)   -> dest.shape <- Other
+    | Con(k,_,Some v) ->
+       let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
+       dest.shape <- Other;
+       valu ~con:c fn env branch loc at (slot k 0) v
+    | Rec(k,fields)   ->
+       let loc = match k with Flow.Rec l -> l | _ -> loc in
+       List.iter (fun (i,v) -> valu fn env branch loc at (slot k i) v) fields;
+       dest.shape <- join dest.shape (Block(Hashtbl.find info.layout.sizes k, con));
+       constructions := { value = v; node = k; con; fields; time = at; path = branch
+                        ; env; fn; dest } :: !constructions
+    | Lam l           ->
+       dest.shape <- Other;
+       let capture env' x =
+         let p = I.find x.id env in
+         if Hashtbl.mem conts x.id then I.add x.id p env' else
+           let q = point () in
+           share q "variable of a closure";
+           use p { (flow fn at branch loc) with targets = [q] };
+           I.add x.id q env'
+       in
+       let xs = remove [l.arg] (fvs_term l.body []) in
+       (* the constants are free variables too *)
+       let env' = List.fold_left capture env xs in
+       let f = func l in
+       let rec body env l ps = match (ps, l.body) with
+         | ([p]  , t)            -> (I.add l.arg.id p env, t)
+         | (p::ps, Valu(Lam l')) -> body (I.add l.arg.id p env) l' ps
+         | _                     -> assert false
+       in
+       let (env', t) = body env' l f.params in
+       term f env' [] (ref max_int) loc f.result t
+
+  (* [p] is only used in this function, after the evaluation of [t] *)
+  and bind fn env branch stop loc p t =
+    term fn env branch stop loc p t;
+    p.born <- tick ();
+    match t with
+    | Proj(_,Var y,_) -> set_origin (I.find y.id env) p
+    | _               -> ()
+
+  and term fn env branch stop loc dest t = match t with
+    | Valu v       -> valu fn env branch loc (tick ()) dest v
+    | Let(x,t,u)   ->
+       let p = point () in
+       bind fn env branch stop loc p t;
+       term fn (I.add x.id p env) branch stop loc dest u
+    | Fix(x,v)     ->
+       let p = point () in
+       share p "recursive value";
+       valu fn (I.add x.id p env) branch loc (tick ()) dest v
+    | Save l       ->
+       fn.events <- { time = tick (); path = branch; stop; what = `Save } :: fn.events;
+       Hashtbl.add conts l.arg.id ();
+       term fn (I.add l.arg.id dest env) branch stop loc dest l.body
+    | Delm l       ->
+       let stop = ref max_int in
+       term fn env branch stop loc dest l.body;
+       stop := tick ()
+    | Rest(x,t)    -> term fn env branch stop loc (I.find x.id env) t
+    | Prnt _
+    | Fail _       -> dest.shape <- Other
+    | Proj(k,v,l)  ->
+       let loc = match k with Flow.Prj(l,_) -> l | _ -> loc in
+       let from = List.map (fun r -> slot r (Layout.field info.layout r l))
+                    (Hashtbl.find_all sources k) in
+       read fn env branch loc v [(l, from, dest)]
+    | Case(k,v,bs) ->
+       let loc = match k with Flow.Cas l -> l | _ -> loc in
+       let cs = Hashtbl.find_all sources k in
+       let id = tick () in
+       let bs = List.mapi (fun i (c,x,t) -> (i, c, x, t, point ())) bs in
+       let fields (_,c,_,_,p) =
+         let named = function Flow.Con(_,c') -> c = c' | _ -> false in
+         (c ^ "[]", List.map (fun k -> slot k 0) (List.filter named cs), p)
+       in
+       read fn env branch loc v (List.map fields bs);
+       (match v with
+        | Var y -> List.iter (fun (_,_,_,_,p) -> set_origin (I.find y.id env) p) bs
+        | _     -> ());
+       let one (i,_,x,t,p) =
+         term fn (I.add x.id p env) ((id,i)::branch) stop loc dest t
+       in
+       List.iter one bs
+    | Appl(t,args) ->
+       (* the arguments are evaluated from right to left, then the function *)
+       let arg (k,u) acc = match u with
+         | Valu(Var x) -> (k, I.find x.id env) :: acc
+         | _           ->
+            let p = point () in
+            bind fn env branch stop loc p u; (k,p) :: acc
+       in
+       let args = List.fold_right arg args [] in
+       (match t with
+        | Valu(Var _) -> ()
+        | _           -> term fn env branch stop loc (point ()) t);
+       apply fn branch stop loc dest args
+
+  and read fn env branch loc v reads =
+    let p = match v with
+      | Var x -> I.find x.id env
+      | _     -> let p = point () in valu fn env branch loc (tick ()) p v; p
+    in
+    List.iter (fun (_,from,q) -> List.iter (fun r -> r.next <- q :: r.next) from) reads;
+    use p { (flow fn (tick ()) branch loc) with reads }
+
+  and apply fn branch stop loc dest args =
+    let k = fst (List.hd args) in
+    let loc = match k with Flow.App(l,_) -> l | _ -> loc in
+    match calls.arity k with
+    | exception Not_found -> ()
+    | n                   ->
+       let now = List.filteri (fun i _ -> i < n) args in
+       let later = List.filteri (fun i _ -> i >= n) args in
+       let fs = List.map func (calls.funs k) in
+       let at = tick () in
+       let give i (_,p) =
+         let targets = List.map (fun f -> List.nth f.params i) fs in
+         use p { (flow fn at branch loc) with call = true; targets }
+       in
+       List.iteri give now;
+       fn.events <- { time = at; path = branch; stop; what = `Call fs } :: fn.events;
+       let res = if later = [] then dest else point () in
+       List.iter (fun f -> f.result.next <- res :: f.result.next) fs;
+       if later <> [] then apply fn branch stop loc dest later
+  in
+  List.iter (fun g -> ignore (glob g)) !(info.defs);
+  (* functions that may capture the continuation of their caller *)
+  let changed = ref true in
+  let saves e = !(e.stop) = max_int && match e.what with
+    | `Save    -> true
+    | `Call fs -> List.exists (fun f -> f.saves) fs
+  in
+  let fn _ f =
+    if not f.saves && List.exists saves f.events then (f.saves <- true; changed := true)
+  in
+  while !changed do changed := false; Hashtbl.iter fn functions done;
+  (!points, !constructions)
+
+(** {5 Propagation} *)
+
+(** Fields read by a use, before its end and after. *)
+let read_now u =
+  let now = List.fold_left (fun s (l,_,_) -> S.add l s) S.empty u.reads in
+  let now = if u.writes = None then now else S.add write now in
+  if u.call then List.fold_left (fun s p -> S.union p.now s) now u.targets else now
+
+let read_later u =
+  let fn s p = S.union p.later (if u.call then s else S.union p.now s) in
+  List.fold_left fn S.empty u.targets
+
+let any p = S.union p.now p.later
+
+(** Fields read by [v] and whose value may still be examined at the time of [u], or after
+    the end of the function without [u]. *)
+let rec read_kept ?u v =
+  let fn s (l,_,q) =
+    let alive w =
+      let (possible, after) = match u with
+        | None   -> (true, false)
+        | Some u -> (compatible u.branch w.branch, w.at >= u.at)
+      in
+      possible
+      && (after || not (S.is_empty (read_later w) && S.is_empty (read_kept ?u w)))
+    in
+    let far = q.origin = None && not (S.is_empty (any q)) in
+    if far || List.exists alive q.uses then S.add l s else s
+  in
+  let s = List.fold_left fn S.empty v.reads in
+  if v.call then List.fold_left (fun s p -> S.union p.kept s) s v.targets else s
+
+let union_why = M.union (fun _ w _ -> Some w)
+
+(** Fields of a value of [p] read elsewhere after its use [u], and those with a value that
+    may still be examined after [u]. For a field of another variable, we also look at the
+    uses of this variable. *)
+let elsewhere : point -> use -> why M.t * S.t = fun p u ->
+  let add v l late = if M.mem l late then late else M.add l (u.loc, v.loc) late in
+  let rec view p skip =
+    let fn (late, others) v =
+      if v == skip || not (compatible u.branch v.branch) then (late, others) else
+        let after = read_later v in
+        if v.at < u.at then
+          (S.fold (add v) after late,
+           S.union others (S.union after (read_kept ~u v)))
+        else
+          let all = S.union (read_now v) after in
+          (S.fold (add v) all late, S.union all others)
+    in
+    let (late, others) = List.fold_left fn (p.late, p.others) p.uses in
+    match p.origin with
+    | None   -> (late, others)
+    | Some o ->
+       let (_, fs) = view o.parent o.read in
+       if not (S.mem o.field fs) then (late, others) else
+         let s = List.fold_left (fun s r -> S.union s (any r)) S.empty o.from in
+         (S.fold (add o.read) s late, S.union s others)
+  in
+  view p u
+
+(** Can the instructions before [u] be executed again after it, with the same value ? *)
+let replayed : point -> fn -> int -> (int * int) list -> bool =
+  fun p fn at branch ->
+  let test (e : event) =
+    p.born < e.time && e.time < at && at <= !(e.stop) && compatible e.path branch
+    && match e.what with `Save -> true | `Call fs -> List.exists (fun f -> f.saves) fs
+  in
+  List.exists test fn.events
+
+(** The sets only grow, so the number of steps is at most the number of fields for each
+    point. *)
+let propagate : point list -> unit = fun points ->
+  let changed = ref true in
+  let backward p =
+    let now = List.fold_left (fun s u -> S.union (read_now u) s) p.now p.uses in
+    let later = List.fold_left (fun s u -> S.union (read_later u) s) p.later p.uses in
+    let later = List.fold_left (fun s q -> S.union (any q) s) later p.next in
+    let kept = List.fold_left (fun s u -> S.union (read_kept u) s) p.kept p.uses in
+    if not (S.equal now p.now && S.equal later p.later && S.equal kept p.kept) then
+      (p.now <- now; p.later <- later; p.kept <- kept; changed := true)
+  in
+  while !changed do changed := false; List.iter backward points done;
+  let give q late others shared shape =
+    let late = union_why q.late late and others = S.union q.others others in
+    let shape = join q.shape shape in
+    if M.cardinal late > M.cardinal q.late || not (S.equal others q.others)
+       || shape <> q.shape || (q.shared = None && shared <> None) then
+      begin
+        q.late <- late; q.others <- others; q.shape <- shape;
+        if q.shared = None then q.shared <- shared;
+        changed := true
+      end
+  in
+  let forward p =
+    List.iter (fun q -> give q p.late p.others p.shared p.shape) p.next;
+    let fn u =
+      let (late, others) = elsewhere p u in
+      let shared = match p.shared with
+        | None when replayed p u.fn u.at u.branch -> Some "a continuation is saved before"
+        | s                      -> s
+      in
+      List.iter (fun q -> give q late others shared p.shape) u.targets;
+      let keep (q, same) =
+        give q (M.filter (fun l _ -> same l) late) S.empty shared Nothing
+      in
+      Option.iter keep u.writes;
+      let field (l,from,q) =
+        (* the same field may be read elsewhere: the other uses of [p] are examined
+           later if [q] has an origin *)
+        let others = if q.origin = None then others else p.others in
+        let s = if S.mem l others then
+            List.fold_left (fun s r -> S.union s (any r)) S.empty from
+          else S.empty
+        in
+        give q (M.of_seq (Seq.map (fun l -> (l, (u.loc, u.loc))) (S.to_seq s))) s shared
+          Nothing
+      in
+      List.iter field u.reads
+    in
+    List.iter fn p.uses
+  in
+  changed := true;
+  while !changed do changed := false; List.iter forward points done
+
+(** {5 Choice of the old records} *)
+
+let analyse : info -> calls -> (construction * result) list = fun info calls ->
+  let (points, constructions) = collect info calls in
+  propagate points;
+  (* a use of [p] to write the record in its block *)
+  let changed c changes l =
+    l <> write && l.[String.length l - 1] <> ']'
+    && List.mem (Layout.field info.layout c.node l) changes
+  in
+  let use c p changes =
+    let same l = l <> write && not (changed c changes l) in
+    let loc = match c.node with Flow.Rec l -> l | _ -> ("",0,0) in
+    { fn = c.fn; at = c.time; branch = c.path; loc; reads = []; writes = Some (c.dest, same)
+    ; call = false; targets = [] }
+  in
+  let changes c p =
+    let same (i,v) = match v with
+      | Var x ->
+         (match (try (I.find x.id c.env).origin with Not_found -> None) with
+          | Some o     -> o.parent == p && Layout.field info.layout c.node o.field = i
+          | None       -> false)
+      | _     -> false
+    in
+    List.map fst (List.filter (fun f -> not (same f)) c.fields)
+  in
+  let test c p u changes =
+    match p.shared with
+    | Some s                                -> Refused(s, None)
+    | None when replayed p c.fn c.time c.path ->
+       Refused("a continuation is saved before", None)
+    | None                                  ->
+       let late = fst (elsewhere p u) in
+       let bad l _ = l = write || changed c changes l in
+       match M.choose_opt (M.filter bad late) with
+       | Some (l,w) -> Refused(l, Some w)
+       | None       -> Nothing_to_reuse
+  in
+  let size c = Block(Hashtbl.find info.layout.sizes c.node, c.con) in
+  let names = Hashtbl.create 101 in
+  let rec valu v = match v with
+    | Lam l           -> Hashtbl.replace names l.arg.id l.arg; term l.body
+    | Con(_,_,Some v) -> valu v
+    | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
+    | _               -> ()
+  and term t = match t with
+    | Valu v | Proj(_,v,_)  -> valu v
+    | Fix(_,v)              -> valu v
+    | Appl(t,l)             -> term t; List.iter (fun (_,u) -> term u) l
+    | Let(x,t,u)            -> Hashtbl.replace names x.id x; term t; term u
+    | Save l | Delm l       -> term l.body
+    | Rest(_,t)             -> term t
+    | Case(_,v,l)           ->
+       valu v; List.iter (fun (_,x,t) -> Hashtbl.replace names x.id x; term t) l
+    | Prnt _ | Fail _       -> ()
+  in
+  List.iter (fun g -> term g.gterm) !(info.defs);
+  (* first choose the old record with the smallest number of changes, then test it with
+     the other constructions that write in a block *)
+  let choose c =
+    let fn id p acc =
+      let read = List.exists (fun u -> u.reads <> [] && u.at < c.time) p.uses in
+      if p.shape <> size c || not read then acc else
+        let changes = changes c p in
+        (id, p, changes, test c p (use c p changes) changes) :: acc
+    in
+    let all = I.fold fn c.env [] in
+    let order (_,_,c1,r1) (_,_,c2,r2) =
+      compare (r1 <> Nothing_to_reuse, List.length c1)
+        (r2 <> Nothing_to_reuse, List.length c2)
+    in
+    match List.sort order all with
+    | []                -> (c, Nothing_to_reuse, None)
+    | (id,p,l,Nothing_to_reuse)::_ ->
+       let u = use c p l in
+       p.uses <- u :: p.uses;
+       (c, Reuse { old = Hashtbl.find names id; changes = l }, Some (p,u))
+    | (_,_,_,r)::_      -> (c, r, None)
+  in
+  let chosen = List.map choose constructions in
+  propagate points;
+  let check (c, r, u) = match (r, u) with
+    | (Reuse { changes; _ }, Some (p,u)) ->
+       (match test c p u changes with Nothing_to_reuse -> (c, r) | r -> (c, r))
+    | _                                  -> (c, r)
+  in
+  List.map check chosen

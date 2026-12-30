@@ -81,6 +81,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 75 | [#121](https://github.com/craff/pml/pull/121) | Résultat faux avec un seul fil : lire l'en-tête de la dernière copie d'un bloc | `bench/par-fold-counter` (#119) | +43 −21 |
 | 76 | [#122](https://github.com/craff/pml/pull/122) | Flottants : axiomes, et l'erreur d'une addition est un flottant | `fix/moved-headers` (#121) | +796 −0 |
 | 77 | [#123](https://github.com/craff/pml/pull/123) | Fast2Sum et 2Sum, avec leur preuve | `float/axioms` (#122) | +786 −4 |
+| 78 | [#124](https://github.com/craff/pml/pull/124) | LU parallèle = LU séquentielle, au bit près | `float/two-sum` (#123) | +447 −17 |
 
 ## Branches to delete
 

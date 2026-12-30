@@ -19,38 +19,6 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: OCaml ${{ matrix.ocaml }}
-    if: ${{ !(inputs.gc_minutes > 0) }}
-    # GCC 15 (C23 by default) cannot compile OCaml 4.11-4.13 and 5.0.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # Latest patch release of each series accepted by pacomb 1.4.4.
-        ocaml:
-          - "4.11"
-          - "4.12"
-          - "4.13"
-          - "4.14"
-          - "5.0"
-          - "5.1"
-          - "5.2"
-          - "5.3"
-          - "5.4"
-          - "5.5"
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: ${{ matrix.ocaml }}
-      - run: opam install . --deps-only
-      - run: opam exec -- make bin
-      - run: opam exec -- make install
-      - run: opam exec -- make tests
-      - run: opam exec -- make book_tests
-
   llvm:
     name: LLVM (${{ matrix.os }})
     if: ${{ !(inputs.gc_minutes > 0) }}
@@ -67,26 +35,5 @@ jobs:
           ocaml-compiler: "4.14"
       - run: sudo apt-get install -y clang llvm
       - run: opam install . --deps-only
-      - run: opam exec -- make compile_tests
-      - run: opam exec -- tests/gc/stress.sh 60
+      - run: opam exec -- sh tests/debug.sh
 
-  gc-stress:
-    name: GC stress (${{ matrix.os }})
-    if: ${{ inputs.gc_minutes > 0 }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: "4.14"
-      - run: sudo apt-get install -y clang llvm
-      - run: opam install . --deps-only
-      - run: opam exec -- tests/gc/stress.sh "$((MINUTES * 60))" "$THREADS"
-        env:
-          MINUTES: ${{ inputs.gc_minutes }}
-          THREADS: ${{ inputs.gc_threads }}

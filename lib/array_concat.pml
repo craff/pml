@@ -1,118 +1,108 @@
-// Concatenation and extraction: a new array is filled by copies of regions.
+// Extraction and concatenation: new arrays that are filled by copies, for all the types of indexes.
 include lib.bool
-include lib.nat
-include lib.nat_proofs
 include lib.uint64
 include lib.uint64_proofs
 include lib.uint64_order
+include lib.uint64_rec
 include lib.array
-include lib.array_region
+include lib.index
 include lib.array_blit
+include lib.array_fill
 
-// A whole array which is not empty.
-val fits_all : ∀lo hi∈uint64, lo ≤ hi ⇒ fits⟨lo,lo,hi - lo,hi⟩ =
-  fun lo hi h { use sub_add hi lo; use add_comm (hi - lo) lo; use leq_refl64 lo; use leq_refl64 hi; qed }
+open blit_bounds blit_other blit_get
+// The indexes of a region are in the array.
+val region_inside : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d m∈uint64, fits⟨ix,t,p,d⟩ ⇒ m ≤ d ⇒
+    inside t (ix.shift p m) = fun ix t p d m h1 h2 {
+  let hi = array_max t; use leq_trans64 m d (ix.dist p hi) {} {}; let s = index_shift ix p hi m {} {};
+  let q = ix.shift p m; use s.below; use s.above; use ix.bounds t q;
+  use index_trans ix (array_min t) p q {} {}; qed }
 
-val zero_leq64 : ∀x∈uint64, 0u64 ≤ x =
-  fun x { use to_nat_zero; use leq_nat 0u64 x; use zero_leq (to_nat x); qed }
+// Any index of [r] is in the copied region: the elements are the ones of [t].
+val copied : ∀i a, ∀ix∈indexes⟨i⟩, ∀r∈array⟨i,any⟩, ∀t∈array⟨i,a⟩, ∀p q k∈i, ∀d∈uint64,
+    ∀h1∈fits⟨ix,t,p,d⟩, ∀h2∈fits⟨ix,r,q,d⟩, inside r k ⇒ in_region ix q d k ⇒
+    ∃x, x∈(a | x ≡ array_get (blit ix ix r t (sized d) p q {} {}) k) = fun ix r t p q k d h1 h2 h3 h4 {
+  let m = ix.dist q k; use region_inside ix t p d m {} {};
+  use blit_get ix ix r t (sized d) p q {} {} k {}; array_get t (ix.shift p m) }
 
 //// Extraction //////////////////////////////////////////////////////////////
 
-// The [d + 1] elements from the index [p]. The first index of the result is 0.
-val region : ∀a, ∀t∈array⟨uint64,a⟩, ∀p d∈uint64, fits⟨array_min t,p,d,array_max t⟩ ⇒
-    array⟨uint64,a⟩ =
-  fun t p d h {
-    let a such that t : array⟨uint64,a⟩;
-    let r0 = array_new t 0u64 d;
-    use zero_leq64 d; use min_new t 0u64 d {}; use max_new t 0u64 d {};
-    use add_zero d; use add_comm d 0u64; use leq_refl64 d; use leq_refl64 0u64;
-    let n = to_nat d;
-    let r = blit r0 t n d p 0u64 {} {} {};
-    use blit_bounds r0 t n d p 0u64 {} {} {};
-    let lo = array_min r; let hi = array_max r;
-    use eq_equal lo 0u64 {}; use eq_equal hi d {};
-    let g : filled⟨a,r⟩ = fun k {
-      use inside_law r k; use zero_leq64 k;
-      use blit_get r0 t n d p 0u64 {} {} {} k {} {};
-      use add_zero k; use add_sub k 0u64;
-      use add_comm p d; use add_sub d p;
-      use shift_leq p (p + d) k {} {};
-      let i = p + k;
-      use leq_trans64 (array_min t) p i {} {}; use leq_trans64 i (p + d) (array_max t) {} {};
-      use inside_law t i;
-      array_get t i
-    };
-    array_filled r {} g
-  }
+// The [d + 1] elements from the index [p], with the indexes from [q] to [e].
+val region : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, fits⟨ix,t,p,d⟩ ⇒
+    ∀q e∈i, ix.leq q e ⇒ ix.dist q e ≡ d ⇒ array⟨i,a⟩ = fun ix t p d h q e h1 h2 {
+  let i such that ix : indexes⟨i⟩; let a such that t : array⟨i,a⟩;
+  let r0 = ix.new t q e; let b = new_bounds ix t q e {}; use b.min; use b.max;
+  use index_refl ix q; use leq_refl64 d;
+  let r = blit ix ix r0 t (sized d) p q {} {};
+  let c = blit_bounds ix ix r0 t (sized d) p q {} {}; use c.min; use c.max;
+  let g : filled⟨i,a,r⟩ = fun k {
+    use ix.bounds r k; use ix.bounds r0 k; use dist_leq ix q e k {} {};
+    copied ix r0 t p q k d {} {} {} {} };
+  array_filled ix r {} g
+}
 
-// The elements with an index between [i] and [j], if they exist.
-val array_sub : ∀a, array⟨uint64,a⟩ ⇒ uint64 ⇒ uint64 ⇒ array⟨uint64,a⟩ = fun t i j {
+// The elements with an index between [i] and [j], if they exist. The first index of the result is [q],
+// and it is empty if there are not enough indexes after it.
+val array_sub : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ i ⇒ i ⇒ i ⇒ array⟨i,a⟩ = fun ix t i j q {
   let first = array_min t; let last = array_max t;
-  let lo : uint64 = if first ≤ i { i } else { first };
-  let hi : uint64 = if j ≤ last { j } else { last };
-  if lo ≤ hi { if first ≤ lo && hi ≤ last {
-    let d = hi - lo;
-    use fits_all lo hi {}; use leq_trans64 (lo + d) hi last {} {};
-    region t lo d {}
-  } else { [||] } } else { [||] }
+  let lo = if ix.leq first i { i } else { first };
+  let hi = if ix.leq j last { j } else { last };
+  if (ix.leq first lo && ix.leq lo last) && (ix.leq lo hi && ix.leq hi last) {
+    let d = ix.dist lo hi;
+    if d ≤ ix.dist q ix.last {
+      use ix.top q; let s = index_shift ix q ix.last d {} {}; use s.below; use s.dist;
+      use dist_leq ix lo last hi {} {};
+      region ix t lo d {} q (ix.shift q d) {} {}
+    } else { array_empty ix }
+  } else { array_empty ix }
 }
 
 //// Concatenation ///////////////////////////////////////////////////////////
 
 // The first index of the second array is [q], and [e] is the last one of the result.
-val append : ∀a, ∀t u∈array⟨uint64,a⟩, ∀q d e∈uint64,
-    array_min t ≤ array_max t ⇒ q ≡ array_max t + 1u64 ⇒ array_max t < q ⇒
-    fits⟨array_min u,array_min u,d,array_max u⟩ ⇒ e ≡ q + d ⇒ q ≤ e ⇒ array⟨uint64,a⟩ =
-  fun t u q d e h1 h2 h3 h4 h5 h6 {
-    let a such that t : array⟨uint64,a⟩;
-    let lo = array_min t; let last = array_max t; let p = array_min u;
-    use fits_all lo last {}; let c = last - lo; use sub_add last lo; use add_comm c lo;
-    use lt_leq last q {}; use leq_trans64 lo last q {} {};
-    use leq_trans64 last q e {} {}; use leq_trans64 lo last e {} {}; use leq_refl64 e;
-    let r0 = array_new t lo e; use min_new t lo e {}; use max_new t lo e {};
-    let m = to_nat c;
-    let r1 = blit r0 t m c lo lo {} {} {};
-    use blit_bounds r0 t m c lo lo {} {} {};
-    let lo1 = array_min r1; let hi1 = array_max r1;
-    use eq_equal lo1 lo {}; use eq_equal hi1 e {};
-    let n = to_nat d;
-    let r = blit r1 u n d p q {} {} {};
-    use blit_bounds r1 u n d p q {} {} {};
-    let lo2 = array_min r; let hi2 = array_max r;
-    use eq_equal lo2 lo {}; use eq_equal hi2 e {};
-    let g : filled⟨a,r⟩ = fun k {
-      use inside_law r k; use inside_law r1 k;
-      if k ≤ last {
-        use leq_lt_trans64 k last q {} {}; use lt_not_leq64 k q {};
-        use blit_other r1 u n d p q {} {} {} k {};
-        use blit_get r0 t m c lo lo {} {} {} k {} {};
-        use sub_add k lo; use add_comm lo (k - lo);
-        use inside_law t k;
-        array_get t k
-      } else {
-        use not_leq_lt last k {}; use next_index last k {};
-        use blit_get r1 u n d p q {} {} {} k {} {};
-        use distance_leq q d k {} {};
-        let j = k - q;
-        use add_comm p d; use add_sub d p;
-        use shift_leq p (p + d) j {} {};
-        use leq_trans64 (p + j) (p + d) (array_max u) {} {};
-        use inside_law u (p + j);
-        array_get u (p + j)
-      }
-    };
-    array_filled r {} g
-  }
+type after⟨ix:τ,t:τ,q:τ,d:τ,e:τ⟩ = { next : q ≡ ix.shift (array_max t) 1u64 ; code : ix.code q ≡ ix.code (array_max t) + 1u64
+  ; below : ix.leq (array_max t) q ; apart : ix.leq q (array_max t) ≡ false ; last : ix.leq q e ; size : ix.dist q e ≡ d }
+val append : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, ∀q e∈i, ∀d∈uint64, ix.leq (array_min t) (array_max t) ⇒
+    fits⟨ix,u,array_min u,d⟩ ⇒ after⟨ix,t,q,d,e⟩ ⇒ array⟨i,a⟩ = fun ix t u q e d h1 h2 h {
+  let i such that ix : indexes⟨i⟩; let a such that t : array⟨i,a⟩;
+  let lo = array_min t; let last = array_max t; let p = array_min u; let c = ix.dist lo last;
+  use h.below; use h.apart; use h.last; use h.size; use h.next;
+  use index_refl ix lo; use index_refl ix q; use leq_refl64 c; use leq_refl64 d;
+  use index_trans ix lo last q {} {}; use index_trans ix last q e {} {}; use index_trans ix lo q e {} {};
+  use dist_leq ix lo e last {} {};
+  let r0 = ix.new t lo e; let b0 = new_bounds ix t lo e {}; use b0.min; use b0.max;
+  let r1 = blit ix ix r0 t (sized c) lo lo {} {};
+  let b1 = blit_bounds ix ix r0 t (sized c) lo lo {} {}; use b1.min; use b1.max;
+  let r = blit ix ix r1 u (sized d) p q {} {};
+  let b2 = blit_bounds ix ix r1 u (sized d) p q {} {}; use b2.min; use b2.max;
+  let g : filled⟨i,a,r⟩ = fun k {
+    use ix.bounds r k; use ix.bounds r0 k; use ix.bounds r1 k;
+    if ix.leq k last {
+      if ix.leq q k { use index_trans ix q k last {} {}; ✂ } else {
+        use blit_other ix ix r1 u (sized d) p q {} {} k {}; use dist_leq ix lo last k {} {};
+        copied ix r0 t lo lo k c {} {} {} {} }
+    } else {
+      use index_total ix k last {}; use index_next_leq ix last k {}; use dist_leq ix q e k {} {};
+      copied ix r1 u p q k d {} {} {} {} }
+  };
+  array_filled ix r {} g
+}
 
 // The elements of [t] keep their indexes, and the ones of [u] are after them. If there are
 // more elements than indexes, the result is [t].
-val array_concat : ∀a, array⟨uint64,a⟩ ⇒ array⟨uint64,a⟩ ⇒ array⟨uint64,a⟩ = fun t u {
+val array_concat : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ = fun ix t u {
   let last = array_max t; let p = array_min u; let hi = array_max u;
-  if array_min t ≤ last {
-    if p ≤ hi {
-      let q = last + 1u64; let d = hi - p; let e = q + d;
-      use fits_all p hi {};
-      if last < q { if q ≤ e { append t u q d e {} {} {} {} {} {} } else { t } } else { t }
+  if ix.leq (array_min t) last {
+    if ix.leq p hi {
+      if ix.leq ix.last last { t } else {
+        use ix.top last; let s = index_step ix last ix.last {} {}; let a = next_apart ix last ix.last {} {};
+        let q = ix.shift last 1u64; let d = ix.dist p hi;
+        if d ≤ ix.dist q ix.last {
+          let m = index_shift ix q ix.last d {} {}; use index_refl ix p; use leq_refl64 d;
+          append ix t u q (ix.shift q d) d {} {}
+            { next = {}, code = s.code, below = s.below, apart = a, last = m.below, size = m.dist }
+        } else { t }
+      }
     } else { t }
   } else { u }
 }
+close region append copied blit_bounds blit_other blit_get

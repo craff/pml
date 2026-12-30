@@ -13,18 +13,12 @@ include lib.array_part
 include lib.vector
 include lib.matrix
 
-val same64 : ∀x∈uint64, x =? x = fun x { use eq_nat x x; use compare_refl (to_nat x); qed }
-val nat_eq_compare : ∀m n∈nat, nat_eq m n ⇒ compare m n ≡ Eq =
-  fun m n h { case compare m n { Ls → ✂ | Eq → qed | Gr → ✂ } }
-val equal64 : ∀x y∈uint64, x =? y ⇒ x ≡ y = fun x y h {
-  use eq_nat x y; use nat_eq_compare (to_nat x) (to_nat y) {};
-  use compare_eq (to_nat x) (to_nat y) {}; use to_nat_inj x y {}; qed }
 val lt_absurd64 : ∀a, ∀x y∈uint64, x < y ⇒ y ≤ x ⇒ a = fun x y h1 h2 { use lt_not_leq64 x y {}; ✂ }
 val lt_different : ∀x y∈uint64, x < y ⇒ x ≡ y ⇒ ∀b, b = fun x y h e { use leq_refl64 x; lt_absurd64 x y {} {} }
 val not_lt_leq : ∀x y∈uint64, (x < y) ≡ false ⇒ y ≤ x = fun x y h {
   if y ≤ x { qed } else { use not_leq_lt x y {}; ✂ } }
 val strict : ∀x y∈uint64, x ≤ y ⇒ (y =? x) ≡ false ⇒ x < y = fun x y h e {
-  if y ≤ x { use leq_anti64 x y {} {}; use same64 x; ✂ } else { not_leq_lt x y {} } }
+  if y ≤ x { use leq_anti64 x y {} {}; use eq_refl64 x; ✂ } else { not_leq_lt x y {} } }
 
 //// Vectors //////////////////////////////////////////////////////////////////
 
@@ -82,26 +76,26 @@ val rec change_row_law : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, ∀f∈(upto�
     use add_comm p j; use add_sub j p; use leq_refl64 x0; use inside_bounds lo hi t' q {} {}; use get_part t' q; let v' = part_get t' q;
     case k {
       0u64     →
-        use equal64 n 0u64 {}; use add_zero j0; show j ≡ j0;
-        if q =? x0 { use equal64 q x0 {}; use part_same t x0 x;
+        use eq_equal n 0u64 {}; use add_zero j0; show j ≡ j0;
+        if q =? x0 { use eq_equal q x0 {}; use part_same t x0 x;
           show q - p ≡ j; show x ≡ f (q - p) (array_get t q);
           show q ≤ x0; show p + j0 ≤ q; show in_columns p j0 n q ≡ true;
           show array_get t' q ≡ x;
           show change_row m j0 f lo hi t p {} h2 k {} ≡ t'; qed } else {
-          use part_other t x0 x q (fun e { use same64 q; ✂ });
-          if x0 ≤ q { if q ≤ x0 { use leq_anti64 q x0 {} {}; use same64 q; ✂ } else { qed } } else { qed }
+          use part_other t x0 x q (fun e { use eq_refl64 q; ✂ });
+          if x0 ≤ q { if q ≤ x0 { use leq_anti64 q x0 {} {}; use eq_refl64 q; ✂ } else { qed } } else { qed }
         }
       l + 1u64 →
         use pred_leq n (m - j0) {} {};
         let e = previous_cell p j0 n {} {} {}; use e.eq; use e.lt; let x1 = p + (j0 + l.int);
         use change_row_law m j0 f lo hi t' p {} h2 l {} q;
         if q =? x0 {
-          use equal64 q x0 {}; use part_same t x0 x; use lt_not_leq64 x1 x0 {};
+          use eq_equal q x0 {}; use part_same t x0 x; use lt_not_leq64 x1 x0 {};
           use leq_first p j0 n {} {}; qed
         } else {
-          use part_other t x0 x q (fun e { use same64 q; ✂ });
+          use part_other t x0 x q (fun e { use eq_refl64 q; ✂ });
           if q ≤ x1 { use lt_leq x1 x0 {}; use leq_trans64 q x1 x0 {} {}; qed } else {
-            if q ≤ x0 { use next_leq x1 q {} {}; use leq_anti64 q x0 {} {}; use same64 q; ✂ } else { qed }
+            if q ≤ x0 { use next_leq x1 q {} {}; use leq_anti64 q x0 {} {}; use eq_refl64 q; ✂ } else { qed }
           }
         }
     }
@@ -171,7 +165,7 @@ val one_row_law : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀j0∈upto⟨m⟩,
     use row_leq n m i0 k {} {} {}; use change_row_law m j0 g lo hi t p {} h2 (sized w) {} q;
     use sub_add m j0; use add_comm j0 w; use leq_refl64 k; use leq_refl64 i;
     use cell_leq n m k k m {} {} {} {}; use between_columns p m j0 j {} {} {};
-    if i =? k { use equal64 i k {}; use add_comm p j; use add_sub j p; qed } else {
+    if i =? k { use eq_equal i k {}; use add_comm p j; use add_sub j p; qed } else {
       if i < k {
         // [q] is before the row
         use rows_apart n m i k j {} {} {} {}; use cell_leq n m k k j0 {} {} {} {};
@@ -198,21 +192,21 @@ val rec change_rows_law : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀j0∈upto
     use one_row_law n m {} j0 fk i1 i0 t k g i j; use leq_refl64 k;
     case d {
       0u64     →
-        use equal64 e 0u64 {}; use add_zero i0;
-        if i =? k { use equal64 i k {};
+        use eq_equal e 0u64 {}; use add_zero i0;
+        if i =? k { use eq_equal i k {};
           show array_get t1 q ≡ (if j0 ≤ j { f i j x } else { x });
           qed } else {
-          if i ≤ k { use leq_anti64 i k {} {}; use same64 i; ✂ } else { qed } }
+          if i ≤ k { use leq_anti64 i k {} {}; use eq_refl64 i; ✂ } else { qed } }
       l + 1u64 →
         use pred_leq e (i1 - i0) {} {};
         use change_rows_law n m {} j0 f i1 i0 t1 l {} i j;
         let k1 = i0 + l.int; use sub_add e 1u64; use add_assoc i0 l.int 1u64;
         use previous_index i0 e {} {}; use lt_not_leq64 k1 k {};
         let x1 = old_cell n m {} i1 i0 t1 i j;
-        if i =? k { use equal64 i k {}; show x1 ≡ (if j0 ≤ j { f i j x } else { x }); qed } else {
+        if i =? k { use eq_equal i k {}; show x1 ≡ (if j0 ≤ j { f i j x } else { x }); qed } else {
           show x1 ≡ x;
           if i ≤ k1 { use lt_leq k1 k {}; use leq_trans64 i k1 k {} {}; qed } else {
-            if i ≤ k { use next_leq k1 i {} {}; use leq_anti64 i k {} {}; use same64 i; ✂ } else { qed }
+            if i ≤ k { use next_leq k1 i {} {}; use leq_anti64 i k {} {}; use eq_refl64 i; ✂ } else { qed }
           }
         }
     }

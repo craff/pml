@@ -26,13 +26,6 @@ val rec slice : ∀a, a ⇒ array⟨uint64,a⟩ ⇒ uint64 ⇒ nat ⇒ list⟨a�
   case n { Zero → [] | S[n] → cell d t p :: slice d t (p + 1u64) n }
 }
 
-val eq_refl64 : ∀x∈uint64, x =? x = fun x {
-  use eq_nat x x; use compare_refl (to_nat x); qed }
-val nat_eq_compare : ∀m n∈nat, nat_eq m n ⇒ compare m n ≡ Eq =
-  fun m n h { case compare m n { Ls → ✂ | Eq → qed | Gr → ✂ } }
-val eq_equal : ∀x y∈uint64, x =? y ⇒ x ≡ y = fun x y h {
-  use eq_nat x y; use nat_eq_compare (to_nat x) (to_nat y) {};
-  use compare_eq (to_nat x) (to_nat y) {}; use to_nat_inj x y {}; qed }
 val eq_sym64 : ∀x y∈uint64, (x =? y) ≡ (y =? x) = fun x y {
   use eq_refl64 x; use eq_refl64 y;
   if x =? y { use eq_equal x y {}; qed } else {

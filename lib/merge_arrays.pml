@@ -7,9 +7,33 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.array
 include lib.array_region
-include lib.array_blit
-include lib.array_concat
 include lib.array_part
+
+//// Regions between two bounds //////////////////////////////////////////////
+
+type fits⟨lo:τ,p:τ,d:τ,hi:τ⟩ = ((lo ≤ p && p ≤ p + d) && p + d ≤ hi) ≡ true
+
+val fits_first : ∀a, ∀t∈array⟨uint64,a⟩, ∀p d∈uint64,
+    fits⟨array_min t,p,d,array_max t⟩ ⇒ inside t p =
+  fun t p d h { use leq_trans64 p (p + d) (array_max t) {} {}; use inside_law t p; qed }
+
+val not_zero : ∀d∈uint64, (d =? 0u64) ≡ false ⇒ 1u64 ≤ d =
+  fun d h {
+    use to_nat_zero; use to_nat_one; use eq_nat d 0u64; use leq_nat 1u64 d;
+    case to_nat d { Zero → ✂ | S[n] → use zero_leq n; qed } }
+
+val fits_next : ∀lo p d hi∈uint64, (d =? 0u64) ≡ false ⇒ fits⟨lo,p,d,hi⟩ ⇒
+    fits⟨lo,p + 1u64,d - 1u64,hi⟩ =
+  fun lo p d hi h1 h2 {
+    use not_zero d {}; use add_comm p d; use add_sub d p; let e = p + d;
+    use shift_leq p e 1u64 {} {}; use leq_trans64 lo p (p + 1u64) {} {};
+    use add_sub_assoc p 1u64 d; qed }
+
+// A whole array which is not empty.
+val fits_all : ∀lo hi∈uint64, lo ≤ hi ⇒ fits⟨lo,lo,hi - lo,hi⟩ =
+  fun lo hi h { use sub_add hi lo; use add_comm (hi - lo) lo; use leq_refl64 lo; use leq_refl64 hi; qed }
+
+//// Merge ///////////////////////////////////////////////////////////////////
 
 // The next element is the one of [s] at [i], or the one of [t] at [j]?
 val first_is : ∀a, (a ⇒ a ⇒ bool) ⇒ array⟨uint64,a⟩ ⇒ array⟨uint64,a⟩ ⇒ uint64 ⇒ uint64 ⇒ bool =

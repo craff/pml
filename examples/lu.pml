@@ -69,7 +69,7 @@ val lu_step_cells : ∀d n∈uint64, ∀k∈upto⟨n⟩, ∀t∈square⟨float64
   let rj = matrix_get n n t k j; let rk = matrix_get n n t k k; let ck = matrix_get n n t i k; let q = ck /ᶠ rk;
   show vector_get n row j ≡ rj; show vector_get n row k ≡ rk; show vector_get n factors i ≡ q;
   use leq_refl64 k;
-  if j =? k { use equal64 j k {}; qed } else { qed }
+  if j =? k { use eq_equal j k {}; qed } else { qed }
 }
 
 // The composition of functions which are equal.

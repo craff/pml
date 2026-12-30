@@ -20,10 +20,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 12 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 13 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
 | 14 | [#44](https://github.com/craff/pml/pull/44) | ✅ merge | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
-| 15 | [#46](https://github.com/craff/pml/pull/46) |  | Entiers machine : uint64 dans le noyau et l'interprète | `compiler/pure-calls` (#44) | +635 −19 |
-| 16 | [#47](https://github.com/craff/pml/pull/47) |  | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
-| 17 | [#48](https://github.com/craff/pml/pull/48) |  | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
-| 18 | [#49](https://github.com/craff/pml/pull/49) |  | Champs bruts pour les entiers machine | `compiler/header` (#48) | +333 −66 |
+| 15 | [#46](https://github.com/craff/pml/pull/46) | ✅ merge | Entiers machine : uint64 dans le noyau et l'interprète | `compiler/pure-calls` (#44) | +635 −19 |
+| 16 | [#47](https://github.com/craff/pml/pull/47) | ✅ merge | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
+| 17 | [#48](https://github.com/craff/pml/pull/48) | ✅ merge | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
+| 18 | [#49](https://github.com/craff/pml/pull/49) | ✅ merge | Champs bruts pour les entiers machine | `compiler/header` (#48) | +333 −66 |
 | 19 | [#50](https://github.com/craff/pml/pull/50) |  | Arguments et résultats bruts pour les entiers machine | `compiler/raw-fields` (#49) | +260 −97 |
 | 20 | [#51](https://github.com/craff/pml/pull/51) |  | Entiers bruts dans le code polymorphe : deux registres et un masque | `compiler/raw-args` (#50) | +624 −238 |
 | 21 | [#52](https://github.com/craff/pml/pull/52) |  | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
@@ -112,6 +112,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 104 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
 | 105 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
 | 106 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
+| 107 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
+| 108 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
 
 ## Reviews
 
@@ -119,6 +121,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#41** ✅ merge: The clock of the axiom of choice becomes a global variable changed by an atomic operation; the changes in the runtime and the flow graph were read, and direct uses of χ give the same numbers as the interpreter.
 - **#43** ✅ merge: Erases unused variables that call no function, tests with one possible branch, and records with one live field; hidden prints, updates of such records and constructors with a record gave the same results as the interpreter.
 - **#44** ✅ merge: Erases the calls without effect whose result is not used. The review found that a call which reads the clock was erased too: corrected in #152.
+- **#46** ✅ merge: Adds uint64 to the kernel and the interpreter; every law of lib/uint64.pml was read against wrap-around and division by zero, about 20 small programs with extreme values were run (bad constants, division by zero, loops that wrap are refused), and no false proof was found. Know only that `axiom` accepts any equation, even `true ≡ false`, without a warning; `--axioms` shows it.
+- **#47** ✅ merge: Compiles uint64; with the executable of latest, all the operations on 14x14 pairs of extreme values give the same output as the interpreter, with PML_GC=stress, also when the compiler computes no constants in advance. The code of this PR alone was read, not run.
+- **#48** ✅ merge: Puts the sizes and the constructor number in the header; more than 1023 values is refused with a message (read, not run), and 300 constructors stored in lists give the same result as the interpreter in latest.
+- **#49** ✅ merge: Machine integers raw in fields and closures; 63 raw fields work, 64 are refused with a clear message, never silently. A closure with 63 raw variables is refused too, so this limit can be met before the one of 1023 values.
 - **#111** ✅ merge: Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
 - **#120** ✅ merge: After a strong application fails on a relation that is not about the argument, the weak one is tried without `auto`; this can only refuse more, never accept more. I tried three programs to get a correct proof refused and found none, but this is not a proof that none exists.
 - **#128** ✅ merge: Identifies the copies of an imported value by name and position; no false equality accepted. The review found a crash of a local `open` (an older bug), corrected since.

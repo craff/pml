@@ -8,6 +8,7 @@ question has no answer yet. When a question is solved, it moves to the decisions
 
 ## Already decided, for all the parts
 
+- The licence of PML stays MIT.
 - PML is rewritten in PML in the end.
 - As little code as possible in the runtime. What LLVM can optimise is left to LLVM.
 - The low-level parts do not have to be in PML: a language made for them, with its own proofs, is better

@@ -411,7 +411,9 @@ and appl info env args t = match t with
             | Arr(_,_,Prim.(Set | Set_part),(Var x as v)::_,_) when List.memq x ys -> update v
             | _                                        -> ()
           in
-          add [y] t; close lets t
+          add [y] t;
+          (* the closures that contain the update must capture its old record *)
+          close lets (Let(new_var "old", Valu(Var y), t))
        | (TValu(VLAbs(l,b)), (_,u)::args) ->
           let (x, t) = unbind b in
           (match u with

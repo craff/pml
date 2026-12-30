@@ -8,8 +8,7 @@ include lib.uint64_order
 include lib.uint64_rec
 include lib.array
 include lib.index
-
-type neg⟨a⟩ = a → ∀x:ο, x
+include lib.error
 
 // What we compute: the product of the [k + 1] elements from the index [p].
 val rec product : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, fits⟨ix,t,p,k.int⟩ ⇒ uint64 =
@@ -52,9 +51,9 @@ val rec #loop fast : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, �
 val array_product : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, ∀h∈fits⟨ix,t,p,k.int⟩,
     (∃r, r∈(uint64 | r ≡ product ix t k p h)) = fun ix t k p h {
   let r = product ix t k p h; use mul_comm 1u64 r; use mul_one r; show 1u64 * r ≡ r;
-  delim { save k0 {
-    let fail : neg⟨1u64 * product ix t k p h ≡ 0u64⟩ = fun z { restore k0 0u64 };
-    let r = fast ix t k p h 1u64 fail; r } } }
+  let run : (neg⟨1u64 * product ix t k p h ≡ 0u64⟩ → (∃r, r∈(uint64 | r ≡ product ix t k p h))) =
+    fun fail { let r = fast ix t k p h 1u64 fail; r };
+  delim { catch run (fun z { 0u64 }) } }
 
 // So the equality is known by all the programs that use this function.
 val product_law : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, ∀h∈fits⟨ix,t,p,k.int⟩,

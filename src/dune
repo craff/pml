@@ -23,6 +23,7 @@
   (deps (glob_files compiler/runtime/*.c))
   (action (with-stdout-to runtime.ml (progn
     (echo "let code = {runtime|")
+    (cat compiler/runtime/system.c)
     (cat compiler/runtime/state.c)
     (cat compiler/runtime/heaps.c)
     (cat compiler/runtime/lazy.c)

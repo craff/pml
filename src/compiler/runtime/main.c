@@ -18,15 +18,17 @@ static void init_thread(int id, int threads) {
   world.threads[id] = &self;
 }
 
-static void *worker(void *arg) {
-  int id = (int)(intptr_t)arg;
+static void run_worker(void) {
   self.tasks = calloc(TASKS, sizeof(val));
   pthread_mutex_lock(&world.mutex);
-  init_thread(id, 0);
+  init_thread(self.id, 0);
   pthread_cond_signal(&world.all_stopped);
   schedule();
   work();
-  return 0;
+}
+static void *worker(void *arg) {
+  self.id = (int)(intptr_t)arg;
+  start(run_worker);
 }
 
 static void start_workers(int n) {
@@ -34,10 +36,7 @@ static void start_workers(int n) {
   self.tasks = calloc(TASKS, sizeof(val));
   for (int i = 1; i < n; i++) {
     pthread_t id;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstack(&attr, reserve(STACK), STACK);
-    if (pthread_create(&id, &attr, worker, (void *)(intptr_t)i))
+    if (pthread_create(&id, 0, worker, (void *)(intptr_t)i))
       pml_abort("cannot create a thread");
   }
   while (world.stopped < n - 1)
@@ -76,12 +75,12 @@ static void stats(void) {
 
 /* Options in PML_GC, for instance PML_GC=heaps=1,size=256,stats. The sizes are in
    kilobytes. */
-static long option(const char *name, long def) {
+static int64_t option(const char *name, int64_t def) {
   const char *s = getenv("PML_GC");
   size_t n = strlen(name);
   while (s && *s) {
     if (!strncmp(s, name, n)) {
-      if (s[n] == '=') return atol(s + n + 1);
+      if (s[n] == '=') return atoll(s + n + 1);
       if (!s[n] || s[n] == ',') return 1;
     }
     s = strchr(s, ',');
@@ -92,10 +91,10 @@ static long option(const char *name, long def) {
 
 /* Greatest size of a minor heap, in kilobytes. All the minor heaps of several threads
    must fit in the last cache, which they share. */
-static long max_heap(int threads) {
-  long max = 8 << 10;
+static int64_t max_heap(int threads) {
+  int64_t max = 8 << 10;
 #ifdef _SC_LEVEL3_CACHE_SIZE
-  long cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
+  int64_t cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
   if (threads > 1 && cache > 0 && cache / (threads * gc.nb) < max)
     max = cache / (threads * gc.nb);
 #endif
@@ -116,7 +115,7 @@ static void pml_init(void) {
   int threads = 1;
 #ifdef PARALLEL
   const char *workers = getenv("PML_WORKERS");
-  threads = workers ? atoi(workers) : (int)sysconf(_SC_NPROCESSORS_ONLN);
+  threads = workers ? atoi(workers) : nb_processors();
   if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
@@ -132,23 +131,24 @@ static void pml_init(void) {
   if (option("stats", 0)) atexit(stats);
   if (getenv("PML_TRACE")) {
     events = reserve(EVENTS * sizeof(struct event));
+    commit(events, EVENTS * sizeof(struct event));
     atexit(write_trace);
     trace(0, 'T');
   }
 }
 
-NOINLINE void pml_restore(char *hp, val k, val v) {
+API NOINLINE void pml_restore(char *hp, val k, val v) {
   ENTER(hp);
   restore(k, v);
 }
-void pml_add_static(val *p) { add_static(p, sizeof(val)); }
+API void pml_add_static(val *p) { add_static(p, sizeof(val)); }
 
 /* The next number of the clock, or null at the beginning. */
 static val the_clock;
 
 /* The result is the number of the clock, which is put in its successor
    [s]. This is atomic, because two threads must have different numbers. */
-val pml_tick(val zero, val s) {
+API val pml_tick(val zero, val s) {
   if (world.nb > 1 && !IS_ATOMIC(s)) s = promote(s);
   for (;;) {
     val c = LOAD(&the_clock), n = c ? c : zero;
@@ -157,20 +157,17 @@ val pml_tick(val zero, val s) {
   }
 }
 
-void pml_main(char *hp);
-static void *program(void *arg) {
+API void pml_main(char *hp);
+static void program(void) {
   pml_init();
   pml_add_static(&the_clock);
   pml_main(self.hp);
   exit(0);
-  return arg;
 }
-/* Recursive functions may need a lot of stack: the program is not in the first thread. */
+
 int main(void) {
-  pthread_attr_t attr;
-  pthread_t main;
-  pthread_attr_init(&attr);
-  if (pthread_attr_setstack(&attr, reserve(STACK), STACK) || pthread_create(&main, &attr, program, 0))
-    pml_abort("cannot start the program");
-  pthread_join(main, 0);
+#ifdef _WIN32
+  _setmode(1, _O_BINARY);
+#endif
+  start(program);
 }

@@ -120,37 +120,44 @@ jobs:
       - run: sudo apt-get install -y clang llvm qemu-user
       - run: pip install --break-system-packages ziglang==0.17.1
       - run: opam install . --deps-only
+      - run: opam exec -- make bin
       - run: |
-          eval $(opam env); make bin; mkdir cross
-          for target in aarch64-linux-musl aarch64-macos; do
-            for p in tests/compute/save_here bench/par_binary_trees bench/fannkuch; do
-              dune exec --no-build -- pml --quiet -c $p.pml --zig "python3 -m ziglang" \
-                --target $target -o cross/$(basename $p).$target
-            done
+          for target in aarch64-linux-musl aarch64-macos x86_64-windows-gnu; do
+            opam exec -- tests/cross.sh $target cross/$target tests/compute/*.pml bench/par_deep.pml
           done
-      - run: |
-          qemu-aarch64 cross/save_here.aarch64-linux-musl
-          qemu-aarch64 cross/par_binary_trees.aarch64-linux-musl 12 2
-          qemu-aarch64 cross/fannkuch.aarch64-linux-musl 7
+        env:
+          ZIG: python3 -m ziglang
+      - run: cd cross/aarch64-linux-musl && EMULATOR=qemu-aarch64 sh run.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
-          path: cross/*macos
+          name: programs
+          path: cross
 
-  cross-macos:
-    name: Programs for macOS compiled on Linux
+  cross-run:
+    name: Programs from Linux (${{ matrix.os }})
     needs: cross
-    runs-on: macos-15
-    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-macos
+          - os: windows-2025
+            target: x86_64-windows-gnu
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: macos
-      - run: |
-          chmod +x *.aarch64-macos
-          ./save_here.aarch64-macos
-          ./par_binary_trees.aarch64-macos 12 2
-          ./fannkuch.aarch64-macos 7
+          name: programs
+      - run: cd ${{ matrix.target }} && sh run.sh
+      - run: cd ${{ matrix.target }} && sh run.sh
+        env:
+          PML_GC: size=1,min=1,max=2
+          PML_WORKERS: 4
 
   gc-stress:
     name: GC stress (${{ matrix.os }})

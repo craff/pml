@@ -242,6 +242,14 @@ let prepare_gc src dst =
       List.iter print (List.rev !func); close_in ic; close_out ch
   end
 
+(** On Windows, the functions of the program keep the conventions of the other systems: all
+    their arguments are in registers. The runtime declares the same with [API]. *)
+let for_windows =
+  "/frameaddress/s/\\(i32( 0)?\\)/()/; s/frameaddress/addressofreturnaddress/; \
+   /^attributes #0/s/nounwind/nounwind noredzone/; \
+   /@llvm[.]| asm |preserve_mostcc/!s/^( .*) call /\\1 call x86_64_sysvcc /; \
+   /@llvm[.]|preserve_mostcc/!s/^(define( internal)?|declare) /\\1 x86_64_sysvcc /"
+
 let lines cmd =
   let ch = Unix.open_process_in cmd in
   let rec fn ls = match input_line ch with
@@ -255,7 +263,7 @@ let commands () =
   if !target = "" then (!clang, !clang) else
     let zig = Printf.sprintf "%s cc -target %s" !zig (Filename.quote !target) in
     let search re = lines (Printf.sprintf "%s -E -v -xc /dev/null 2>&1 | sed -n '%s'" zig re) in
-    let headers = search "s, \\(/.*/libc/include/.*\\),\\1,p" in
+    let headers = search "s,^ \\(/[^\"]*/libc/include/.*\\),\\1,p" in
     match search "s/^Target: //p" with
     | full::_ when headers <> [] ->
         let fn dir = " -isystem " ^ Filename.quote dir in
@@ -281,11 +289,15 @@ let link src exe =
   if input_line ic = "; PARALLEL" then output_string ch "#define PARALLEL\n";
   close_in ic;
   output_string ch Runtime.code; close_out ch;
-  run "%s %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread \
+  run "%s %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread -mno-red-zone -fms-extensions \
        -emit-llvm -S %s -o %s" clang !level (q (file ".c")) (q (file "0.ll"));
   (* otherwise they cannot be inlined in the functions of the program *)
   run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
     (q (file "0.ll")) (q (file ".ll"));
+  let triple = lines ("grep '^target triple' " ^ q (file "0.ll")) in
+  let is s = List.exists (fun l -> contains l s) triple in
+  let src = if not (is "windows") then src else
+    (run "sed -E '%s' %s > %s" for_windows (q src) (q (file "")); file "") in
   run "llvm-link -suppress-warnings %s %s -o %s"
     (q (file ".ll")) (q src) (q (file "1.bc"));
   (* This pass removes unused results from functions which end with [musttail], and the
@@ -303,10 +315,9 @@ let link src exe =
   prepare_gc (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));
-  let triple = lines ("grep '^target triple' " ^ q (file "0.ll")) in
-  let is s = List.exists (fun l -> contains l s) triple in
   (* the addresses of a program are not fixed on macOS *)
   let (code, exe_options) = if is "macos" then ("", "-Wl,-undefined,dynamic_lookup")
+                            else if is "windows" then ("", "")
                             else ("-relocation-model=static", "-no-pie") in
   (* the GC needs the frame pointer to find the return addresses *)
   let frames = if is "\"x86_64" then "" else "--frame-pointer=all" in

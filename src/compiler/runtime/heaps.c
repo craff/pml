@@ -58,8 +58,11 @@ static void release(void) {
   }
   for (size_t i = 0; i < n; i++) {
     heaps.state[s->data[i]] = FREE;
-    if (GC_TEST) memset(heaps.base + s->data[i] * REGION, 0xaa, gc.max);
-    else if (gc.stress) memset(heaps.base + s->data[i] * REGION, 0xaa, gc.min);
+    if (GC_TEST || gc.stress) {
+      size_t size = GC_TEST ? gc.max : gc.min;
+      commit(heaps.base + s->data[i] * REGION, size);
+      memset(heaps.base + s->data[i] * REGION, 0xaa, size);
+    }
   }
   memmove(s->data, s->data + n, (s->nb - n) * sizeof(word));
   s->nb -= n;
@@ -83,6 +86,7 @@ static void new_active(thread *t) {
   heaps.state[i] = USED;
   heaps.horizon[i] = NEVER;
   t->start = t->hp = heaps.base + i * REGION;
+  commit(t->start, t->size);
   if (t->size > t->max_minor) t->max_minor = t->size;
   SET(&t->limit, world.stopping && !self.collecting ? 0
       : gc.stress ? t->hp : t->hp + t->size);
@@ -133,7 +137,7 @@ static word *major_page(size_t n) {
   }
   page *p = aligned_alloc(PAGE, PAGE);
   if (!p) pml_abort("out of memory");
-  for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
+  for (int64_t i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
     word *d = p->cells + i * n;
     d[0] = 0;
     d[1] = (word)c;
@@ -183,7 +187,7 @@ static void major_free(val v, size_t size) {
 /* The stack is copied from [top] to [base], and copied back at the same address by [restore].
    [delim] is the end of the stack, where [base] usually is. */
 typedef struct {
-  jmp_buf regs;
+  registers regs;
   char *top, *base, *delim;
   frame last_frame;
   char data[];

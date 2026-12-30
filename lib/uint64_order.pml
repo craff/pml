@@ -351,3 +351,17 @@ val rec machine_below : ∀k∈nat, ∀u∈uint64, to_nat u ≡ k ⇒ ∀n∈nat
   }
 val machine_nat : ∀u∈uint64, ∀n∈nat, n ≤ₙ to_nat u ⇒ machine⟨n⟩ =
   fun u n h { machine_below (to_nat u) u {} n {} }
+
+//// Equality ////////////////////////////////////////////////////////////////
+
+val eq_refl64 : ∀x∈uint64, x =? x = fun x {
+  use eq_nat x x; use compare_refl (to_nat x); qed }
+val nat_eq_compare : ∀m n∈nat, nat_eq m n ⇒ compare m n ≡ Eq =
+  fun m n h { case compare m n { Ls → ✂ | Eq → qed | Gr → ✂ } }
+val eq_equal : ∀x y∈uint64, x =? y ⇒ x ≡ y = fun x y h {
+  use eq_nat x y; use nat_eq_compare (to_nat x) (to_nat y) {};
+  use compare_eq (to_nat x) (to_nat y) {}; use to_nat_inj x y {}; qed }
+
+// 0 is the smallest one.
+val zero_leq64 : ∀x∈uint64, 0u64 ≤ x =
+  fun x { use to_nat_zero; use leq_nat 0u64 x; use zero_leq (to_nat x); qed }

@@ -7,8 +7,6 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.array
 include lib.array_region
-include lib.array_blit
-include lib.array_concat
 include lib.array_part
 include lib.merge_arrays
 

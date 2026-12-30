@@ -11,6 +11,7 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.array
 include lib.index
+include lib.array_fill
 include lib.array_region
 include lib.array_merge
 include lib.array_sort
@@ -56,45 +57,6 @@ val dist_shift : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ∀j�
     use ix.order x y; use ix.diff x y {}; use ix.move x y j {} {}; use shift_leq a b j {} {};
     use ix.diff x k {}; use add_comm a j; use add_sub j a; qed }
 
-val rec minus_mono : ∀m n k∈nat, m ≤ₙ n ⇒ (m -ₙ k) ≤ₙ (n -ₙ k) =
-  fun m n k h {
-    case k {
-      Zero → case m { Zero → case n { Zero → qed | S[_] → qed }
-                    | S[_] → case n { Zero → ✂ | S[_] → qed } }
-      S[k] → case m { Zero → let l = n -ₙ S[k]; use zero_leq l; qed
-                    | S[m] → case n { Zero → ✂ | S[n] → use minus_mono m n k {}; qed } }
-    }
-  }
-val sub_mono : ∀a x y∈uint64, a ≤ x ⇒ x ≤ y ⇒ x - a ≤ y - a =
-  fun a x y h1 h2 {
-    use leq_trans64 a x y {} {}; use sub_nat x a {}; use sub_nat y a {};
-    use leq_nat x y; use leq_nat (x - a) (y - a);
-    use minus_mono (to_nat x) (to_nat y) (to_nat a) {}; qed }
-val dist_leq : ∀i, ∀ix∈indexes⟨i⟩, ∀x y k∈i, ix.leq x k ⇒ ix.leq k y ⇒
-    ix.dist x k ≤ ix.dist x y =
-  fun ix x y k h1 h2 {
-    use index_trans ix x k y {} {};
-    use ix.order x k; use ix.order k y; use ix.order x y; use ix.diff x k {}; use ix.diff x y {};
-    sub_mono (ix.code x) (ix.code k) (ix.code y) {} {} }
-
-// The bounds of a new array.
-type range⟨ix,i,lo,hi⟩ = ∃k, k∈((i | ix.leq lo k) | ix.leq k hi)
-val init_min : ∀i a, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, ∀f∈(range⟨ix,i,lo,hi⟩ ⇒ a), ix.leq lo hi ⇒
-    array_min (ix.init lo hi f) ≡ lo =
-  fun ix lo hi f h {
-    let u = ix.init lo hi f; let m = array_min u; let l = array_max u;
-    use index_refl ix lo; use ix.inside_init lo hi f lo; use ix.bounds u lo;
-    if ix.leq m lo { if ix.leq lo l {
-      use index_trans ix m lo l {} {}; use index_refl ix m; use ix.bounds u m;
-      use ix.inside_init lo hi f m;
-      if ix.leq lo m { index_anti ix m lo {} {} } else { ✂ }
-    } else { ✂ } } else { ✂ } }
-
-val next_lt : ∀x y∈uint64, x < y + 1u64 ⇒ y < y + 1u64 ⇒ x ≤ y =
-  fun x y h1 h2 {
-    if x ≤ y { qed } else { let z = y + 1u64;
-      use lt_not_leq64 x z {}; use next_leq y x {} {}; ✂ } }
-
 //// The sort ////////////////////////////////////////////////////////////////
 
 val region_all : ∀a, ∀b∈array⟨uint64,a⟩, ∀m∈uint64, (∀q∈uint64, q < m ⇒ inside b q) ⇒
@@ -106,8 +68,6 @@ val mem_less : ∀n∈nat, ∀len q∈uint64, n ≡ to_nat len ⇒ mem 0u64 n q 
   fun n len q h hq {
     use to_nat_zero; use leq_refl n; mem_high n 0u64 len {} q {} }
 
-val zero_leq64 : ∀x∈uint64, 0u64 ≤ x =
-  fun x { use to_nat_zero; use leq_nat 0u64 x; use zero_leq (to_nat x); qed }
 
 // The array has the indexes from 0 to [len + len].
 val inside_two : ∀a, ∀len∈uint64, len ≤ len + len ⇒
@@ -194,7 +154,7 @@ val extract_min : ∀i a, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, ∀n len∈uint6
     ∀c∈array⟨uint64,a⟩, ∀w∈filled⟨c,len,n⟩, ix.leq lo hi ⇒
     array_min (extract ix lo hi n len hn c w) ≡ lo =
   fun ix lo hi n len hn c w h {
-    let g = take_from ix lo hi n len hn c w; init_min ix lo hi g {} }
+    let g = take_from ix lo hi n len hn c w; let b = init_bounds ix lo hi g {}; b.min }
 
 val extract_inside : ∀i a, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, ∀n len∈uint64, ∀hn∈(n ≡ ix.dist lo hi),
     ∀c∈array⟨uint64,a⟩, ∀w∈filled⟨c,len,n⟩, ∀k∈i,

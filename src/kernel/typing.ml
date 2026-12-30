@@ -607,6 +607,7 @@ let warn_slow : pos -> (unit -> 'a) -> 'a = fun pos fn ->
 
 let type_chrono = Chrono.create "typing"
 let sub_chrono = Chrono.create "subtyping"
+let auto_chrono = Chrono.create "auto"
 let check_fix_chrono = Chrono.create "chkfix"
 let check_sub_chrono = Chrono.create "chksub"
 
@@ -1328,7 +1329,7 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
          end
       | _ -> new_proof ()
     in
-    if doing then prove () else warn_slow t.pos prove
+    if doing then prove () else warn_slow t.pos (Chrono.add_time auto_chrono prove)
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->

@@ -2445,7 +2445,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Oper(k,o,vs) ->
        let mach = none (Mach k) in
        let a = match o with
-         | Prim.(Add | Sub | Mul | Div | Rem | Cast _) -> none (Mach (Prim.result k o))
+         | Prim.(Add | Sub | Mul | Div | Rem | Sqrt | Fma | Bits | Cast _) -> none (Mach (Prim.result k o))
          | Prim.(Lt | Leq | Eq)               ->
             bool_type t.pos
          | Prim.To_nat                        ->
@@ -2462,7 +2462,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          none (Rest(mach, Equiv(none test, b, tt)))
        in
        let types = match (o, vs) with
-         | (Prim.(Div | Rem), [_;v]) -> [mach; divisor v]
+         | (Prim.(Div | Rem), [_;v]) when not k.float -> [mach; divisor v]
          | _                         -> List.map (fun _ -> mach) vs
        in
        Typ_Oper(p, List.map2 (type_valu ctx) vs types)

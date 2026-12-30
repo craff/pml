@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PML, OCaml and C, for the programs of bench/ which are also in OCaml.
+"""Compare PML, OCaml and C, for the programs of bench/ which are also in OCaml or in C.
 
 Usage: bench/compare.py [-r RUNS] [-f SWITCH] [-d SWITCH] [-w WORKERS] [-o FILE]
 [PROGRAM...], from the root of the repository. It needs matplotlib.
@@ -29,8 +29,8 @@ def is_parallel(n):
     with open(f"bench/{n}.pml") as f:
         return "parallel {" in f.read()
 names = args.programs or sorted(
-    {os.path.basename(f)[:-3] for d in ("bench", "bench/multicore") for f in glob.glob(d + "/*.ml")}
-    - {"pool"}, key=lambda n: (is_parallel(n), n))
+    {os.path.splitext(os.path.basename(f))[0] for d in ("bench", "bench/multicore")
+     for f in glob.glob(d + "/*.ml") + glob.glob(d + "/*.c")} - {"pool"}, key=lambda n: (is_parallel(n), n))
 hard = resource.getrlimit(resource.RLIMIT_STACK)[1]
 resource.setrlimit(resource.RLIMIT_STACK, (hard, hard))
 pml = ["dune", "exec", "--", "pml"]
@@ -48,7 +48,7 @@ def ocaml(prefix, flags, *modules):
     return lambda n, dir: prefix + ["ocamlopt", "-I", dir] + flags \
         + [f"{dir}/{m}.ml" for m in modules + (n,)] + ["-o", f"{dir}/exe"]
 def c(src, *flags):
-    return lambda n, dir: ["clang", "-O2", *flags, f"{src}/{n}.c", "-o", f"{dir}/exe"]
+    return lambda n, dir: ["clang", "-O2", "-ffp-contract=off", *flags, f"{src}/{n}.c", "-o", f"{dir}/exe", "-lm"]
 sequential = [
     ("PML", "#f47230", "#fac7ab", [("PML, -O2", pml_with("-O2")),
                                    ("PML, -O3", pml_with("-O3"))]),
@@ -164,7 +164,7 @@ for ax, n in zip(axes.flat, names):
     for i, j in keys(n):
         colour = series[i][1 if j or is_parallel(n) else 2]
         bar(ax, start[i] + j, top, times[n, (i, j)], colour)
-    # the same place for all the languages, even without a program in C
+    # the same place for all the languages, even without a program in one of them
     ax.set_yticks([start[i] + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
                   ["OCaml\n1 thread" if s is one_thread else s[0] for s in series])
     ax.set_ylim(start[-1] - 1, -.6)

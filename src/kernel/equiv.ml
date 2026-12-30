@@ -428,7 +428,7 @@ let rec add_term :  bool -> bool -> pool -> term
                            if clock_reads () != reads then raise Exit;
                            add_term po (Pos.in_pos t.pos (Valu (to_valu v)))
                          with
-                           Erase.Erasure_error _ | Exit -> add_term po t)
+                           Erase.Erasure_error _ | Eval.Runtime_error _ | Exit -> add_term po t)
     | Coer(_,t,_) -> add_term po t
     | Such(_,_,r) -> add_term po (bseq_open r.binder)
     | Chck(_,_,_,t)-> add_term po t

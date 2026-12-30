@@ -1,12 +1,12 @@
 /* {5 Parallel lazy values} */
 
-char *pml_run(char *hp, val code, val env);
+API char *pml_run(char *hp, val code, val env);
 
 /* A new task, that any thread can take. */
 static inline void spawn(val v) {
   if (world.nb == 1) return;
   if (events) is_parallel((word)F(v)[0], 1);
-  long n = self.last;
+  int64_t n = self.last;
   if (n - __atomic_load_n(&self.first, __ATOMIC_ACQUIRE) >= TASKS) return;
   self.tasks[n & (TASKS - 1)] = v;
   __atomic_store_n(&self.last, n + 1, __ATOMIC_SEQ_CST);
@@ -35,7 +35,7 @@ static inline int take_task(val v) {
   } while (resolve(v) != u);
   self.stolen = UNIT;
   if (events) start_task((word)F(u)[0]);
-  long n = self.last - 1;
+  int64_t n = self.last - 1;
   if (self.tasks[n & (TASKS - 1)] == v && n >= LOAD(&self.first)) SET(&self.last, n);
   return 1;
 }
@@ -65,32 +65,6 @@ static val find_task(void) {
   return v;
 }
 
-/* Save the registers and the stack pointer in [*from], and continue from [to]. */
-void pml_switch(void **from, void *to);
-#if defined(__x86_64__)
-#define SAVED 8               /* words in a new stack, which must be aligned */
-#define RETURN 6              /* position of the return address */
-__asm__(".text\n.globl " NAME("pml_switch") "\n" NAME("pml_switch") ":\n"
-        "push %rbp\npush %rbx\npush %r12\npush %r13\npush %r14\npush %r15\n"
-        "mov %rsp, (%rdi)\nmov %rsi, %rsp\n"
-        "pop %r15\npop %r14\npop %r13\npop %r12\npop %rbx\npop %rbp\nret\n");
-#else
-#define SAVED 20
-#define RETURN 1
-__asm__(".text\n.globl " NAME("pml_switch") "\n" NAME("pml_switch") ":\n"
-        "sub sp, sp, #160\nstp x29, x30, [sp]\n"
-        "stp x19, x20, [sp, #16]\nstp x21, x22, [sp, #32]\n"
-        "stp x23, x24, [sp, #48]\nstp x25, x26, [sp, #64]\nstp x27, x28, [sp, #80]\n"
-        "stp d8, d9, [sp, #96]\nstp d10, d11, [sp, #112]\n"
-        "stp d12, d13, [sp, #128]\nstp d14, d15, [sp, #144]\n"
-        "mov x9, sp\nstr x9, [x0]\nmov sp, x1\n"
-        "ldp x19, x20, [sp, #16]\nldp x21, x22, [sp, #32]\n"
-        "ldp x23, x24, [sp, #48]\nldp x25, x26, [sp, #64]\nldp x27, x28, [sp, #80]\n"
-        "ldp d8, d9, [sp, #96]\nldp d10, d11, [sp, #112]\n"
-        "ldp d12, d13, [sp, #128]\nldp d14, d15, [sp, #144]\n"
-        "ldp x29, x30, [sp], #160\nret\n");
-#endif
-
 static fiber *new_fiber(void) {
   fiber *f = calloc(1, sizeof(fiber));
   if (!f) pml_abort("out of memory");
@@ -118,9 +92,7 @@ static fiber *free_fiber(void) {
   fiber *f = self.unused;
   if (f) { self.unused = f->next; return f; }
   f = new_fiber();
-  word *sp = (word *)((char *)reserve(STACK) + STACK) - SAVED;
-  sp[RETURN] = (word)work;
-  f->sp = sp;
+  f->sp = new_stack(work);
   return f;
 }
 
@@ -212,11 +184,11 @@ static val wait_task(val v) {
   return result(f->root);
 }
 
-NOINLINE result_hp pml_wait(char *hp) {
+API NOINLINE result_hp pml_wait(char *hp) {
   ENTER(hp);
   val v = wait_task(self.run->root);
   self.run->root = UNIT;
   return (result_hp){ self.hp, v };
 }
-void pml_spawn(val v) { spawn(v); }
-int pml_take_task(val v) { return take_task(v); }
+API void pml_spawn(val v) { spawn(v); }
+API int pml_take_task(val v) { return take_task(v); }

@@ -54,7 +54,7 @@ static void sweep(void) {
     word *first = 0, *last = 0;
     for (int k = 0; p; p = p->next) {
       word *list = 0;
-      for (long i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
+      for (int64_t i = (PAGE - sizeof(page)) / sizeof(word) / n - 1; i >= 0; i--) {
         word *c = p->cells + i * n;
         if (!is_dead(LOAD(c))) continue;
         if (gc.stress || GC_TEST) memset(c + 1, 0xaa, (n - 1) * sizeof(word));
@@ -151,10 +151,10 @@ static void end_snapshot(void) {
 
 /* Keep only the tasks which are not started. */
 static void clean_tasks(thread *t) {
-  long n = 0;
+  int64_t n = 0;
   val old[TASKS];
   memcpy(old, t->tasks, sizeof(old));
-  for (long i = t->first; i < t->last; i++) {
+  for (int64_t i = t->first; i < t->last; i++) {
     val v = old[i & (TASKS - 1)];
     if (STATE(resolve(v)) == UNIT) t->tasks[n++] = v;
   }
@@ -220,7 +220,7 @@ static void collect(thread *t, size_t need) {
   trace(self.id, 'G');
   size_t from = t->hp - t->start, seen = self.seen, promoted = self.promoted;
   t->keep = gc.nb == 2 && !t->direct;
-  long nb_tasks = 0;
+  int64_t nb_tasks = 0;
   val tasks[TASKS];
   lock();
   if (t->tasks) {
@@ -235,7 +235,7 @@ static void collect(thread *t, size_t need) {
   start_copies();
   for (fiber *f = t->fibers; f; f = f->link) visit_stack(t, f);
   t->restored = visit(t, t->restored, 0);
-  for (long i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
+  for (int64_t i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
   if (world.nb == 1)
     for (size_t i = 0; i < gc.statics.nb; i += 2) {
       val *p = (val *)gc.statics.data[i];
@@ -295,13 +295,13 @@ static void collect(thread *t, size_t need) {
   __atomic_add_fetch(&major.used, self.promoted - self.counted, __ATOMIC_RELAXED);
   self.counted = self.promoted;
   lock();
-  for (long i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
+  for (int64_t i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
   if (t->static_ >= 0) retire(t->static_);
   t->static_ = t->keep ? t->active : -1;
   if (!t->keep) retire(t->active);
   t->horizon = NEVER;
   if (t->private)             /* the other threads could not take these tasks */
-    for (long i = t->first; i < t->last && world.hungry; i++) wake_one();
+    for (int64_t i = t->first; i < t->last && world.hungry; i++) wake_one();
   t->private = 0;
   if (!self.collecting) {
     release();

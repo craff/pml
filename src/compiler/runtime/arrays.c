@@ -1,7 +1,7 @@
 /* {5 Arrays} */
 
 typedef struct { val p; word n; } mixed;     /* value, or mark and integer */
-#define MARK_OF(r) ((val)(-2 * (long)(r) - 1))
+#define MARK_OF(r) ((val)(-2 * (int64_t)(r) - 1))
 
 static inline word header(val v) {
   word w = LOAD(&W(v));
@@ -11,7 +11,7 @@ static inline word header(val v) {
 /* The big arrays are allocated in the major heap: they are never copied, and the minor
    heaps keep the size of a cache. */
 #define BIG 4096
-word pml_minor_size(word size) { return size < BIG ? size + 1 : 0; }
+API word pml_minor_size(word size) { return size < BIG ? size + 1 : 0; }
 
 /* A block for an array of [size] words, in the memory [hp] if there is one and it is small.
    A major GC may be needed: it will start at the next allocation. */
@@ -28,14 +28,14 @@ static val array_block(val *hp, word size, word header) {
 }
 
 /* Number of words for [n] elements, with a small number of bits. */
-word pml_array_size(word n, long bits, long start) {
+API word pml_array_size(word n, int64_t bits, int64_t start) {
   if (n >> 32) pml_abort("array too big");
   return start + (n * bits + 63) / 64;
 }
 
 /* Build an array where there is enough memory. The values are not initialised after a
    GC, so they must be. */
-val pml_new_array(val *hp, word size, word flags, word n, word first) {
+API val pml_new_array(val *hp, word size, word flags, word n, word first) {
   val *t = (val *)array_block(hp, size, size << 20 | flags | ARRAY | 1);
   t[0] = (val)n;
   if (START(flags) == 2) t[1] = (val)first;
@@ -43,26 +43,26 @@ val pml_new_array(val *hp, word size, word flags, word n, word first) {
   return t;
 }
 
-static inline word read_raw(char *d, word i, long r) {
+static inline word read_raw(char *d, word i, int64_t r) {
   switch (r) {
   case 1: return ((uint8_t *)d)[i];
-  case 2: return (long)((int8_t *)d)[i];
+  case 2: return (int64_t)((int8_t *)d)[i];
   case 3: return ((uint16_t *)d)[i];
-  case 4: return (long)((int16_t *)d)[i];
+  case 4: return (int64_t)((int16_t *)d)[i];
   case 5: return ((uint32_t *)d)[i];
-  case 6: return (long)((int32_t *)d)[i];
+  case 6: return (int64_t)((int32_t *)d)[i];
   default: return ((word *)d)[i];
   }
 }
 
-static inline void write_raw(char *d, word i, long bits, word n) {
+static inline void write_raw(char *d, word i, int64_t bits, word n) {
   switch (bits) {
   case 8: ((uint8_t *)d)[i] = n; break;
   case 16: ((uint16_t *)d)[i] = n; break;
   case 32: ((uint32_t *)d)[i] = n; break;
   case 64: ((word *)d)[i] = n; break;
   default: {                               /* 1, 2 or 4 bits */
-    long s = (i * bits) & 7, m = ((1 << bits) - 1) << s;
+    int64_t s = (i * bits) & 7, m = ((1 << bits) - 1) << s;
     uint8_t *b = (uint8_t *)d + (i * bits >> 3);
     *b = (*b & ~m) | (n << s & m);
   }
@@ -70,16 +70,16 @@ static inline void write_raw(char *d, word i, long bits, word n) {
 }
 
 /* Representation of an element, from its mark. */
-long pml_repr(val p) { return (long)p < 0 ? (-1 - (long)p) >> 1 : 0; }
+API int64_t pml_repr(val p) { return (int64_t)p < 0 ? (-1 - (int64_t)p) >> 1 : 0; }
 
 /* The type of the indexes, in the header or as a mark. */
-long pml_index(val t) { return INDEX(header(t)); }
-val pml_index_mark(val t) { return MARK_OF(INDEX(header(t))); }
+API int64_t pml_index(val t) { return INDEX(header(t)); }
+API val pml_index_mark(val t) { return MARK_OF(INDEX(header(t))); }
 
 /* The element number [i], for an array whose representation is not known. */
-mixed pml_get(val t, word i) {
+API mixed pml_get(val t, word i) {
   word w = header(t);
-  long r = REPR(w);
+  int64_t r = REPR(w);
   val *d = F(t) + START(w);
   if (r == 0) return (mixed){ LOAD(d + i), 0 };
   if (r != BOXED) return (mixed){ MARK_OF(r), read_raw((char *)d, i, r) };
@@ -89,36 +89,36 @@ mixed pml_get(val t, word i) {
 }
 
 /* Write a value in an array being built, that may be in the major heap. */
-void pml_put_value(val t, word i, val v) { write_field(resolve(t), i, v); }
+API void pml_put_value(val t, word i, val v) { write_field(resolve(t), i, v); }
 
-void pml_put_raw(val t, word start, word i, long bits, word n) {
+API void pml_put_raw(val t, word start, word i, int64_t bits, word n) {
   write_raw((char *)(F(t) + start), i, bits, n);
 }
 
 /* The array must accept this element: see [pml_fit]. */
-void pml_put(val t, word i, val p, word n) {
+API void pml_put(val t, word i, val p, word n) {
   word w = header(t);
-  long r = REPR(w);
+  int64_t r = REPR(w);
   if (r == 0 || r == BOXED) write_field(resolve(t), START(w) + i, p);
   else write_raw((char *)(F(t) + START(w)), i, REPR_BITS(r), n);
 }
 
 /* All the elements of a new array are the same. */
-void pml_fill(val t, word start, word nb, long bits, word n) {
+API void pml_fill(val t, word start, word nb, int64_t bits, word n) {
   char *d = (char *)(F(t) + start);
   if (!in_minor(t) && HAS_VALUES(W(t)))
     for (word i = 0; i < nb; i++) write_field(t, start + i, (val)n);
   else if (bits == 8) memset(d, n, nb);
   else if (bits < 8) {
-    long b = 0;
-    for (long i = 0; i < 8; i += bits) b |= n << i;
+    int64_t b = 0;
+    for (int64_t i = 0; i < 8; i += bits) b |= n << i;
     memset(d, b, (nb * bits + 7) / 8);
   } else for (word i = 0; i < nb; i++) write_raw(d, i, bits, n);
 }
 
-word pml_copy_size(val t) { return WSIZE(header(t)); }
+API word pml_copy_size(val t) { return WSIZE(header(t)); }
 
-val pml_copy(val *hp, val t) {
+API val pml_copy(val *hp, val t) {
   word w = header(t);
   val u = array_block(hp, WSIZE(w), w & ~(word)(MARK | COLOR));
   if (in_minor(u) || !HAS_VALUES(w)) memcpy(u, t, WSIZE(w) * sizeof(val));
@@ -134,7 +134,7 @@ val pml_copy(val *hp, val t) {
 static inline word first_index(val t) { return START(header(t)) == 2 ? ((word *)t)[1] : 0; }
 
 /* Copy the elements of [t] between two indexes in the array [u]. */
-static void copy_part(val u, val t, word lo, word hi, long bits) {
+static void copy_part(val u, val t, word lo, word hi, int64_t bits) {
   word w = header(t);
   char *d = (char *)(F(u) + START(W(u))), *s = (char *)(F(t) + START(w));
   word i = lo - first_index(u), j = lo - first_index(t), n = hi - lo + 1;
@@ -150,14 +150,14 @@ static void copy_part(val u, val t, word lo, word hi, long bits) {
   }
 }
 
-static val new_part(val t, word lo, word hi, long bits, long start) {
+static val new_part(val t, word lo, word hi, int64_t bits, int64_t start) {
   word n = hi - lo + 1;
   return pml_new_array(0, pml_array_size(n, bits, start), header(t) & 0xfff00, n, lo);
 }
 
 /* The array with the elements of the part [t], which has these bounds. There is no copy if
    [t] is a whole array. */
-val pml_whole(val t, word lo, word hi, long bits, long start) {
+API val pml_whole(val t, word lo, word hi, int64_t bits, int64_t start) {
   word n = hi - lo + 1;
   if (((word *)t)[0] == n && (!n || first_index(t) == lo)) return t;
   val u = new_part(t, lo, hi, bits, start);
@@ -167,7 +167,7 @@ val pml_whole(val t, word lo, word hi, long bits, long start) {
 
 /* The part from [lo] to [hi], with the elements of [t] before [m] and then the ones of [u].
    There is no copy if they are two parts of the same array. */
-val pml_join(val t, val u, word lo, word m, word hi, long bits, long start) {
+API val pml_join(val t, val u, word lo, word m, word hi, int64_t bits, int64_t start) {
   if (t == u) return t;
   val r = new_part(t, lo, hi, bits, start);
   copy_part(r, t, lo, m - 1, bits);
@@ -177,9 +177,9 @@ val pml_join(val t, val u, word lo, word m, word hi, long bits, long start) {
 
 /* Memory to put the element [p] in the array [t]. An array usually has the same
    representation as its new elements. Otherwise its integers must be in blocks. */
-word pml_fit_size(val t, val p) {
+API word pml_fit_size(val t, val p) {
   word w = header(t);
-  long r = REPR(w), q = pml_repr(p);
+  int64_t r = REPR(w), q = pml_repr(p);
   if (LIKELY(r == q)) return 0;
   word n = ((word *)t)[0];
   word box = q ? 2 : 0;
@@ -196,11 +196,11 @@ static val box(val **hp, word n) {
 }
 
 /* The results are in [self]. */
-void pml_fit(val *hp, val t, val p, word n) {
+API void pml_fit(val *hp, val t, val p, word n) {
   t = resolve(t);             /* a GC may have copied it */
   word w = header(t);
-  long r = REPR(w);
-  if ((long)p < 0) p = box(&hp, n);
+  int64_t r = REPR(w);
+  if ((int64_t)p < 0) p = box(&hp, n);
   if (r != BOXED) {
     word nb = ((word *)t)[0], start = START(w);
     val *d = F(t) + start;
@@ -216,5 +216,5 @@ void pml_fit(val *hp, val t, val p, word n) {
   self.array = t;
   self.element = p;
 }
-val pml_fit_array(void) { return self.array; }
-val pml_fit_element(void) { return self.element; }
+API val pml_fit_array(void) { return self.array; }
+API val pml_fit_element(void) { return self.element; }

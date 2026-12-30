@@ -39,6 +39,14 @@ type pos64 = ∃n, n∈(uint64 | 0u64 < n)
 val (/) : uint64 ⇒ pos64 ⇒ uint64 = primitive uint64_div
 val (%) : uint64 ⇒ pos64 ⇒ uint64 = primitive uint64_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with zeros.
+val u64_and : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_and
+val u64_or  : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_or
+val u64_xor : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_xor
+val u64_shl : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_shl
+val u64_shr : uint64 ⇒ uint64 ⇒ uint64 = primitive uint64_shr
+
 // The value of a machine integer. It takes a time proportional to the value:
 // this is for proofs.
 val to_nat : uint64 ⇒ nat = primitive uint64_to_nat

@@ -28,6 +28,14 @@ type non_zero_i16 = ∃n, n∈(int16 | (n =?ᵢ₁₆ 0i16) ≡ false)
 val (/ᵢ₁₆) : int16 ⇒ non_zero_i16 ⇒ int16 = primitive int16_div
 val (%ᵢ₁₆) : int16 ⇒ non_zero_i16 ⇒ int16 = primitive int16_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with the sign.
+val i16_and : int16 ⇒ int16 ⇒ int16 = primitive int16_and
+val i16_or  : int16 ⇒ int16 ⇒ int16 = primitive int16_or
+val i16_xor : int16 ⇒ int16 ⇒ int16 = primitive int16_xor
+val i16_shl : int16 ⇒ int16 ⇒ int16 = primitive int16_shl
+val i16_shr : int16 ⇒ int16 ⇒ int16 = primitive int16_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val i16_to_i64 : int16 ⇒ int64 = primitive int16_to_int64
 val i16_of_i64 : int64 ⇒ int16 = primitive int64_to_int16

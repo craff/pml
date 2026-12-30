@@ -4,6 +4,9 @@
 type kind = { signed : bool; bits : int; float : bool }
 
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
+  | And | Or | Xor (** on the bits of integers *)
+  | Shl | Shr      (** The shift is read as an unsigned number, and may be larger than the
+                       size. The second one keeps the sign. *)
   | To_nat       (** the unary number, only for proofs *)
   | Sqrt | Fma   (** only for floating point numbers: [Fma] is [x*y+z] with one rounding *)
   | Bits         (** from a floating point number to its bits, or from the bits. The bits of
@@ -70,13 +73,14 @@ let array_ops =
 let shapes = [ ("array", Array_) ; ("part", Part) ]
 let shape_name s = fst (List.find (fun (_,s') -> s = s') shapes)
 
+let bit_ops = [ ("and", And) ; ("or", Or) ; ("xor", Xor) ; ("shl", Shl) ; ("shr", Shr) ]
 let float_ops = [ ("sqrt", Sqrt) ; ("fma", Fma) ; ("as_int", Bits) ]
 
 let ops_of k =
   (if k = u64 then [("to_nat", To_nat)] else [])
   @ List.filter_map (fun (s,k') ->
       if k = k' then None else Some ("to_" ^ s, Cast k')) kinds
-  @ (if k.float then float_ops else array_new)
+  @ (if k.float then float_ops else bit_ops @ array_new)
   @ (if List.mem k [u64; { u64 with bits = 32 }] then [("as_float", Bits)] else [])
   @ List.filter (fun (_,o) -> not (k.float && o = Rem)) ops
 
@@ -207,6 +211,17 @@ let eval : kind -> op -> int64 list -> result option = fun k o l ->
   | (Mul, [x;y])              -> numb (Int64.mul x y)
   | (Div, [x;y]) when y <> 0L -> numb (div x y)
   | (Rem, [x;y]) when y <> 0L -> numb (rem x y)
+  | (And, [x;y])              -> numb (Int64.logand x y)
+  | (Or , [x;y])              -> numb (Int64.logor x y)
+  | (Xor, [x;y])              -> numb (Int64.logxor x y)
+  | (Shl, [x;y])              ->
+     let large = Int64.unsigned_compare y 63L > 0 in
+     numb (if large then 0L else Int64.shift_left x (Int64.to_int y))
+  | (Shr, [x;y])              ->
+     let large = Int64.unsigned_compare y 63L > 0 in
+     let y = if large then 63 else Int64.to_int y in
+     numb (if k.signed then Int64.shift_right x y
+           else if large then 0L else Int64.shift_right_logical x y)
   | (Bits, [x])               ->
      let k = result k o in Some (Numb (of_float k (to_float k x)))
   | (Cast k', [x]) when k'.float ->

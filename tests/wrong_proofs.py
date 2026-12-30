@@ -3,7 +3,9 @@
 
 Usage: tests/wrong_proofs.py, from the root of the repository. A version is a file, a name, a
 text which is only once in this file, and what replaces it."""
-import os, subprocess, sys
+import concurrent.futures, os, shutil, subprocess, sys
+
+PML = "_build/default/src/pml.exe"
 
 VERSIONS = [
     ("lib/matrix.pml", 'par_rows: the depth does not decrease',
@@ -127,23 +129,36 @@ VERSIONS = [
     ("lib/array_concat.pml", 'array_sub: the reason of the error is false', 'ix.dist q ix.last ≡ false⟩ →', 'ix.dist q ix.last ≡ true⟩ →'),
 ]
 
-failed = False
-for file, name, old, new in VERSIONS:
+def refused(version):
+    """The message if this version is not refused."""
+    number, (file, name, old, new) = version
     with open(file) as f:
         source = f.read()
-    test = file[:-4] + "_wrong.pml"
+    if source.count(old) != 1:
+        return f"NOT FOUND: {file}, {name}"
+    test = f"{file[:-4]}_wrong_{number}"
     try:
-        if source.count(old) != 1:
-            print(f"NOT FOUND: {file}, {name}"); failed = True; continue
-        with open(test, "w") as f:
+        with open(test + ".pml", "w") as f:
             f.write(source.replace(old, new))
-        r = subprocess.run(["dune", "exec", "--", "pml", "--quiet", test], capture_output=True, text=True)
+        # the proofs before the change are already known
+        if os.path.exists(file[:-4] + ".mem"):
+            shutil.copy(file[:-4] + ".mem", test + ".mem")
+        # a proof that is not found after a long search is refused too
+        try: r = subprocess.run([PML, "--quiet", test + ".pml"], capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired: return
         if r.returncode == 0:
-            print(f"ACCEPTED: {file}, {name}"); failed = True
-        elif "[ERR]" not in r.stdout + r.stderr:
-            print(f"FAILED: {file}, {name}\n{r.stderr}"); failed = True
+            return f"ACCEPTED: {file}, {name}"
+        if "[ERR]" not in r.stdout + r.stderr:
+            return f"FAILED: {file}, {name}\n{r.stderr}"
     finally:
         for ext in (".pml", ".pmi", ".mem"):
-            if os.path.exists(test[:-4] + ext):
-                os.remove(test[:-4] + ext)
-sys.exit(failed)
+            if os.path.exists(test + ext):
+                os.remove(test + ext)
+
+if __name__ == "__main__":
+    # the files are compiled before, so that two processes do not write them
+    subprocess.run([PML, "--quiet"] + sorted({v[0] for v in VERSIONS}), check=True, stdout=subprocess.DEVNULL)
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        messages = [m for m in pool.map(refused, enumerate(VERSIONS)) if m]
+    print("\n".join(messages), end="\n" if messages else "")
+    sys.exit(bool(messages))

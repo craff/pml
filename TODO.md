@@ -29,7 +29,6 @@ statements, the order of the arguments and the list of the axioms.
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
       last one, when the regions overlap.
-- [ ] `array_concat` and `array_sub` with an argument `fail`, when there are not enough indices (PROJECT.md, Errors).
 - [ ] Matrices with all the types of indices, above the one that exists.
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
 - [ ] What is not general goes to `examples`. Done: LU.
@@ -97,13 +96,13 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 ## 7. Language and runtime
 
 - [ ] Overloaded infix symbols, chosen by typing.
-- [ ] `save` copies the stack too early. Two ways, from the author, that may be used together:
-      - copy only when the program comes back below the position of `save`: until then the frames are still there, and
-        `restore` is a jump. The return address of the last frame can be replaced by a function that copies;
-      - show that no copy is needed, as for `update`: the continuation is not used after the function that made it
-        has returned. This is the case of the errors (`examples/product.pml`).
-      A `delim` already limits the copy to a small part. Measure with 1000 frames above the `delim`: 13 ns for
-      one `save` when there are only a few.
+- [ ] `save` without a copy of the stack. The analysis of the updates shows that the continuation, and the closures
+      that contain it, are not used after the return of `save`. Then the address of the top of the stack is enough,
+      and `restore` is a jump. This is the case of all the errors (`lib/error.pml`).
+      - Today `setjmp` is in a function that has returned when `restore` is called: this needs a frame that stays
+        during the whole `save`, as for `delim`.
+      - Between the two, the collector updates the frames themselves: nothing to do.
+      - When the analysis does not succeed: copy only when the program comes back below `save`.
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.

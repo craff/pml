@@ -95,6 +95,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 89 | [#135](https://github.com/craff/pml/pull/135) | Parts of arrays for all the types of indexes, and a sound join | `lib/blit-indexes` (#134) | +409 −359 |
 | 90 | [#136](https://github.com/craff/pml/pull/136) | array_ops for all the types of indexes, with proofs | `lib/part-indexes` (#135) | +163 −78 |
 | 91 | [#137](https://github.com/craff/pml/pull/137) | Example: an error is a continuation that receives a proof | `lib/array-ops-indexes` (#136) | +73 −0 |
+| 92 | [#138](https://github.com/craff/pml/pull/138) | Errors by continuations: array_concat and array_sub | `examples/product` (#137) | +94 −42 |
 
 ## Branches to delete
 

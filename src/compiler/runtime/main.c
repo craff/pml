@@ -135,6 +135,7 @@ static void pml_init(char **argv) {
   heaps.total = threads * SLOTS * REGION;
   heaps.base = reserve(heaps.total);
   init_thread(0, threads);
+  fprintf(stderr, "heap %p brk %p stack %p tls %p\n", heaps.base, malloc(100), &threads, &self);
 #ifdef PARALLEL
   if (threads > 1) start_workers(threads);
 #endif

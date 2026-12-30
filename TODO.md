@@ -3,6 +3,8 @@
 What was asked, and is not finished, in the order of the work. The pull requests to read are in
 [PRS.md](PRS.md). What is not decided is in [PROJECT.md](PROJECT.md).
 
+**Rule**: the work goes on until each line waits for an answer. At the least doubt, ask.
+
 ## The directories
 
 - `lib`: the library of PML. Very clean, proved, and as general as possible. All what is about arrays
@@ -15,9 +17,11 @@ What was asked, and is not finished, in the order of the work. The pull requests
 
 - [x] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? Nothing: 0.23 s for a loop on
       an array, with it or written for `uint64`.
-- [ ] All the types of indices: `array_blit` first, then `array_region`, `array_part`, `array_concat`,
-      `array_insert`, `array_merge`, `array_sort`, `array_ops`, `merge_arrays`, `par_merge`, `vector`,
-      `matrix`. Done: `array_search`, `array_stable_sort`.
+- [ ] All the types of indices, in this order: `array_part`, `merge_arrays` and `par_merge`, `array_region`,
+      `array_insert`, `array_merge`, `array_sort`, `array_ops`, `vector`, `matrix`. Done: `array_search`,
+      `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`.
+- [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
+      last one, when the regions overlap.
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
 - [ ] What is not general goes to `examples`. Done: LU.
 

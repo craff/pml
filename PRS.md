@@ -8,7 +8,7 @@ In this order. Each one only shows its own changes, compared to its base.
 | 2 | [#120](https://github.com/craff/pml/pull/120) | Échec d'une preuve : ne pas refaire la recherche pour tous les types des arguments | `master` | +36 −1 |
 | 3 | [#128](https://github.com/craff/pml/pull/128) | Reconnaître une définition fermée lue dans plusieurs fichiers | `master` | +20 −2 |
 | 4 | [#129](https://github.com/craff/pml/pull/129) | Afficher le temps de compilation de chaque fichier | `master` | +11 −2 |
-| 5 | [#130](https://github.com/craff/pml/pull/130) | Compiler plusieurs fichiers en même temps (-j) | `master` | +88 −4 |
+| 5 | [#130](https://github.com/craff/pml/pull/130) | Compiler plusieurs fichiers en même temps (-j) | `master` | +117 −4 |
 | 6 | [#131](https://github.com/craff/pml/pull/131) | Avertissement pour les preuves automatiques lentes | `master` | +32 −10 |
 | 7 | [#133](https://github.com/craff/pml/pull/133) | Exemple : un scheduler écrit avec des continuations | `master` | +36 −0 |
 | 8 | [#39](https://github.com/craff/pml/pull/39) | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
@@ -90,7 +90,8 @@ In this order. Each one only shows its own changes, compared to its base.
 | 84 | [#125](https://github.com/craff/pml/pull/125) | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +808 −1 |
 | 85 | [#126](https://github.com/craff/pml/pull/126) | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +486 −34 |
 | 86 | [#127](https://github.com/craff/pml/pull/127) | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +509 −0 |
-| 87 | [#132](https://github.com/craff/pml/pull/132) | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +290 −40 |
+| 87 | [#132](https://github.com/craff/pml/pull/132) | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +301 −48 |
+| 88 | [#134](https://github.com/craff/pml/pull/134) | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +558 −328 |
 
 ## Branches to delete
 
@@ -103,7 +104,7 @@ git push origin --delete \
   compiler/temporal
 ```
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `draft/grammars`.
 
 ## Local branches
 

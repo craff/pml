@@ -232,6 +232,31 @@ the parser and the printer agree.
 
 This part is also the first step to write PML in PML.
 
+## 6. Interface files
+
+**Aim.** A file that gives the signature of the structure of another file, and serves as its documentation.
+
+**What we know**
+- The compiled file (`.pmi`) already contains all the types, but nobody can read it.
+- A definition is already open or closed, so a file partly decides what the others see.
+
+**Proposed**
+- First, the compiler writes the interface: the types and the statements in the order of the file, with the
+  comments that are just before them, and without the proofs. This is enough for a documentation, and
+  it is never late.
+- Then, an interface may be written by hand, and the compiler checks the file against it. What is not in
+  the interface is hidden.
+
+**Open**
+- Do we want both, or only one of them?
+- Is a type abstract if the interface does not define it? In a proof, the others then only know the laws
+  that are given. Can a definition be visible for the proofs and hidden for the programs, or the contrary?
+- May an interface give a more general, or a less precise, type than the file?
+- If a file depends only on the interface of another one, it does not have to be compiled again when a
+  proof changes. How does it work with the compiler, which specialises the functions of `lib`?
+- One interface for several files, for example one for each system (section 1)?
+- The documentation: plain text, or HTML with links?
+
 ## Order
 
 ```

@@ -6,6 +6,8 @@ include lib.uint64
 include lib.uint8
 include lib.uint16
 include lib.uint32
+include lib.float64
+include lib.float32
 include lib.array
 
 val part_get : ∀a, ∀t∈part⟨a⟩, index⟨uint64,t⟩ ⇒ a = primitive part_get
@@ -18,8 +20,10 @@ val part_update : ∀a, ∀t∈part⟨a⟩, index⟨uint64,t⟩ ⇒ a ⇒ part�
 // of bytes. The compiler chooses their size: 1, 2 or 4 bits, or a number of bytes.
 type aligned⟨a,n:τ⟩ =
   [ Any of (n % 8u64 =? 0u64) ≡ true ; U64 of a ⊂ uint64 ; U32 of a ⊂ uint32
-  ; U16 of a ⊂ uint16 ; U8 of a ⊂ uint8 ]
+  ; U16 of a ⊂ uint16 ; U8 of a ⊂ uint8 ; F64 of a ⊂ float64 ; F32 of a ⊂ float32 ]
 val aligned_u64 : ∀n:τ, aligned⟨uint64,n⟩ = U64[fun x { x }]
+val aligned_f64 : ∀n:τ, aligned⟨float64,n⟩ = F64[fun x { x }]
+val aligned_f32 : ∀n:τ, aligned⟨float32,n⟩ = F32[fun x { x }]
 
 // The elements with an index smaller than [m], and the other ones. The compiler only knows
 // that they have no common element if they are given by the same variables [t] and [m].

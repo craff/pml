@@ -43,6 +43,13 @@ let init n size f =
   let blocks = Array.init ((n + size - 1) / size) block in
   Array.concat (List.map join (Array.to_list blocks))
 
+(* [f 0], …, [f (n-1)], with a task for [size] of them. *)
+let iter n size f =
+  let block c = fork (fun () ->
+    for i = c * size to min n ((c + 1) * size) - 1 do f i done) in
+  let blocks = Array.init ((n + size - 1) / size) block in
+  Array.iter join blocks
+
 let run f =
   let n = try int_of_string (Sys.getenv "PML_WORKERS")
           with _ -> Domain.recommended_domain_count () in

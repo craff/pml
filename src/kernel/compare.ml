@@ -14,6 +14,12 @@ open Mapper
 let log_equ = Log.register 'c' (Some "cmp") "comparing informations"
 let log_equ = Log.(log_equ.p)
 
+(* The definition of a value is copied in all the files that use it: the copies have the same name and
+   the same position. *)
+let same_value : value -> value -> bool = fun d1 d2 ->
+  d1 == d2 || (d1.value_name.elt = d2.value_name.elt
+               && Flow.loc d1.value_name.pos = Flow.loc d2.value_name.pos)
+
 (* Setting a unification variable. (not in uvars.ml: needs print) *)
 let uvar_set : type a. a uvar -> a ex loc -> unit = fun u e ->
   log_uni "?%i ← %a" u.uvar_key Print.ex e;
@@ -361,7 +367,7 @@ let {eq_expr; eq_bndr } =
         k1 = k2 && n1 = n2 && List.length l1 = List.length l2 && List.for_all2 eq_expr l1 l2
     | (Oper(k1,o1,l1), Oper(k2,o2,l2)) ->
         k1 = k2 && o1 = o2 && List.for_all2 eq_expr l1 l2
-    | (VDef(d1)      , VDef(d2)      ) when d1 == d2
+    | (VDef(d1)      , VDef(d2)      ) when same_value d1 d2
                                        -> true
     | (VDef(d1)      , _             ) -> eq_expr (Lazy.force d1.value_eras) e2
     | (_             , VDef(d2)      ) -> eq_expr e1 (Lazy.force d2.value_eras)

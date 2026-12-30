@@ -142,6 +142,14 @@ The copy is visited like the stack itself: a constant is added to all the addres
 contains the real return address. `restore` forgets the limits, so the next collection
 visits all the frames.
 
+**Without a copy.** Most of the continuations only leave a computation, as the errors of `lib/error.pml`. If the
+continuation, and the functions that contain it, are not used after the end of `save` (`here` in
+`track.ml`), the frames below are still in the stack when `restore` is called. Then the function `pml_save_here`
+keeps its own frame during the whole computation, and only the small frame of the C function which
+calls `setjmp` is copied. The time does not depend on the size of the stack. If another continuation is saved
+inside, and used after the end of this `save`, it puts back the whole stack, with this frame: so both
+kinds can be mixed. Nothing is executed twice, so these continuations do not prevent the updates.
+
 A copy is an ordinary block: it is allocated in the active heap, visited only if the
 program can still use it, and promoted like the others.
 

@@ -180,11 +180,11 @@ static void major_free(val v, size_t size) {
 
 /* {5 Continuations} */
 
-/* The stack is copied between [save] and the enclosing [delim], and copied back at the
-   same address by [restore]. */
+/* The stack is copied from [top] to [base], and copied back at the same address by [restore].
+   [delim] is the end of the stack, where [base] usually is. */
 typedef struct {
   jmp_buf regs;
-  char *top, *base;
+  char *top, *base, *delim;
   frame last_frame;
   char data[];
 } cont;

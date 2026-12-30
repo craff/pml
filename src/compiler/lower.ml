@@ -642,7 +642,7 @@ let print : info -> out_channel -> unit = fun info ch ->
          in
          term (Bind(Some x, repr.var y, fn)) t
        else term (Bind(None, Word, fun _ -> u ())) t
-    | Save l       -> closure (temp ()) 1 l (fun o -> call k "save" l o)
+    | Save l       -> closure (temp ()) 1 l (fun o -> call k (if !(info.here) l then "save_here" else "save") l o)
     | Delm l       -> closure (temp ()) 1 l (fun o -> call k "delim" l o)
     | Rest(x,t)    -> term (Bind(None, Mixed, fun o -> close o (fun o -> Throw(vname x, o)))) t
     | Proj(p,v,l)  ->

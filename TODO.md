@@ -69,8 +69,13 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       `binary_trees`, `fannkuch`, `sieve`.
 - [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
 - [ ] `par_sort` is slower with 8 threads than with one: look at the collections (`PML_GC=stats`).
-- [ ] `par_array_sort` is slow, and was better compared with C before. First check that the 3 versions do the
-      same work, then look for the commit.
+- [ ] `par_array_sort` is slow, and was better compared with C before. With one thread: 1.30 s and 0.89 s in C.
+      What we know:
+      - the 3 versions do not do the same work: C and OCaml sort in two arrays, and PML makes a new array for each
+        merge. Without any parallel merge, PML still needs 1.22 s;
+      - so most of the difference is in the sort of the pieces. For `array_sort`, 0.25 s and 0.15 s, with the same
+        loops: the C program with the merge of PML takes 0.156 s. Look at the machine code of `sort_to`;
+      - find the commit where it was better.
 - [ ] Two or three programs with tasks that are different, above all in what they allocate: a task that
       allocates a lot next to one that computes. OCaml stops all the domains for each minor collection, and we do
       not. Look for one in Sandmark first.

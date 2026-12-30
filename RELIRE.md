@@ -18,8 +18,8 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 `u` doit être total. Relire aussi la condition de pureté de `delim`, absente de la thèse.
 
 ### `try_eval` dans le pool
-<!-- src/kernel/equiv.ml | | Eval    -> | Erase.Erasure_error _ | Exit -> add_term po t) -->
-**Position lost**: `src/kernel/equiv.ml`
+<!-- src/kernel/equiv.ml | | Eval    -> | Erase.Erasure_error _ | Eval.Runtime_error _ | Exit -> add_term po t) -->
+[`src/kernel/equiv.ml`, lines 420 to 431](https://github.com/craff/pml/blob/latest/src/kernel/equiv.ml#L420-L431)
 Un terme qui lit l'horloge n'est plus remplacé par sa valeur. À vérifier aussi : l'évaluation de `save`, et celle
 d'un terme non typé.
 

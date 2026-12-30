@@ -48,7 +48,7 @@ def ocaml(prefix, flags, *modules):
     return lambda n, dir: prefix + ["ocamlopt", "-I", dir] + flags \
         + [f"{dir}/{m}.ml" for m in modules + (n,)] + ["-o", f"{dir}/exe"]
 def c(src, *flags):
-    return lambda n, dir: ["clang", "-O2", *flags, f"{src}/{n}.c", "-o", f"{dir}/exe"]
+    return lambda n, dir: ["clang", "-O2", "-ffp-contract=off", *flags, f"{src}/{n}.c", "-o", f"{dir}/exe", "-lm"]
 sequential = [
     ("PML", "#f47230", "#fac7ab", [("PML, -O2", pml_with("-O2")),
                                    ("PML, -O3", pml_with("-O3"))]),

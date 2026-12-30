@@ -108,7 +108,8 @@ based on continuations, about which we can prove something.
 - As the interface is written with section 1, almost nothing is added to the runtime.
 
 **Open**
-- The continuation of a task is used exactly once. If the types say it, the compiler can move the stack
+- A continuation of PML may be used any number of times, and this must stay: Ramsey needs it. But the
+  scheduler uses the one of a task exactly once. If the types say it for these ones only, the compiler can move the stack
   instead of copying it, and the two ways to wait are the same one. How do we say it: a linear type, or
   a proof?
 - How do we write the waiting function without giving the continuation `out` from call to call? It is
@@ -196,8 +197,22 @@ the parser and the printer agree.
 - The rules are written in BNF in the PML file: there is no separate language and no other tool.
 - They are compiled to combinators that use continuations.
 - At least one direction is proved.
+- A grammar is a value of PML: the BNF, with actions that are functions of PML and give the syntax tree.
+  So a program can analyse it, make the parser when it runs (as pacomb does), and make other things from
+  it, such as a printer.
+- Nothing is proved about grammars for now. This part may go far.
 
 **Proposed**
+- An action may come with its inverse: a function that gives back the parts of a value, or says that it
+  does not come from this rule. The printer is then made from the grammar without metaprogramming. A
+  draft of such a type is on the branch `draft/grammars` (`drafts/grammars.pml`): PML accepts the
+  parser and the printer, for a grammar with one recursive name.
+- With all the ways to read a text, "what is printed can be read again as the same value" is true even
+  for an ambiguous grammar. That there is only one way is another question, about the BNF alone.
+- To compile a grammar that is not extensible, the compiler already evaluates the constants, but it
+  stops at a function with free variables, which is what a combinator is. Accepting them would build
+  the combinators in the executable. To also remove the calls between them needs more: a real
+  evaluation of the parser on a known grammar.
 - The direction to prove first is "reading what is printed gives the same value". The other one is false
   in general, as the spaces and the useless parentheses are lost.
 - The printer comes from the same grammar. Otherwise each language needs its own proof.
@@ -206,8 +221,11 @@ the parser and the printer agree.
 - Left recursion: pacomb accepts it. How do we prove that the parser terminates?
 - Ambiguous grammars: refused, or a priority? The proof needs that what is printed is read in only one
   way.
-- Is a grammar a value of PML, with a semantics given by a type, or only a syntax for combinators? With
-  a value, one theorem is enough for all the grammars.
+- Metaprogramming: do we want it in PML, for the printers and the compilation of the grammars, or are the
+  inverse functions and the evaluation of the constants enough?
+- Several names that call each other, with values of different types: how do we write the type of such a
+  grammar?
+- A good printer also chooses the spaces and the ends of lines. Where are they in the grammar?
 - Can the actions of a grammar have effects, or read the context?
 - Do we read bytes, or characters in UTF-8? The answer is the same as for the strings.
 - Can a grammar change the syntax of PML itself, for example for HTML in section 3?

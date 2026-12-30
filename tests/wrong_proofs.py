@@ -52,8 +52,7 @@ VERSIONS = [
      'i0 ≤ c ⇒ c < i1 ⇒ i1 ≤ n ⇒\n    split',
      'i0 ≤ c ⇒ c ≤ i1 ⇒ i1 ≤ n ⇒\n    split'),
     ("lib/matrix.pml", 'split_rows: contradiction',
-     'use leq_trans64 s (cell_index m k m) (cell_index m i1 m) {} {};\n    qed',
-     'use leq_trans64 s (cell_index m k m) (cell_index m i1 m) {} {};\n    ✂'),
+     'use lt_not_leq64 (cell_index m c m) s {}; qed', 'use lt_not_leq64 (cell_index m c m) s {}; ✂'),
     ("lib/two_sum.pml", 'the mantissa may be b + 2',
      '∀k∈int, ∀e∈nat, abs k ≤ₙ S[f.b] ⇒',
      '∀k∈int, ∀e∈nat, abs k ≤ₙ S[S[f.b]] ⇒'),
@@ -108,6 +107,16 @@ VERSIONS = [
      '≤ₙ upper_bound a p r +ₙ ((weight a p r +ₙ s) +ₙ bits64 {} *ₙ abs d)', '≤ₙ upper_bound a p r'),
     ("examples/lu_error.pml", 'a number may be divided by 0',
      '⇒ 1 ≤ₙ abs (f64_value y) = fun x y h {', '⇒ 2 ≤ₙ abs (f64_value y) = fun x y h {'),
+    ("lib/array_part.pml", 'cut_meets: the second part may start before the end of the first one',
+     '    cuts⟨ix,lo,c,m,hi⟩ ⇒ primitive part_meets t u =',
+     '    m ≡ ix.shift c 1u64 ⇒ primitive part_meets t u ='),
+    ("lib/array_part.pml", 'part_join: nothing says that the parts meet',
+     '  use cut_meets ix lo c m hi t u q; use join_bounds', '  use join_bounds'),
+    ("lib/array_part.pml", 'left_bounds: the left part contains [m]',
+     'has_bounds⟨primitive part_left t m,lo,c⟩ =', 'has_bounds⟨primitive part_left t m,lo,m⟩ ='),
+    ("lib/array_part.pml", 'part_update: an index that is not in the part',
+     '∀t∈between_part⟨i,a,lo,hi⟩, index⟨i,t⟩ ⇒ a ⇒ between_part⟨i,a,lo,hi⟩ =',
+     '∀t∈between_part⟨i,a,lo,hi⟩, i ⇒ a ⇒ between_part⟨i,a,lo,hi⟩ ='),
 ]
 
 failed = False

@@ -242,12 +242,13 @@ and array k o l p =
      let (_, n, t) = to_array t in
      let c = if inside n t (to_numb i) then "true" else "false" in
      VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))
-  | (Prim.(Get | Get_part), [t;i]) -> let (_, n, t) = to_array t in t.(index n t (to_numb i))
+  | (Prim.Get, [t;i]) -> let (_, n, t) = to_array t in t.(index n t (to_numb i))
   | (Prim.(Set | Set_part), [t;i;v]) ->
      let (k, n, t) = to_array t in
      let t = Array.copy t in t.(index n t (to_numb i)) <- v; VArry(k, n, t)
   | (Prim.(Left | Right), [t;m]) ->
-     let (_, n, t) = to_array t in
+     let (k, n, t) = to_array t in
+     let make i t = VArry(k, (if t = [||] then 1L else i), t) in
      let m = to_numb m and nb = Array.length t in
      let c = if Prim.compare_numb k m n <= 0 then 0 else
                let c = Int64.sub m n in
@@ -255,8 +256,13 @@ and array k o l p =
      if o = Prim.Left then make n (Array.sub t 0 c)
      else make (Int64.add n (Int64.of_int c)) (Array.sub t c (nb - c))
   | (Prim.Join, [t;u;_;_;_]) ->
-     let (_, n, t) = to_array t and (_, m, u) = to_array u in
-     make (if t = [||] then m else n) (Array.append t u)
+     let (k, n, t) = to_array t and (_, m, u) = to_array u in
+     VArry(k, (if t = [||] then m else n), Array.append t u)
+  | (Prim.Meets, [t;u])  ->
+     let (k, n, t) = to_array t and (_, m, _) = to_array u in
+     let last = Prim.wrap k (Int64.add n (Int64.of_int (Array.length t - 1))) in
+     let c = if Prim.compare_numb k last m < 0 && Int64.succ last = m then "true" else "false" in
+     VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))
   | (Prim.Whole, [t;_;_]) -> t
   | (Prim.Map, [f;t])    -> let (k, n, t) = to_array t in VArry(k, n, Array.map (apply f) t)
   | _                    -> runtime_error "invalid operation"

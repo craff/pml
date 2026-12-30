@@ -1077,7 +1077,7 @@ let rec subtype =
           Sub_Prod(ps)
       (* Arrays. *)
       | (Arra(s1,i1,a1), Arra(s2,i2,a2)) when t_is_val && (s1 = s2 || s2 = Prim.Part) ->
-          if not (eq_expr i1 i2) then subtype_msg a.pos "The types of the indexes are different";
+          if not (eq_expr ~strict:false i1 i2) then subtype_msg a.pos "The types of the indexes are different";
           let ctx = local_concls (prove_goals ctx [] t a) in
           gen_subtype ctx a1 a2
       (* Disjoint sum types. *)
@@ -2187,7 +2187,7 @@ and bool_type pos =
 
 and type_array ctx t k o vs c =
   let i = match o with
-    | Prim.(Make | Init | New | Left | Right | Join) -> none (Mach k)
+    | Prim.(Make | Init | New) -> none (Mach k)
     | _                     -> new_uvar ctx P
   in
   let a = new_uvar ctx P in
@@ -2220,19 +2220,18 @@ and type_array ctx t k o vs c =
        (array any, [array a; i; i])
     | ((Prim.Min | Max), _)   -> (i, [array a])
     | (Prim.In, _)            -> (bool_type t.pos, [array a; i])
-    | (Prim.Get, [t;x])       -> (a, [array a; index t x])
+    | (Prim.Get, [t;x])       -> (a, [part; index t x])
     | (Prim.Set, [t;x;_])     -> (array a, [array a; index t x; a])
-    | (Prim.Get_part, [t;x])  -> (a, [part; index t x])
     | (Prim.Set_part, [t;x;_]) -> (part, [part; index t x; a])
     | (Prim.(Left | Right), _) -> (part, [part; i])
     | (Prim.Join, [t;u;lo;m;hi]) ->
-       let before = none (Oper(k, Prim.Sub, [m; none (Numb(k,1L))])) in
-       let m' = none (Rest(i, Equiv(none (Oper(k, Prim.Array Prim.Max, [t])), true, before))) in
-       let m' = none (Rest(m', test Prim.Leq [lo; m])) in
-       (part, [part; part; bound Prim.Min t lo i; bound Prim.Min u m m'; bound Prim.Max u hi i])
+       let next = none (Rest(part, test Prim.(Array Meets) [t; u])) in
+       (part, [part; next; bound Prim.Min t lo i; bound Prim.Min u m i; bound Prim.Max u hi i])
     | (Prim.Whole, [t;lo;hi]) ->
        (array a, [part; bound Prim.Min t lo i; bound Prim.Max t hi i])
     | (Prim.Map, _)           -> let b = new_uvar ctx P in (array b, [func a b; array a])
+    | (Prim.Meets, _)         ->
+       type_error (E(T,t)) c (Unexpected_error "this primitive is only for the proofs")
     | _                       -> assert false
   in
   let p = subtype ctx t res c in

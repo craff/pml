@@ -154,7 +154,7 @@ val extract_min : ∀i a, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, ∀n len∈uint6
     ∀c∈array⟨uint64,a⟩, ∀w∈filled⟨c,len,n⟩, ix.leq lo hi ⇒
     array_min (extract ix lo hi n len hn c w) ≡ lo =
   fun ix lo hi n len hn c w h {
-    let g = take_from ix lo hi n len hn c w; let b = init_bounds ix lo hi g {}; b.min }
+    let g = take_from ix lo hi n len hn c w; use init_bounds ix lo hi g {}; qed }
 
 val extract_inside : ∀i a, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, ∀n len∈uint64, ∀hn∈(n ≡ ix.dist lo hi),
     ∀c∈array⟨uint64,a⟩, ∀w∈filled⟨c,len,n⟩, ∀k∈i,

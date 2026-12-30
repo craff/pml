@@ -41,21 +41,20 @@ val rec #loop blit : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, �
 
 //// Laws ////////////////////////////////////////////////////////////////////
 
-type bounds_of⟨u:τ,r:τ⟩ = { min : array_min u ≡ array_min r ; max : array_max u ≡ array_max r }
 val rec blit_bounds : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀r∈array⟨j,a⟩, ∀t∈array⟨i,a⟩, ∀o, ∀k∈sized64⟨o⟩,
     ∀p∈i, ∀q∈j, fits⟨ix,t,p,k.int⟩ ⇒ fits⟨jx,r,q,k.int⟩ ⇒
-    bounds_of⟨blit ix jx r t k p q {} {},r⟩ = fun ix jx r t k p q h1 h2 {
+    has_bounds⟨blit ix jx r t k p q {} {},array_min r,array_max r⟩ = fun ix jx r t k p q h1 h2 {
   let d = k.int; use fits_first ix t p d {}; use fits_first jx r q d {};
   let x = array_get t p; use min_set r q x; use max_set r q x; use inside_set r q x q;
   let r' = array_update r q x;
   case k {
-    0u64     → { min = {}, max = {} }
+    0u64     → qed
     l + 1u64 →
       use fits_next ix t p d {} {};
       use fits_next jx r q d {} {};
       let p' = ix.shift p 1u64; let q' = jx.shift q 1u64; let e = d - 1u64; show l.int ≡ e;
-      let b = blit_bounds ix jx r' t l p' q' {} {}; use b.min; use b.max;
-      { min = {}, max = {} }
+      use blit_bounds ix jx r' t l p' q' {} {};
+      qed
   }
 }
 

@@ -143,7 +143,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
              let t = arr 0 in
              let i = index t (numb 1) in
              get (if 0 <= i && i < Array.length t.cells then 2 else 3)
-          | Get | Get_part -> let t = arr 0 in cell t (index t (numb 1))
+          | Get     -> let t = arr 0 in cell t (index t (numb 1))
           | Set | Set_part ->
              let t = arr 0 in
              let i = index t (numb 1) in
@@ -157,10 +157,9 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
           | Left | Right ->
              let t = arr 0 and m = numb 1 in
              let n = Array.length t.cells in
-             let c = if Prim.compare_numb kd m t.lo <= 0 then 0 else
-                       let c = Int64.sub m t.lo in
-                       if Int64.unsigned_compare c (Int64.of_int n) > 0 then n
-                       else Int64.to_int c in
+             let c = Int64.sub m t.lo in
+             let c = if Int64.unsigned_compare c (Int64.of_int n) <= 0 then Int64.to_int c
+                     else if Prim.compare_numb kd m t.lo < 0 then 0 else n in
              let (i, n) = if o = Left then (0, c) else (c, n - c) in
              VTab { t with lo = if n = 0 then 1L else Int64.add t.lo (Int64.of_int i)
                          ; cells = Array.sub t.cells i n; age = Array.sub t.age i n
@@ -174,6 +173,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
                            ; age = Array.append t.age u.age }
              else table t.lo (Array.append (cells t) (cells u))
           | Whole   -> VTab (arr 0)
+          | Meets   -> raise (Stop "only for the proofs")
           | Map     -> let t = arr 1 in table t.lo (Array.map (call (get 0)) (cells t)))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in

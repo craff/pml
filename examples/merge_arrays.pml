@@ -7,6 +7,7 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.array
 include lib.array_region
+include lib.index
 include lib.array_part
 
 //// Regions between two bounds //////////////////////////////////////////////
@@ -48,20 +49,19 @@ val element : ∀a, ∀s∈array⟨uint64,a⟩, inside s (array_min s) ⇒ array
     if b { if inside s i { array_get s i } else { array_get s (array_min s) } }
     else { if inside t j { array_get t j } else { array_get s (array_min s) } } }
 
-val fits_part : ∀a, ∀lo hi∈uint64, ∀t∈between_part⟨a,lo,hi⟩, ∀p d∈uint64, fits⟨lo,p,d,hi⟩ ⇒
+val fits_part : ∀a, ∀lo hi∈uint64, ∀t∈between_part⟨uint64,a,lo,hi⟩, ∀p d∈uint64, fits⟨lo,p,d,hi⟩ ⇒
     inside t p =
   fun lo hi t p d h { use leq_trans64 p (p + d) hi {} {}; use inside_law t p; qed }
 
 // Write the elements of [r], between [lo] and [hi], from the index [k]. The unary integer [n]
 // is equal to [d], and is only for the termination.
 val rec merge_from : ∀a, (a ⇒ a ⇒ bool) ⇒ ∀s∈array⟨uint64,a⟩, inside s (array_min s) ⇒
-    array⟨uint64,a⟩ ⇒ ∀lo hi∈uint64, between_part⟨any,lo,hi⟩ ⇒ ∀n∈nat, ∀d k∈uint64,
-    uint64 ⇒ uint64 ⇒ n ≡ to_nat d ⇒ fits⟨lo,k,d,hi⟩ ⇒ between_part⟨any,lo,hi⟩ =
+    array⟨uint64,a⟩ ⇒ ∀lo hi∈uint64, between_part⟨uint64,any,lo,hi⟩ ⇒ ∀n∈nat, ∀d k∈uint64,
+    uint64 ⇒ uint64 ⇒ n ≡ to_nat d ⇒ fits⟨lo,k,d,hi⟩ ⇒ between_part⟨uint64,any,lo,hi⟩ =
   fun cmp s hs t lo hi r n d k i j hn h {
     use fits_part lo hi r k d {};
     let b = first_is cmp s t i j;
     let x = element s hs t b i j;
-    use min_part r k x; use max_part r k x;
     let r' = part_update r k x;
     if d =? 0u64 { r' } else {
       use dec64 d {}; let l = to_nat (d - 1u64);
@@ -79,13 +79,13 @@ val rec merge_from : ∀a, (a ⇒ a ⇒ bool) ⇒ ∀s∈array⟨uint64,a⟩, in
 // The elements before the index [k] have the type [a].
 type before⟨a,r,k⟩ = ∀q∈index⟨uint64,r⟩, (k ≤ q) ≡ false ⇒ ∃x, x∈(a | x ≡ array_get r q)
 
-val before_next : ∀a, ∀r∈part⟨any⟩, ∀k∈index⟨uint64,r⟩, ∀x∈a, before⟨a,r,k⟩ ⇒
-    ∀q∈index⟨uint64,part_set r k x⟩, (k < q) ≡ false ⇒
-    ∃y, y∈(a | y ≡ array_get (part_set r k x) q) =
+val before_next : ∀a, ∀r∈part⟨uint64,any⟩, ∀k∈index⟨uint64,r⟩, ∀x∈a, before⟨a,r,k⟩ ⇒
+    ∀q∈index⟨uint64,array_set r k x⟩, (k < q) ≡ false ⇒
+    ∃y, y∈(a | y ≡ array_get (array_set r k x) q) =
   fun r k x h q hq {
-    use inside_part r k x q; use inside_part r k x k;
-    if k ≤ q { use leq_not_lt k q {} {}; use part_same r k x; x }
-    else { use leq_refl64 k; use part_other r k x q (fun e { ✂ }); h q {} }
+    use inside_set r k x q; use inside_set r k x k;
+    if k ≤ q { use leq_not_lt k q {} {}; use get_set_same r k x; x }
+    else { use leq_refl64 k; use get_set_other r k x q (fun e { ✂ }); h q {} }
   }
 
 val not_after : ∀k q last∈uint64, last ≡ k ⇒ q ≤ last ⇒ (k < q) ≡ false =
@@ -94,7 +94,7 @@ val not_next : ∀k q∈uint64, (k + 1u64 ≤ q) ≡ false ⇒ (k < q) ≡ false
   fun k q h { if k < q { use next_index k q {}; if k < k + 1u64 { ✂ } else { ✂ } } else { qed } }
 
 val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,a⟩, ∀hs∈(inside s (array_min s)),
-    ∀t∈array⟨uint64,a⟩, ∀lo hi∈uint64, ∀r∈between_part⟨any,lo,hi⟩, ∀n∈nat, ∀d k i j∈uint64,
+    ∀t∈array⟨uint64,a⟩, ∀lo hi∈uint64, ∀r∈between_part⟨uint64,any,lo,hi⟩, ∀n∈nat, ∀d k i j∈uint64,
     ∀hn∈(n ≡ to_nat d), ∀h∈fits⟨lo,k,d,hi⟩, k + d ≡ hi ⇒
     before⟨a,r,k⟩ ⇒ filled⟨a,merge_from cmp s hs t lo hi r n d k i j hn h⟩ =
   fun cmp s hs t lo hi r n d k i j hn h e hr {
@@ -102,12 +102,12 @@ val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,
     use fits_part lo hi r k d {};
     let b = first_is cmp s t i j;
     let x = element s hs t b i j;
-    use min_part r k x; use max_part r k x;
+    use update_part r k x; use min_set r k x; use max_set r k x;
     let r' = part_update r k x;
     if d =? 0u64 {
       use eq_equal d 0u64 {}; use add_zero k;
       fun q {
-        use inside_part r k x q; use inside_law r q;
+        use inside_set r k x q; use inside_law r q;
         if lo ≤ q { let h1 : (q ≤ hi) = {}; use not_after k q hi {} {};
                     before_next r k x hr q {} }
         else { ✂ } }
@@ -131,13 +131,13 @@ val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,
 close merge_from merge_filled first_is element to_nat
 
 // The array of [a], from a part which is filled.
-val array_of_part : ∀a, ∀r∈part⟨any⟩, ∀lo hi∈uint64, bounds⟨r,lo,hi⟩ ⇒ lo ≤ hi ⇒
+val array_of_part : ∀a, ∀lo hi∈uint64, ∀r∈between_part⟨uint64,any,lo,hi⟩, lo ≤ hi ⇒
     filled⟨a,r⟩ ⇒ array⟨uint64,a⟩ =
-  fun r lo hi b h g {
+  fun lo hi r h g {
     let a such that g : filled⟨a,r⟩;
-    let t = part_array r lo hi b; use bounds_array r lo hi b;
+    let t = part_array lo hi r; use bounds_array lo hi r;
     let g' : filled⟨a,t⟩ = fun k {
-      use inside_law t k; use inside_law r k; use get_array r lo hi b k; g k };
+      use inside_law t k; use inside_law r k; use get_array lo hi r k; g k };
     array_filled t {} g'
   }
 
@@ -156,6 +156,6 @@ val merge : ∀a, (a ⇒ a ⇒ bool) ⇒ array⟨uint64,a⟩ ⇒ array⟨uint64,
       let r = merge_from cmp s {} t 0u64 d r0 n d 0u64 i j {} {};
       let g0 : before⟨a,r0,0u64⟩ = fun q hq { use zero_leq64 q; ✂ };
       let g : filled⟨a,r⟩ = merge_filled cmp s {} t 0u64 d r0 n d 0u64 i j {} {} {} g0;
-      array_of_part r 0u64 d {} {} g
+      array_of_part 0u64 d r {} g
     } else { s } } else { t }
   }

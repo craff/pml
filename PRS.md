@@ -79,6 +79,8 @@ In this order. Each one only shows its own changes, compared to its base.
 | 73 | [#118](https://github.com/craff/pml/pull/118) | Un fil sans tâche attend un peu avant de s'endormir | `bench/sandmark-floats` (#117) | +31 −4 |
 | 74 | [#119](https://github.com/craff/pml/pull/119) | par_fold : compteur entier machine | `runtime/spin` (#118) | +8 −8 |
 | 75 | [#121](https://github.com/craff/pml/pull/121) | Résultat faux avec un seul fil : lire l'en-tête de la dernière copie d'un bloc | `bench/par-fold-counter` (#119) | +43 −21 |
+| 76 | [#122](https://github.com/craff/pml/pull/122) | Flottants : axiomes, et l'erreur d'une addition est un flottant | `fix/moved-headers` (#121) | +796 −0 |
+| 77 | [#123](https://github.com/craff/pml/pull/123) | Fast2Sum et 2Sum, avec leur preuve | `float/axioms` (#122) | +786 −4 |
 
 ## Branches to delete
 
@@ -91,7 +93,7 @@ git push origin --delete \
   compiler/temporal
 ```
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `float/axioms`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`.
 
 ## Local branches
 

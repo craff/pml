@@ -93,18 +93,6 @@ static int64_t option(const char *name, int64_t def) {
   return def;
 }
 
-/* Greatest size of a minor heap, in kilobytes. All the minor heaps of several threads
-   must fit in the last cache, which they share. */
-static int64_t max_heap(int threads) {
-  int64_t max = 8 << 10;
-#ifdef _SC_LEVEL3_CACHE_SIZE
-  int64_t cache = sysconf(_SC_LEVEL3_CACHE_SIZE) >> 10;
-  if (threads > 1 && cache > 0 && cache / (threads * gc.nb) < max)
-    max = cache / (threads * gc.nb);
-#endif
-  return max;
-}
-
 static void pml_init(void) {
   gc.nb = option("heaps", 2);
   gc.first_size = option("size", 256) << 10;
@@ -123,7 +111,7 @@ static void pml_init(void) {
   if (threads < 1) threads = 1;
   if (threads > MAX_THREADS) threads = MAX_THREADS;
 #endif
-  gc.max = option("max", max_heap(threads)) << 10;
+  gc.max = option("max", 8 << 10) << 10;
   if (gc.max < gc.min) gc.max = gc.min;
   init_sites();
   heaps.total = threads * SLOTS * REGION;

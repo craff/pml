@@ -10,6 +10,8 @@ question has no answer yet. When a question is solved, it moves to the decisions
 
 - PML is rewritten in PML in the end.
 - As little code as possible in the runtime. What LLVM can optimise is left to LLVM.
+- The low-level parts do not have to be in PML: a language made for them, with its own proofs, is better
+  there, and worse for general programs. PML then calls them (section 1).
 - `lib` is clean, proved, and as general as possible.
 - The result of the compilation does not depend on the speed of the machine.
 
@@ -65,8 +67,40 @@ macOS) and on Windows.
 - `epoll` and `kqueue` say that a socket is *ready*. Windows, and `io_uring` on Linux, say that an operation
   is *finished*. The common interface has to hide this difference.
 - Today the threads of the runtime wait with `pthread_cond_wait`, for a task and for the collector.
+- PML already has the two ways to wait. A task of `parallel` that waits keeps its stack, and the thread
+  goes to another stack. `save` copies the stack down to the enclosing `delim`.
+- A scheduler with continuations is a PML program of 30 lines, without any change of the language:
+  [examples/scheduler.pml](examples/scheduler.pml).
+- Its cost, for one wait, on one thread:
+
+  | Frames of the task | Tasks | Time |
+  |---|---|---|
+  | a few | 10 | 0.09 µs |
+  | a few | 1000 | 0.13 µs |
+  | a few | 100000 | 0.7 µs, 440 MB in all |
+  | 100 | 10 | 0.15 µs |
+  | 1000 | 10 | 0.8 µs |
+  | 10000 | 10 | 12 µs |
+
+- A stack reserves 16 GB of addresses, so there are at most about 8000 of them. This is enough for
+  `parallel`, not for a server.
+- A continuation is written back at the same address: only the thread that made it can use it.
+
+**Decided**: continuations or stacks may both be used. The aim is that they meet, with a scheduler in PML,
+based on continuations, about which we can prove something.
 
 **Proposed**
+- Two levels, that do not have the same needs:
+  1. `parallel`, for pure computations. It stays in the runtime: the stealing of tasks needs the atomic
+     instructions, and its meaning is the one of `lazy`, so the proofs do not see it.
+  2. The tasks that wait for the outside. Each thread has its own scheduler, in PML, with continuations.
+     A task stays on its thread, as a connection does in the fast web servers. Only new tasks move.
+- They meet at one point: waiting for the result of a `parallel` value is an event like the others. The
+  scheduler does not block, and the end of the computation wakes it.
+- For the proofs, the scheduler is an ordinary function: its argument is the list, or the stream, of what
+  the system answers. All the disorder is in this argument. A theorem "for all the answers" is then a
+  theorem about all the executions. For example: no task is lost, and a task that is ready is run after
+  at most n other ones.
 - The interface is about finished operations ("read into this buffer, then continue"). It is easy to
   write with `epoll`, and the contrary is not true.
 - The idle threads wait in `epoll_wait` for a task or for a socket. The collector keeps its own
@@ -74,9 +108,15 @@ macOS) and on Windows.
 - As the interface is written with section 1, almost nothing is added to the runtime.
 
 **Open**
-- What is a task that waits: a continuation, that PML can already capture, or a stack for each task?
-  What does each one cost?
-- Is it the same `parallel` as for computations, or something else for tasks that mostly wait?
+- The continuation of a task is used exactly once. If the types say it, the compiler can move the stack
+  instead of copying it, and the two ways to wait are the same one. How do we say it: a linear type, or
+  a proof?
+- How do we write the waiting function without giving the continuation `out` from call to call? It is
+  hidden by an effect in the types, or by a syntax?
+- A bound for the number of steps is needed in the example, because nothing says that the tasks stop. A
+  server has the effect `Loop`: what can we still prove?
+- Must a continuation move to another thread, when one of them has too much work? The addresses in the
+  stack would have to change.
 - Fairness: a long computation must not delay the sockets. Do we need to interrupt it?
 - Typing: a read is an effect, and its result changes. How is it written in a type? What can we prove
   about a program that never stops: that it answers each request?

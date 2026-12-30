@@ -257,6 +257,96 @@ This part is also the first step to write PML in PML.
 - One interface for several files, for example one for each system (section 1)?
 - The documentation: plain text, or HTML with links?
 
+## 7. PML written and proved in PML
+
+**Aim.** The bootstrap: PML compiles itself. Then a proof of PML in PML.
+
+**Decided**
+- The bootstrap comes first, the proof after it.
+
+**Proposed**
+- One part at a time, from the outside: the parser (section 5), the backend, and the kernel last. A program
+  in PML may call the parts in OCaml that remain, or read a file written by them, so each part is used
+  at once.
+- To compare the two versions, both give the same `.pmi` and the same `.ll` for all the files of `lib`.
+- What is proved first is small and useful alone: the size-change criterion, the order of the ordinals,
+  the unification. Then a pass of the compiler keeps the meaning of a program.
+
+**Open**
+- What does "a proof of PML" say? The compiler keeps the meaning (as CompCert), the kernel only accepts what
+  the rules allow, or the rules are consistent? By Gödel, the last one needs a stronger axiom, or a
+  smaller language.
+- The pool of the kernel uses maps that are persistent, and mutable tables: what replaces them?
+- How long may PML take to check itself? `lib` needs 80 s now.
+
+## 8. In the browser
+
+**Aim.** The programs of PML run in a browser. This comes after the graphical interface, but it limits the
+choices for the toolkit.
+
+**What we know**
+- LLVM compiles to WebAssembly. The browser gives memory shared by threads, and calls that do not use the
+  stack, which `musttail` needs.
+- A program can not read its own stack. PML does it twice: the collector looks for the roots there,
+  and `save` copies it. This is the difficult part.
+- The proposal to change of stack in WebAssembly is not finished, and its continuations are used only
+  once: enough for a scheduler, not for Ramsey.
+- The collector of WebAssembly is for languages that do not use the memory by themselves. LLVM does not
+  give it.
+
+**Proposed**
+- On this target only, the roots and what `save` copies are kept in a second stack, in the memory of the
+  program. The rest of the runtime is the same.
+- The toolkit draws with WebGPU: it is in the browsers, and there are libraries in C with the same
+  functions for the other systems.
+
+**Open**
+- What does the second stack cost?
+- With the continuations in the memory, could the compiler translate the functions that may be captured
+  to a style that gives them their continuation, as the effects are in the types?
+- Text in the browser: the one of the toolkit, or the one of the browser?
+
+## 9. Optimisation from a measured run
+
+**Aim.** Run the program once with counters, then compile it again with what was seen.
+
+**What we know**
+- LLVM already does it for the branches, the inlining and the order of the code (`-fprofile-generate`, then
+  `-fprofile-use`). It works on the code of LLVM, so almost nothing has to be written in PML.
+
+**Proposed**
+1. Two options that give this to clang, and a measure on the benchmarks.
+2. Then what only PML knows: how often a value is evaluated twice, a block is in the minor heap, or an
+   update copies.
+
+**Dead blocks of the minor heap.** When a block is not used any more, and is in the minor heap, the next
+allocation of the same size could take it. The analysis of the updates already knows when a block is dead.
+The test is a comparison of addresses.
+- An allocation in the minor heap is already an addition and a comparison. So the gain is not there, but in
+  fewer collections, and in memory that is already in the cache.
+- A block of the major heap can not be used so simply: it would point to young blocks.
+- **Proposed**: count first, in a measured run, how often the test would be true, and only then write it.
+
+**Open**
+- Is the file of the counters kept with the program, as the compilation must not depend on the machine?
+
+## 10. Giving PML to others
+
+**Aim.** Distribute PML. It needs a very clean library, because it can not change after that.
+
+**Proposed**
+- First a version 0.x, that says that `lib` may still change. The first users find what is not clear,
+  and this is the last time when it can be repaired.
+- What is needed before: `lib` clean (TODO, 1), one documentation of `lib` made by the compiler (section 6), an
+  installation in one command (`opam`, with clang), error messages that a beginner understands, and a short
+  tutorial.
+- A list of all the axioms of `lib`, each one with its random test. An axiom that is false is worse than a
+  bug: it proves everything.
+
+**Open**
+- Is `lib` in one block, or in modules with their own version?
+- How are other libraries found and installed?
+
 ## Order
 
 ```
@@ -268,4 +358,5 @@ strings ──► parsers ─┴────────────────
 ```
 
 **Proposed**: calling C and the parsers first. They do not depend on each other, and all the rest
-needs one of them.
+needs one of them. The distribution needs section 6. The browser comes after the graphical interface,
+and the bootstrap after the parsers.

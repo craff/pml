@@ -6,14 +6,14 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 
 | | PR | Review | Title | Base | Lines |
 |---|---|---|---|---|---|
-| 1 | [#111](https://github.com/craff/pml/pull/111) |  | A lazy value may be applied without force | `master` | +18 −2 |
-| 2 | [#120](https://github.com/craff/pml/pull/120) |  | Échec d'une preuve : ne pas refaire la recherche pour tous les types des arguments | `master` | +36 −1 |
-| 3 | [#128](https://github.com/craff/pml/pull/128) |  | Reconnaître une définition fermée lue dans plusieurs fichiers | `master` | +20 −2 |
-| 4 | [#129](https://github.com/craff/pml/pull/129) |  | Afficher le temps de compilation de chaque fichier | `master` | +12 −3 |
-| 5 | [#130](https://github.com/craff/pml/pull/130) |  | Compiler plusieurs fichiers en même temps (-j) | `master` | +117 −4 |
-| 6 | [#131](https://github.com/craff/pml/pull/131) |  | Avertissement pour les preuves automatiques lentes | `master` | +33 −10 |
-| 7 | [#133](https://github.com/craff/pml/pull/133) |  | Exemple : un scheduler écrit avec des continuations | `master` | +36 −0 |
-| 8 | [#140](https://github.com/craff/pml/pull/140) |  | Timed: the rollback does not use the stack | `master` | +8 −8 |
+| 1 | [#111](https://github.com/craff/pml/pull/111) | ✅ merge | A lazy value may be applied without force | `master` | +18 −2 |
+| 2 | [#120](https://github.com/craff/pml/pull/120) | ✅ merge | Échec d'une preuve : ne pas refaire la recherche pour tous les types des arguments | `master` | +36 −1 |
+| 3 | [#128](https://github.com/craff/pml/pull/128) | ✅ merge | Reconnaître une définition fermée lue dans plusieurs fichiers | `master` | +26 −6 |
+| 4 | [#129](https://github.com/craff/pml/pull/129) | ✅ merge | Afficher le temps de compilation de chaque fichier | `master` | +12 −3 |
+| 5 | [#130](https://github.com/craff/pml/pull/130) | ✅ merge | Compiler plusieurs fichiers en même temps (-j) | `master` | +112 −4 |
+| 6 | [#131](https://github.com/craff/pml/pull/131) | ✅ merge | Avertissement pour les preuves automatiques lentes | `master` | +33 −10 |
+| 7 | [#133](https://github.com/craff/pml/pull/133) | ✅ merge | Exemple : un scheduler écrit avec des continuations | `master` | +36 −0 |
+| 8 | [#140](https://github.com/craff/pml/pull/140) | ✅ merge | Timed: the rollback does not use the stack | `master` | +8 −8 |
 | 9 | [#146](https://github.com/craff/pml/pull/146) | 👀 look first | check u for t: the same term everywhere, and u is total | `master` | +25 −6 |
 | 10 | [#147](https://github.com/craff/pml/pull/147) | 👀 look first | try_eval: not for a term which reads the clock | `master` | +50 −16 |
 | 11 | [#39](https://github.com/craff/pml/pull/39) |  | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
@@ -110,6 +110,14 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 
 ## Reviews
 
+- **#111** ✅ merge: Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
+- **#120** ✅ merge: After a strong application fails on a relation that is not about the argument, the weak one is tried without `auto`; this can only refuse more, never accept more. I tried three programs to get a correct proof refused and found none, but this is not a proof that none exists.
+- **#128** ✅ merge: Identifies the copies of an imported value by name and position; no false equality accepted. The review found a crash of a local `open` (an older bug), corrected since.
+- **#129** ✅ merge: Prints the time of each file, without its includes. Read only, plus the output seen in my runs; when the output is not a terminal, the name of a file that fails is no longer printed alone, only in the error position.
+- **#130** ✅ merge: Compiles files in parallel, one process each; exit codes and dependencies are right. The review found that `-j=2` started processes without end, corrected since.
+- **#131** ✅ merge: Warns when an automatic proof takes more than 0.1 s. Read only: the result and the exceptions of the proof are unchanged, so it cannot change what is accepted.
+- **#133** ✅ merge: Adds one example, a scheduler written with continuations. It is accepted and prints the expected line in the interpreter; I did not run it compiled.
+- **#140** ✅ merge: Rollback uses a list instead of recursion, so a long history no longer overflows the stack. Read only: the changes are undone in the same order, last one first.
 - **#146** 👀 look first: touches the typing rule of `check u for t`: `u` must be total. Two lines in `typing.ml`.
 - **#147** 👀 look first: `try_eval` with the clock, and the size-change criterion (#148 is inside).
 

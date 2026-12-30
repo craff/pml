@@ -1,3 +1,11 @@
 # number | ok, look or wrong | comment
 146 | look | touches the typing rule of `check u for t`: `u` must be total. Two lines in `typing.ml`.
 147 | look | `try_eval` with the clock, and the size-change criterion (#148 is inside).
+111 | ok | Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
+120 | ok | After a strong application fails on a relation that is not about the argument, the weak one is tried without `auto`; this can only refuse more, never accept more. I tried three programs to get a correct proof refused and found none, but this is not a proof that none exists.
+128 | ok | Identifies the copies of an imported value by name and position; no false equality accepted. The review found a crash of a local `open` (an older bug), corrected since.
+129 | ok | Prints the time of each file, without its includes. Read only, plus the output seen in my runs; when the output is not a terminal, the name of a file that fails is no longer printed alone, only in the error position.
+130 | ok | Compiles files in parallel, one process each; exit codes and dependencies are right. The review found that `-j=2` started processes without end, corrected since.
+131 | ok | Warns when an automatic proof takes more than 0.1 s. Read only: the result and the exceptions of the proof are unchanged, so it cannot change what is accepted.
+133 | ok | Adds one example, a scheduler written with continuations. It is accepted and prints the expected line in the interpreter; I did not run it compiled.
+140 | ok | Rollback uses a list instead of recursion, so a long history no longer overflows the stack. Read only: the changes are undone in the same order, last one first.

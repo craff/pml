@@ -1,5 +1,10 @@
 name: CI
 
+# a new push stops the tests of the previous one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:
@@ -28,18 +33,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Latest patch release of each series accepted by pacomb 1.4.4.
-        ocaml:
-          - "4.11"
-          - "4.12"
-          - "4.13"
-          - "4.14"
-          - "5.0"
-          - "5.1"
-          - "5.2"
-          - "5.3"
-          - "5.4"
-          - "5.5"
+        # Latest patch release of each series accepted by pacomb 1.4.4. For a pull request, only the
+        # first one, the last OCaml 4, and the last one.
+        ocaml: ${{ fromJSON(github.event_name == 'pull_request' && '["4.11", "4.14", "5.5"]'
+          || '["4.11", "4.12", "4.13", "4.14", "5.0", "5.1", "5.2", "5.3", "5.4", "5.5"]') }}
     steps:
       - uses: actions/checkout@v6
       - uses: ocaml/setup-ocaml@v3

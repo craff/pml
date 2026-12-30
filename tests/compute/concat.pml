@@ -17,15 +17,15 @@ val ix64 : indexes⟨uint64⟩ = index_u64
 val show_char : char ⇒ {} = fun c {
   if c =?₈ 'a' { print "a" } else { if c =?₈ 'b' { print "b" } else {
   if c =?₈ 'c' { print "c" } else { print "?" }}} }
-val show_str : str ⇒ {} = fun s { array_iter show_char s; print "\n" }
+val show_str : str ⇒ {} = fun s { array_iter index_u64 show_char s; print "\n" }
 val rec repeat : nat ⇒ str ⇒ str = fun n s {
   case n { Zero → "" | S[n] → array_concat ix64 s (repeat n s) } }
 
 // Arrays of unary numbers, and mixed arrays.
 type mixed = [ A ; N of uint64 ]
-val show_nats : array⟨uint64,nat⟩ ⇒ {} = fun t { array_iter (fun n { print_nat n; print " " }) t; print "\n" }
+val show_nats : array⟨uint64,nat⟩ ⇒ {} = fun t { array_iter index_u64 (fun n { print_nat n; print " " }) t; print "\n" }
 val show_mixed : array⟨uint64,mixed⟩ ⇒ {} = fun t {
-  array_iter (fun x { case x { A → print "A " | N[n] → print_nat (to_nat n); print " " } }) t; print "\n" }
+  array_iter index_u64 (fun x { case x { A → print "A " | N[n] → print_nat (to_nat n); print " " } }) t; print "\n" }
 
 val a : mixed = A
 val three : mixed = N[3u64]

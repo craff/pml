@@ -4,6 +4,7 @@ include lib.bool
 include lib.uint64
 include lib.uint8
 include lib.array
+include lib.index
 include lib.array_ops
 include lib.string
 
@@ -518,4 +519,4 @@ val print_char : char ⇒ {} = fun c {
     }
   }
 }
-val print_str : str ⇒ {} = fun s { array_iter print_char s }
+val print_str : str ⇒ {} = fun s { array_iter index_u64 print_char s }

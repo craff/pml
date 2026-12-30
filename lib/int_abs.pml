@@ -77,7 +77,7 @@ val rec abs_add : ∀m n∈int, abs (m + n) ≤ₙ abs m +ₙ abs n = fun m n {
 val abs_zero : ∀n∈int, abs n ≤ₙ 0 ⇒ n ≡ Zero = fun n h {
   case n {
     Zero → qed
-    S[q] → show (S[q] ≤ₙ 0) ≡ false; ✂
-    P[q] → let c = of_neg q; show (S[c] ≤ₙ 0) ≡ false; ✂
+    S[_] → ✂
+    P[q] → let c = of_neg q; ✂
   }
 }

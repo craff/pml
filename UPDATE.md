@@ -22,16 +22,73 @@ Status: this is a sketch. What is not proved is listed at the end.
 
 ## 1. Language
 
-Terms are in A-normal form: arguments are variables, and `let x = e in t` gives the order.
+### Terms
 
-    e ::= f x₁ … xₙ | x.i | { i = xᵢ } | C[x] | case x { C[y] → t } | update y { i = xᵢ } | fun x { t }
+We write the terms in **A-normal form**: each intermediate result has a name, given by a `let`. So
+the arguments of functions, constructors and projections are always variables. For instance,
+`f (g x) y.a` is written
 
-A *location* is a block. The constructor is read as a field, `tag`, and the argument of `C` is the
-field `C[]`. When it is a record, both are one block, so **`x` and `x.C[]` may be the same
-location**. It is not always true: the argument may be another value, and the compiler replaces a
-record with one live field by this field. A configuration is `⟨e, ρ, K, Σ⟩`: a term, an environment, a stack `K` of
-frames `(x, t, ρ′)` which wait for the value of `x` to continue with `t`, and a store. An
+    let u = y.a in let v = g x in f v u
+
+The order of evaluation can be read directly: it is the order of the `let`. (PML evaluates the
+arguments from right to left, so `y.a` comes first.) The compiler does not need this form, it is
+only used here to have fewer cases. With `i` for the name of a field:
+
+    t ::= x | e | let x = e in t | case x { C[y] → t | … }
+    e ::= f x₁ … xₙ                 application
+        | fun x { t }               function
+        | { i = xᵢ, … }             record
+        | x.i                       projection
+        | C[x]                      constructor
+        | update y { i = xᵢ, … }    record, written in the place of the record y
+
+### Memory
+
+A **block** is a piece of memory allocated by the program: some consecutive words, with an address. A
+record is a block with one word for each field. A **location** `ℓ` is the address of a block,
+and the **store** `Σ` gives the content of each location: `Σ(ℓ).i` is the value of the field `i`. A value
+is a location, or something without a block (a machine integer, a constructor without argument).
+
+An environment `ρ` gives the values of the variables. A configuration is `⟨t, ρ, K, Σ⟩`, where `K` is
+the stack: a list of frames `(x, t, ρ′)`, which wait for the value of `x` to continue with `t`. An
 *activation* is one execution of the body of a function.
+
+### Constructors
+
+Consider a tree `x = Node[n]`, where `n = { l = …, k = …, r = … }`. The compiler does not allocate two
+blocks, but only one, with the constructor in its first word:
+
+    x, n ──→ | Node | l | k | r |
+
+So `x` and `n` are two names of the same location, and
+
+- `case x { … }` reads the first word. We consider it as a field, called `tag`;
+- `n.k` reads the field `k` of this block, even if the program only updates `x`.
+
+If the argument is not a record, as in `x = Some[v]`, there are two things: the block of `Some`, which
+contains `v`, and the value `v`, which may be another block:
+
+    x ──→ | Some | v |        v ──→ | … |
+
+### From a value to its parts
+
+Later, we need to say where a value is inside another one, by the list of the fields to follow.
+`x.r` is the field `r` of the record `x`. To go through a constructor, we need a name for the step from
+`C[v]` to `v`: we write it `C[]`. For the tree above:
+
+| written       | what it is                         | block                          |
+|---------------|------------------------------------|--------------------------------|
+| `x`           | the tree                           | the one of the root            |
+| `x.Node[]`    | its record, `n`                    | the same                       |
+| `x.Node[].r`  | the right subtree, `n.r`           | the one of this subtree        |
+
+**A step `C[]` may stay in the same block**, while the step of a field never does. With `Some[v]`, the
+step `Some[]` goes to another block. The analysis does not try to know in which case it is, and accepts
+both: when it compares two places, `x` and `x.C[]` are possibly the same location. (Even for a record
+we cannot be sure: when only one field is used by the program, the compiler replaces the
+record by this field, so `Node[n]` becomes like `Some[v]`.)
+
+### Update
 
 An `update` that gives `y.i` again to the field `i` *keeps* this field. The other ones are its
 *changes*.
@@ -117,8 +174,8 @@ In an activation, a **place** is a set of locations, written `(x, π)`:
 
 - `x` is a variable, or the result of a call;
 - `π` is a list of fields, *exact* (the location is at the end of the path) or *inside* (it is
-  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. `C[]` is a
-  step of the path, but it is not counted before a field.
+  strictly under it). Only the first 3 fields are kept; a longer path becomes *inside*. The steps
+  `C[]` of section 1 are in the path, but they are not counted when a field follows.
 
 The fields of a path are the ones of records and constructors only. But *inside* means everything
 that can be reached, also through the closures, the lazy values and the arrays: an old version that is
@@ -185,7 +242,8 @@ the least relation such that it is true, **if `P` and `Q` may be of the class `�
 2. for two arguments `x ≠ y` of the function, if it is true for the two values given by one of
    its calls. For a captured variable and another one: always;
 3. for `(x, π)` and `(x, π′)`:
-   - equal paths: true, and also when they only differ by some `C[]`;
+   - equal paths: true, and also when they only differ by steps `C[]`, which may stay in the same
+     block;
    - one is a prefix of the other: true if the short one is *inside*, and if it is *exact*, only
      if `cyclic`;
    - the first different fields are `l` and `m`: only if `twice l m`;

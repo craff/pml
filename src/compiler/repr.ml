@@ -154,7 +154,7 @@ let rec compute info calls links arrays =
       List.iter (fun (l : lam) -> arg (Var_ l.arg.id); flow (Result l.arg.id) res)
         (calls.funs k)
     in
-    if Prim.(List.mem o [Make; Init; New; Left; Right; Join]) then number (Index i) kd;
+    if Prim.(List.mem o [Make; Init; New]) then number (Index i) kd;
     match ((o : Prim.array_op), vs) with
     | (Make, [lo;_;x])  ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
@@ -165,7 +165,7 @@ let rec compute info calls links arrays =
     | (New, [t;lo;_])   ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts; use t; build ()
     | ((Min | Max), [t]) -> use t; flow (Index i) p; nonzero := p :: !nonzero
-    | ((Get | Get_part), t::_) -> use t; flow (Elem i) p
+    | (Get, t::_) -> use t; flow (Elem i) p
     | ((Left | Right), t::_) -> cuts := i :: !cuts; use t; build ()
     | (Join, [t;u;lo;_;_]) ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;

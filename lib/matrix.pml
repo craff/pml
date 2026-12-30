@@ -8,6 +8,7 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.uint64_rec
 include lib.array
+include lib.index
 include lib.array_part
 include lib.vector
 
@@ -116,14 +117,12 @@ val matrix_init : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ (uint64 ⇒ uint64 �
 // The cells of a row from the column [j0 + k] to [j0]. The row starts at the index [p].
 type in_row⟨p:τ,m:τ,hi:τ⟩ = ∀j∈upto⟨m⟩, (p ≤ p + j && p + j ≤ hi)
 val rec #loop change_row : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, (upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀lo hi∈uint64,
-    between_part⟨a,lo,hi⟩ ⇒ ∀p∈uint64, lo ≤ p ⇒ in_row⟨p,m,hi⟩ ⇒
-    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ between_part⟨a,lo,hi⟩ =
+    between_part⟨uint64,a,lo,hi⟩ ⇒ ∀p∈uint64, lo ≤ p ⇒ in_row⟨p,m,hi⟩ ⇒
+    ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ between_part⟨uint64,a,lo,hi⟩ =
   fun m j0 f lo hi t p h1 h2 k h {
     let j = j0 + k.int; let q = p + j; use shift_leq j0 m k.int {} {};
-    use h2 j; use leq_trans64 lo p q {} {}; use inside_bounds lo hi t q {} {};
-    let x = f j (part_get t q);
-    use min_part t q x; use max_part t q x;
-    let t' = part_update t q x;
+    use h2 j; use leq_trans64 lo p q {} {}; use inside_bounds index_u64 lo hi t q {} {};
+    let t' = part_update t q (f j (array_get t q));
     case k {
       0u64     → t'
       l + 1u64 → use pred_leq k.int (m - j0) {} {}; change_row m j0 f lo hi t' p {} h2 l {}
@@ -131,7 +130,7 @@ val rec #loop change_row : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, (upto⟨m�
   }
 
 // The rows from [i0 + d] to [i0], in a part which contains the rows from [i0] to [i1].
-type rows⟨a,m,i0,i1⟩ = between_part⟨a,row_start m i0,cell_index m i1 m⟩
+type rows⟨a,m,i0,i1⟩ = between_part⟨uint64,a,row_start m i0,cell_index m i1 m⟩
 val rec #loop change_rows : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ upto⟨m⟩ ⇒
     (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ ∀i0 i1∈uint64, i0 ≤ i1 ⇒ i1 ≤ n ⇒ rows⟨a,m,i0,i1⟩ ⇒
     ∀o, ∀d∈sized64⟨o⟩, d.int ≤ i1 - i0 ⇒ rows⟨a,m,i0,i1⟩ =
@@ -148,10 +147,10 @@ val rec #loop change_rows : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ upto⟨m�
   }
 
 // Two parts, of the rows from [i0] to [c] and of the rows from [c + 1] to [i1].
-type split⟨n,m,i0,c,i1⟩ = cuts⟨row_start m i0,row_start m (c + 1u64),cell_index m i1 m⟩
-  | row_start m (c + 1u64) - 1u64 ≡ cell_index m c m
+type split⟨m,i0,c,i1⟩ =
+  cuts⟨index_u64,row_start m i0,cell_index m c m,row_start m (c + 1u64),cell_index m i1 m⟩
 val split_rows : ∀n m i0 c i1∈uint64, shape⟨n,m⟩ ⇒ i0 ≤ c ⇒ c < i1 ⇒ i1 ≤ n ⇒
-    split⟨n,m,i0,c,i1⟩ =
+    split⟨m,i0,c,i1⟩ =
   fun n m i0 c i1 h h1 h2 h3 {
     let k = c + 1u64; let w = m + 1u64; let s = row_start m k; let q = row_start m c;
     use next_index c i1 {}; use leq_trans64 k i1 n {} {}; use lt_leq c i1 {};
@@ -169,7 +168,7 @@ val split_rows : ∀n m i0 c i1∈uint64, shape⟨n,m⟩ ⇒ i0 ≤ c ⇒ c < i1
     use leq_lt_trans64 (row_start m i0) (cell_index m c m) s {} {};
     use cell_leq n m k i1 m {} {} {} {};
     use leq_trans64 s (cell_index m k m) (cell_index m i1 m) {} {};
-    qed
+    use lt_not_leq64 (cell_index m c m) s {}; qed
   }
 close change_row change_rows
 
@@ -186,16 +185,14 @@ val rec par_rows : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ ∀o, sized64⟨o⟩ �
       e + 1u64 →
         if i0 ≤ c && c < i1 {
           let k = c + 1u64;
-          let lo = row_start m i0; let s = row_start m k; let hi = cell_index m i1 m;
+          let lo = row_start m i0; let q = cell_index m c m; let s = row_start m k; let hi = cell_index m i1 m;
           use split_rows n m i0 c i1 {} {} {} {}; use next_index c i1 {};
-          use lt_leq c i1 {}; use leq_trans64 c i1 n {} {}; use lt_leq lo s {};
-          use bounds_left t lo hi {} s {} al; use bounds_right t lo hi {} s {} al;
-          let l = part_left t s al; let r = part_right t s al;
+          use lt_leq c i1 {}; use leq_trans64 c i1 n {} {};
+          let l = part_left index_u64 lo q s hi t {} al; let r = part_right index_u64 lo q s hi t {} al;
           let l = parallel { par_rows al e n m {} j0 f i0 c {} {} l };
           let r = par_rows al e n m {} j0 f k i1 {} {} r;
           let l = force l;
-          use bounds_join l r lo s hi {} {} {} {};
-          part_join l r lo s hi {} {} {}
+          part_join index_u64 lo q s hi l r {}
         } else { change_rows n m {} j0 f i0 i1 {} {} t (sized z) {} }
     }
   }
@@ -207,9 +204,7 @@ val matrix_change : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ uint64 ⇒ ∀n m∈ui
   fun al d n m f t {
     let hi = cell_index m n m;
     use zero_leq64 m; use zero_leq64 n; use leq_refl64 n; use row_zero n m {};
-    let r = par_rows al (sized d) n m {} 0u64 f 0u64 n {} {} t;
-    use bounds_array r 0u64 hi {};
-    part_array r 0u64 hi {}
+    part_array 0u64 hi (par_rows al (sized d) n m {} 0u64 f 0u64 n {} {} t)
   }
 
 // The same for the cells which are after the row [k], and from the column [j0].
@@ -217,15 +212,11 @@ val matrix_change_after : ∀a, (∀p:τ, aligned⟨a,p⟩) ⇒ uint64 ⇒ ∀n 
     (upto⟨n⟩ ⇒ upto⟨m⟩ ⇒ a ⇒ a) ⇒ matrix⟨a,n,m⟩ ⇒ matrix⟨a,n,m⟩ =
   fun al d n m k j0 f t {
     if k < n {
-      let hi = cell_index m n m; let c = k + 1u64; let s = row_start m c;
+      let hi = cell_index m n m; let q = cell_index m k m; let c = k + 1u64; let s = row_start m c;
       use zero_leq64 k; use zero_leq64 n; use leq_refl64 n; use row_zero n m {};
-      use split_rows n m 0u64 k n {} {} {} {}; use next_index k n {}; use lt_leq 0u64 s {};
-      use bounds_left t 0u64 hi {} s {} al; use bounds_right t 0u64 hi {} s {} al;
-      let l = part_left t s al; let r = part_right t s al;
+      use split_rows n m 0u64 k n {} {} {} {}; use next_index k n {};
+      let l = part_left index_u64 0u64 q s hi t {} al; let r = part_right index_u64 0u64 q s hi t {} al;
       let r = par_rows al (sized d) n m {} j0 f c n {} {} r;
-      use bounds_join l r 0u64 s hi {} {} {} {};
-      let r = part_join l r 0u64 s hi {} {} {};
-      use bounds_array r 0u64 hi {};
-      part_array r 0u64 hi {}
+      part_array 0u64 hi (part_join index_u64 0u64 q s hi l r {})
     } else { t }
   }

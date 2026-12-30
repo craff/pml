@@ -342,7 +342,6 @@ and term info env t : term = match t with
        | _            ->
           (* the uses of this operation have different functions *)
           let node = copy_node info (new_id ()) (Flow.App(p,"array")) in
-          let o = if o = Prim.Get_part then Prim.Get else o in
           if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
           Arr(new_id (), k, o, vs, node)
      end

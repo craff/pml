@@ -16,6 +16,9 @@ include lib.int8
 include lib.int16
 include lib.int32
 
+// The indexes from [lo] to [hi].
+type range⟨ix:τ,i:ο,lo:τ,hi:τ⟩ = ∃k, k∈((i | ix.leq lo k) | ix.leq k hi)
+
 type indexes⟨i⟩ = ∃o:ι, o∈
   { code  : i ⇒ uint64
   ; leq   : i ⇒ i ⇒ bool
@@ -26,18 +29,24 @@ type indexes⟨i⟩ = ∃o:ι, o∈
   ; diff  : ∀x y∈i, o.code x ≤ o.code y ⇒ o.dist x y ≡ o.code y - o.code x
   ; move  : ∀x y∈i, ∀d∈uint64, o.code x ≤ o.code y ⇒ d ≤ o.code y - o.code x ⇒
               o.code (o.shift x d) ≡ o.code x + d
-  // creation of an array, and link with the bounds
-  ; bounds : ∀a, ∀t∈array⟨i,a⟩, ∀k∈i,
-              inside t k ≡ (o.leq (array_min t) k && o.leq k (array_max t))
-  ; init  : ∀a, ∀lo hi∈i, ((∃k, k∈((i | o.leq lo k) | o.leq k hi)) ⇒ a) ⇒ array⟨i,a⟩
-  ; inside_init : ∀a, ∀lo hi∈i, ∀f∈((∃k, k∈((i | o.leq lo k) | o.leq k hi)) ⇒ a), ∀k∈i,
+  // the bounds of an array, or of a part of an array
+  ; bounds : ∀a, ∀t∈part⟨i,a⟩, ∀k∈i, inside t k ≡ (o.leq (array_min t) k && o.leq k (array_max t))
+  // creation of an array
+  ; init  : ∀a, ∀lo hi∈i, (range⟨o,i,lo,hi⟩ ⇒ a) ⇒ array⟨i,a⟩
+  ; inside_init : ∀a, ∀lo hi∈i, ∀f∈(range⟨o,i,lo,hi⟩ ⇒ a), ∀k∈i,
               inside (o.init lo hi f) k ≡ (o.leq lo k && o.leq k hi)
-  ; get_init : ∀a, ∀lo hi∈i, ∀f∈((∃k, k∈((i | o.leq lo k) | o.leq k hi)) ⇒ a),
-              ∀k∈(∃k, k∈((i | o.leq lo k) | o.leq k hi)),
+  ; get_init : ∀a, ∀lo hi∈i, ∀f∈(range⟨o,i,lo,hi⟩ ⇒ a), ∀k∈range⟨o,i,lo,hi⟩,
               array_get (o.init lo hi f) k ≡ f k
   // array that is filled later: see lib/array_fill.pml
   ; new   : ∀a, array⟨i,a⟩ ⇒ i ⇒ i ⇒ array⟨i,any⟩
   ; inside_new : ∀a, ∀t∈array⟨i,a⟩, ∀lo hi k∈i, inside (o.new t lo hi) k ≡ (o.leq lo k && o.leq k hi)
+  // parts of an array, before the index [m] and from it: see lib/array_part.pml
+  ; inside_left  : ∀a, ∀t∈part⟨i,a⟩, ∀m k∈i,
+              inside (primitive part_left t m) k ≡ (inside t k && not (o.leq m k))
+  ; inside_right : ∀a, ∀t∈part⟨i,a⟩, ∀m k∈i,
+              inside (primitive part_right t m) k ≡ (inside t k && o.leq m k)
+  ; meets : ∀a, ∀t u∈part⟨i,a⟩, o.leq (array_min u) (array_max t) ≡ false ⇒
+              array_min u ≡ o.shift (array_max t) 1u64 ⇒ primitive part_meets t u
   // the smallest and the greatest indexes
   ; first : i
   ; last  : i
@@ -82,6 +91,9 @@ val index_u64 : indexes⟨uint64⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive uint64_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = 0u64
   , last  = 18446744073709551615u64
   , several = qed
@@ -107,6 +119,9 @@ val index_u8 : indexes⟨uint8⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive uint8_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = 0u8
   , last  = 255u8
   , several = qed
@@ -130,6 +145,9 @@ val index_u16 : indexes⟨uint16⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive uint16_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = 0u16
   , last  = 65535u16
   , several = qed
@@ -153,6 +171,9 @@ val index_u32 : indexes⟨uint32⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive uint32_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = 0u32
   , last  = 4294967295u32
   , several = qed
@@ -189,6 +210,9 @@ val index_i64 : indexes⟨int64⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive int64_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = -9223372036854775808i64
   , last  = 9223372036854775807i64
   , several = qed
@@ -277,6 +301,9 @@ val index_i8 : indexes⟨int8⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive int8_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = -128i8
   , last  = 127i8
   , several = qed
@@ -297,6 +324,9 @@ val index_i16 : indexes⟨int16⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive int16_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = -32768i16
   , last  = 32767i16
   , several = qed
@@ -317,6 +347,9 @@ val index_i32 : indexes⟨int32⟩ =
   , get_init = fun lo hi f k { axiom }
   , new   = primitive int32_array_new
   , inside_new = fun t lo hi k { axiom }
+  , inside_left  = fun t m k { axiom }
+  , inside_right = fun t m k { axiom }
+  , meets = fun t u h1 h2 { axiom }
   , first = -2147483648i32
   , last  = 2147483647i32
   , several = qed

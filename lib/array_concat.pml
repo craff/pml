@@ -30,10 +30,10 @@ val copied : ∀i a, ∀ix∈indexes⟨i⟩, ∀r∈array⟨i,any⟩, ∀t∈arr
 val region : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, fits⟨ix,t,p,d⟩ ⇒
     ∀q e∈i, ix.leq q e ⇒ ix.dist q e ≡ d ⇒ array⟨i,a⟩ = fun ix t p d h q e h1 h2 {
   let i such that ix : indexes⟨i⟩; let a such that t : array⟨i,a⟩;
-  let r0 = ix.new t q e; let b = new_bounds ix t q e {}; use b.min; use b.max;
+  let r0 = ix.new t q e; use new_bounds ix t q e {};
   use index_refl ix q; use leq_refl64 d;
   let r = blit ix ix r0 t (sized d) p q {} {};
-  let c = blit_bounds ix ix r0 t (sized d) p q {} {}; use c.min; use c.max;
+  use blit_bounds ix ix r0 t (sized d) p q {} {};
   let g : filled⟨i,a,r⟩ = fun k {
     use ix.bounds r k; use ix.bounds r0 k; use dist_leq ix q e k {} {};
     copied ix r0 t p q k d {} {} {} {} };
@@ -69,11 +69,11 @@ val append : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, ∀q e∈i
   use index_refl ix lo; use index_refl ix q; use leq_refl64 c; use leq_refl64 d;
   use index_trans ix lo last q {} {}; use index_trans ix last q e {} {}; use index_trans ix lo q e {} {};
   use dist_leq ix lo e last {} {};
-  let r0 = ix.new t lo e; let b0 = new_bounds ix t lo e {}; use b0.min; use b0.max;
+  let r0 = ix.new t lo e; use new_bounds ix t lo e {};
   let r1 = blit ix ix r0 t (sized c) lo lo {} {};
-  let b1 = blit_bounds ix ix r0 t (sized c) lo lo {} {}; use b1.min; use b1.max;
+  use blit_bounds ix ix r0 t (sized c) lo lo {} {};
   let r = blit ix ix r1 u (sized d) p q {} {};
-  let b2 = blit_bounds ix ix r1 u (sized d) p q {} {}; use b2.min; use b2.max;
+  use blit_bounds ix ix r1 u (sized d) p q {} {};
   let g : filled⟨i,a,r⟩ = fun k {
     use ix.bounds r k; use ix.bounds r0 k; use ix.bounds r1 k;
     if ix.leq k last {

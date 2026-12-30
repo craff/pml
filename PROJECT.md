@@ -433,16 +433,15 @@ AI: can we show it?
   result. It is then known when the arguments are typed, and before any equality about this term.
 
 **Proposed, from what was written for `lib`**, the most useful first
-1. **Hypotheses that are not written.** `use leq_trans64 a b c {} {}` becomes `use leq_trans64 a b c`: the arguments whose
-   type is only a proof (`{}` with a condition) are added by the compiler. An error then names the condition.
-2. **Dictionaries that are found from the types**, as type classes: `ix : indexes⟨i⟩` is given everywhere in `lib`.
-   This is the same question as the infix symbols: `x ≤ y` for all the types of indices.
-3. **Names in modules**: `Array.get`, `U8.leq`, and not `array_get`, `u8_leq_law`. This has to be decided before
+1. **Implicit arguments** (decided). The hypotheses: `use leq_trans64 a b c {} {}` becomes `use leq_trans64 a b c`, and an
+   error names the condition. The dictionaries, as type classes: `ix : indexes⟨i⟩` is given everywhere in `lib`. This is
+   the same question as the infix symbols: `x ≤ y` for all the types of indices.
+2. **Names in modules**: `Array.get`, `U8.leq`, and not `array_get`, `u8_leq_law`. This has to be decided before
    `lib` is fixed.
-4. **`try … with …`** for `delim { catch (fun fail { … }) (fun reason { … }) }`.
-5. `else if` without braces, a copy of a record with one other field, `¬ p` for `p ≡ false`, several conditions without
+3. **`try … with …`** (decided) for `delim { catch (fun fail { … }) (fun reason { … }) }`.
+4. (decided) `else if` without braces, a copy of a record with one other field, `¬ p` for `p ≡ false`, several conditions without
    parentheses (`{} | p | q | r`), and `5` for `5u64` when the type is known.
-6. Fewer reserved words: `set`, `from` or `open` are good names for variables.
+5. Fewer reserved words: `set`, `from` or `open` are good names for variables.
 
 **Open**
 - The hypotheses that are added: what happens when the user wants to give one of them, or to name it?

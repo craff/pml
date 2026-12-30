@@ -17,7 +17,7 @@ def main():
     ms.append([[r.choice([-1, 1]) * r.random() * 2.0 ** r.randrange(-span, span + 1) for _ in range(n)] for _ in range(n)])
   with open(f + '.pml', 'w') as ch:
     ch.write(''.join(f'include lib.{l}\n' for l in ('bool', 'uint64', 'array', 'uint64_order', 'uint64_rec', 'vector',
-                                                    'matrix', 'float64', 'float_string', 'string_print', 'lu')))
+                                                    'matrix', 'float64', 'float_string', 'string_print')) + 'include examples.lu\n')
     ch.write('''val show_all : ∀n∈uint64, square⟨float64,n⟩ ⇒ {} = fun n t {
   use leq_refl64 n;
   down n (fun i s { down n (fun j s { print_str (f64_to_hexa (matrix_get n n t i j)); print "\\n" }) (sized n) {} s })

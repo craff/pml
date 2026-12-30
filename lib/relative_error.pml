@@ -177,6 +177,6 @@ val addition_error : ∀f∈format, ∀s t∈int, rounding⟨f,s,t⟩ ⇒ S[f.b]
   case e {
     Relative → qed
     Small    → case r { Zero → mul_n_zero S[b]; zero_leq (abs t); qed
-                      | S[p] → add_n_succ p p; let q = p +ₙ p; show (S[S[q]] ≤ₙ 1) ≡ false; ✂ }
+                      | S[p] → add_n_succ p p; let q = p +ₙ p; ✂ }
   }
 }

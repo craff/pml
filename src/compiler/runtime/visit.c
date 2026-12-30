@@ -80,7 +80,11 @@ static NOINLINE val visit_block(thread *t, val v, int deep) {
     return c;
   }
 }
+static NOINLINE void strange(val v, void *from) {
+  static int n; if (n++ < 20) fprintf(stderr, "STRANGE %p from %p minors %ld\n", v, from, self.minors);
+}
 static inline val visit(thread *t, val v, int deep) {
+  if (!IS_ATOMIC(v) && v && !in_minor(v) && (word)v > (word)1 << 32) strange(v, __builtin_return_address(0));
   if (IS_ATOMIC(v) || !v || (!in_minor(v) && !gc.snapshot)) return v;
   return visit_block(t, v, deep);
 }

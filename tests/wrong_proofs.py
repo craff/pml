@@ -7,8 +7,8 @@ import os, subprocess, sys
 
 VERSIONS = [
     ("lib/matrix.pml", 'par_rows: the depth does not decrease',
-     'par_rows al e n m {} f k i1',
-     'par_rows al d n m {} f k i1'),
+     'par_rows al e n m {} j0 f k i1',
+     'par_rows al d n m {} j0 f k i1'),
     ("lib/matrix.pml", 'nat_mono: the bound is too large',
      'm ≤ₙ (b +ₙ m) -ₙ a =',
      'S[m] ≤ₙ (b +ₙ m) -ₙ a ='),

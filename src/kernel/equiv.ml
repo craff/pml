@@ -129,7 +129,7 @@ let eq_v_nodes : pool -> v_node -> v_node -> bool =
     | (VN_LAbs(b1,t1), VN_LAbs(b2,t2)) -> eq_cl po V b1 b2 && t1 = t2
     | (VN_Cons(c1,p1), VN_Cons(c2,p2)) -> c1.elt = c2.elt && eq_vptr po p1 p2
     | (VN_Reco(m1)   , VN_Reco(m2)   ) -> A.equal (eq_vptr po) m1 m2
-    | (VN_Defi(v1)   , VN_Defi(v2)   ) -> v1 == v2
+    | (VN_Defi(v1)   , VN_Defi(v2)   ) -> same_value v1 v2
     | (VN_Scis       , VN_Scis       ) -> true
     | (VN_Numb(k1,n1), VN_Numb(k2,n2)) -> k1 = k2 && n1 = n2
     | (VN_Arry(k1,n1,l1), VN_Arry(k2,n2,l2)) ->

@@ -117,7 +117,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.
 - [ ] Ropes.
-- [ ] Deep pattern matching (PROJECT.md, section 12).
+- [ ] Patterns inside patterns are written (#157): the machine integers in a pattern, then use them everywhere in `lib` and
+      `examples`, after the merges. The book has to explain them.
 - [ ] For the bootstrap, and useful before: persistent maps and sets, hash tables, strings that grow.
 - [ ] Bound variables in `lib`: compare numbers with the functions of `tests/hoas.pml` on a small example. Then
       system F: the reduction stops (Girard), and keeps the type. In `examples`, and the normalisation in `bench`.

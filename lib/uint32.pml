@@ -27,6 +27,14 @@ type pos_u32 = ∃n, n∈(uint32 | 0u32 <₃₂ n)
 val (/₃₂) : uint32 ⇒ pos_u32 ⇒ uint32 = primitive uint32_div
 val (%₃₂) : uint32 ⇒ pos_u32 ⇒ uint32 = primitive uint32_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with zeros.
+val u32_and : uint32 ⇒ uint32 ⇒ uint32 = primitive uint32_and
+val u32_or  : uint32 ⇒ uint32 ⇒ uint32 = primitive uint32_or
+val u32_xor : uint32 ⇒ uint32 ⇒ uint32 = primitive uint32_xor
+val u32_shl : uint32 ⇒ uint32 ⇒ uint32 = primitive uint32_shl
+val u32_shr : uint32 ⇒ uint32 ⇒ uint32 = primitive uint32_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val u32_to_u64 : uint32 ⇒ uint64 = primitive uint32_to_uint64
 val u32_of_u64 : uint64 ⇒ uint32 = primitive uint64_to_uint32

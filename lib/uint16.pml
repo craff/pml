@@ -27,6 +27,14 @@ type pos_u16 = ∃n, n∈(uint16 | 0u16 <₁₆ n)
 val (/₁₆) : uint16 ⇒ pos_u16 ⇒ uint16 = primitive uint16_div
 val (%₁₆) : uint16 ⇒ pos_u16 ⇒ uint16 = primitive uint16_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with zeros.
+val u16_and : uint16 ⇒ uint16 ⇒ uint16 = primitive uint16_and
+val u16_or  : uint16 ⇒ uint16 ⇒ uint16 = primitive uint16_or
+val u16_xor : uint16 ⇒ uint16 ⇒ uint16 = primitive uint16_xor
+val u16_shl : uint16 ⇒ uint16 ⇒ uint16 = primitive uint16_shl
+val u16_shr : uint16 ⇒ uint16 ⇒ uint16 = primitive uint16_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val u16_to_u64 : uint16 ⇒ uint64 = primitive uint16_to_uint64
 val u16_of_u64 : uint64 ⇒ uint16 = primitive uint64_to_uint16

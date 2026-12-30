@@ -27,6 +27,14 @@ type pos_u8 = ∃n, n∈(uint8 | 0u8 <₈ n)
 val (/₈) : uint8 ⇒ pos_u8 ⇒ uint8 = primitive uint8_div
 val (%₈) : uint8 ⇒ pos_u8 ⇒ uint8 = primitive uint8_rem
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with zeros.
+val u8_and : uint8 ⇒ uint8 ⇒ uint8 = primitive uint8_and
+val u8_or  : uint8 ⇒ uint8 ⇒ uint8 = primitive uint8_or
+val u8_xor : uint8 ⇒ uint8 ⇒ uint8 = primitive uint8_xor
+val u8_shl : uint8 ⇒ uint8 ⇒ uint8 = primitive uint8_shl
+val u8_shr : uint8 ⇒ uint8 ⇒ uint8 = primitive uint8_shr
+
 // Conversions: the second one only keeps the lowest bits.
 val u8_to_u64 : uint8 ⇒ uint64 = primitive uint8_to_uint64
 val u8_of_u64 : uint64 ⇒ uint8 = primitive uint64_to_uint8

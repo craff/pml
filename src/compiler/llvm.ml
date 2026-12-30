@@ -361,6 +361,15 @@ let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
      if o = Rem then two "srem" x z else choose c (two "sub" "0" x) (two "sdiv" x z)
   | (Div   , [x;y]) -> wrap k (two (signed "div") x y)
   | (Rem   , [x;y]) -> two (signed "rem") x y
+  | (And   , [x;y]) -> two "and" x y
+  | (Or    , [x;y]) -> two "or" x y
+  | (Xor   , [x;y]) -> two "xor" x y
+  | ((Shl | Shr), [x;y]) ->
+     (* LLVM gives no result if the shift is too large *)
+     let c = two "icmp ugt" y "63" in
+     let z = choose c "63" y in
+     if o = Shr && k.signed then two "ashr" x z else
+       choose c "0" (wrap k (two (if o = Shl then "shl" else "lshr") x z))
   | (Lt    , [x;y]) -> two ("icmp " ^ signed "lt") x y
   | (Leq   , [x;y]) -> two ("icmp " ^ signed "le") x y
   | (Eq    , [x;y]) -> two "icmp eq" x y

@@ -31,6 +31,14 @@ val (%ᵢ₆₄) : int64 ⇒ non_zero_i64 ⇒ int64 = primitive int64_rem
 val i64_to_u64 : int64 ⇒ uint64 = primitive int64_to_uint64
 val i64_of_u64 : uint64 ⇒ int64 = primitive uint64_to_int64
 
+// Operations on the bits. The shifts may be larger than the size: the first one fills with zeros,
+// and the second one fills with the sign.
+val i64_and : int64 ⇒ int64 ⇒ int64 = primitive int64_and
+val i64_or  : int64 ⇒ int64 ⇒ int64 = primitive int64_or
+val i64_xor : int64 ⇒ int64 ⇒ int64 = primitive int64_xor
+val i64_shl : int64 ⇒ int64 ⇒ int64 = primitive int64_shl
+val i64_shr : int64 ⇒ int64 ⇒ int64 = primitive int64_shr
+
 //// Laws: the operations are the ones of uint64, on the same bits.
 
 val i64_of_to : ∀x∈int64, i64_of_u64 (i64_to_u64 x) ≡ x = fun x { axiom }

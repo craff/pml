@@ -145,7 +145,8 @@ val rec sort_to : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array⟨u
               use not_left s q n1 n2 n {} {}; use not_right s l1 q n1 n2 n {} {} {};
               use not_right s l2 q n2 n1 n {} {} {}; use not_right p l1 q n1 n2 n {} {} {};
               use r1.other q {} {}; use r2.other q {} {};
-              use merge_other o d t2 n1 n2 (s + l2) p l1 l2 {} {} x1 u2 q {}; qed }
+              use merge_other o d t2 n1 n2 (s + l2) p l1 l2 {} {} x1 u2 q {};
+              show cell d t3 q ≡ cell d t2 q; show cell d t2 q ≡ cell d t1 q; show cell d t1 q ≡ cell d t q; qed }
           , list  = {} }
       }
     }

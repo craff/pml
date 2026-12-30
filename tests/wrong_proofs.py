@@ -121,6 +121,8 @@ VERSIONS = [
      '  ∀m∈(∃m, m∈(uint64 | m ≤ d)), f', '  ∀m∈(∃m, m∈(uint64 | m ≤ d + 1u64)), f'),
     ("lib/array_ops.pml", 'array_equal_law: any arrays',
      'array_equal ix jx f t u ⇒\n    equal', 'array_size ix t =? array_size jx u ⇒\n    equal'),
+    ("examples/product.pml", 'the error is caught with another value', 'restore k0 0u64', 'restore k0 1u64'),
+    ("examples/product.pml", 'one element is forgotten', '(acc * x) fail', 'acc fail'),
 ]
 
 failed = False

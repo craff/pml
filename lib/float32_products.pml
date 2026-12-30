@@ -81,15 +81,19 @@ val one_term : int ⇒ sums = fun x { { count = 1, total = x, size = abs x } }
 val add_sums : sums ⇒ sums ⇒ sums = fun l k {
   { count = l.count +ₙ k.count, total = l.total + k.total, size = l.size +ₙ k.size } }
 
+// With u = 2^-24, the sum of the errors of the products [p] is at most u times this bound: the sum of
+// the absolute values, and a term for the smallest numbers.
+val product_bound : sums ⇒ nat = fun p { p.size +ₙ p.count *ₙ (bits32 {} *ₙ unit32 {}) }
+
 // The sum of the errors of the computed products [l] is [r], and [p] is about the exact ones.
 type product_errors⟨l:τ,p:τ⟩ = ∃r, { r : r∈nat ; dist : abs (l.total * unit32 {} - p.total) ≤ₙ r
   ; size : l.size *ₙ unit32 {} ≤ₙ p.size +ₙ r
-  ; bound : bits32 {} *ₙ r ≤ₙ p.size +ₙ p.count *ₙ (bits32 {} *ₙ unit32 {}) }
+  ; bound : bits32 {} *ₙ r ≤ₙ product_bound p }
 
 val one_product : ∀x y∈float32, f32_finite (x *ᶠ₃₂ y) ⇒
     product_errors⟨one_term (f32_value (x *ᶠ₃₂ y)),one_term (f32_value x * f32_value y)⟩ = fun x y h {
   let u = unit32 {}; let v = f32_value (x *ᶠ₃₂ y); let t = f32_value x * f32_value y; let r = abs (v * u - t);
-  let a = abs v; let q = abs t;
+  let a = abs v; let q = abs t; let l = 1 *ₙ (bits32 {} *ₙ u);
   f32_mul_error x y {}; mul_one_n (bits32 {} *ₙ u); leq_refl r;
   triangle (v * u) t Zero; sub_zero_right (v * u); sub_zero_right t; abs_mul v u; abs_nat u; add_comm r q;
   { r = r, dist = {}, size = {}, bound = {} }
@@ -99,6 +103,7 @@ val more_products : ∀l1 p1 l2 p2∈sums, product_errors⟨l1,p1⟩ ⇒ product
   let u = unit32 {}; let n = bits32 {}; let l = n *ₙ u; let r1 = e.r; let r2 = f.r; let r = r1 +ₙ r2;
   let m1 = p1.count; let v1 = l1.total; let a1 = l1.size; let t1 = p1.total; let q1 = p1.size;
   let m2 = p2.count; let v2 = l2.total; let a2 = l2.size; let t2 = p2.total; let q2 = p2.size;
+  let l1b = m1 *ₙ l; let l2b = m2 *ₙ l; let m = m1 +ₙ m2; let lb = m *ₙ l; let q = q1 +ₙ q2;
   use e.dist; use e.size; use e.bound; use f.dist; use f.size; use f.bound;
   mul_dist_right v1 v2 u; let x1 = v1 * u; let x2 = v2 * u; sub_sum x1 x2 t1 t2;
   abs_add (x1 - t1) (x2 - t2); leq_add (abs (x1 - t1)) (abs (x2 - t2)) r1 r2 {} {};
@@ -138,9 +143,8 @@ val dot_sums : ∀n∈uint64, family32⟨n⟩ ⇒ family32⟨n⟩ ⇒ sums = fun
 // The error of [s] for m products of exact sum t, where q is the sum of the absolute values. With
 // u = 2^-24, it is at most ((m + 1) * u + m * u^2) * q, and a term for the smallest numbers.
 type dot_error⟨p:τ,s:τ⟩ = ∃r, { r : r∈nat
-  ; main : bits32 {} *ₙ abs (s * unit32 {} - p.total)
-             ≤ₙ p.count *ₙ (p.size +ₙ r) +ₙ (p.size +ₙ p.count *ₙ (bits32 {} *ₙ unit32 {}))
-  ; second : bits32 {} *ₙ r ≤ₙ p.size +ₙ p.count *ₙ (bits32 {} *ₙ unit32 {}) }
+  ; main : bits32 {} *ₙ abs (s * unit32 {} - p.total) ≤ₙ p.count *ₙ (p.size +ₙ r) +ₙ product_bound p
+  ; second : bits32 {} *ₙ r ≤ₙ product_bound p }
 
 val f32_dot_error : ∀n∈uint64, ∀x y∈family32⟨n⟩, f32_finite (f32_dot n x y) ⇒
     dot_error⟨dot_sums n x y,f32_value (f32_dot n x y)⟩ = fun n x y h {

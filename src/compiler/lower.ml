@@ -85,11 +85,15 @@ let position : Flow.loc -> string * string =
     String.iteri count (read fn);
     (fn, Printf.sprintf "%d:%d" !line !col)
 
-(** Variables that are used. *)
-let used_vars : (string * glob list) list -> var -> bool = fun files ->
+(** Variables that are used. An update also uses its old record. *)
+let used_vars : (valu -> Temporal.reuse option) -> (string * glob list) list -> var -> bool =
+  fun reused files ->
   let tbl = Hashtbl.create 1001 in
-  let rec valu v = match v with
-    | Var x           -> Hashtbl.replace tbl x.id ()
+  let add (x : var) = Hashtbl.replace tbl x.id () in
+  let rec valu v =
+    Option.iter (fun (r : Temporal.reuse) -> add r.old) (reused v);
+    match v with
+    | Var x           -> add x
     | Lam l           -> term l.body
     | Con(_,_,Some v) -> valu v
     | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
@@ -291,10 +295,10 @@ let print : info -> out_channel -> unit = fun info ch ->
   let files = files info in
   List.iter (fun (_,defs) ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
-  let used = used_vars files in
   let data = Constants.create info in
   let consts = Constants.find info data (List.concat_map snd files) in
   let update = updates info consts in
+  let used = used_vars update files in
   (* there are fewer free variables *)
   let again g =
     let c = find_const g.gterm in if not (is_known g.gconst) then g.gconst <- c in

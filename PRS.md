@@ -112,8 +112,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 104 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
 | 105 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
 | 106 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
-| 107 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
-| 108 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
+| 107 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
+| 108 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
+| 109 | [#157](https://github.com/craff/pml/pull/157) |  | Patterns inside patterns | `fix/array-of-all-indexes` (#155) | +309 −0 |
+| 110 | [#158](https://github.com/craff/pml/pull/158) |  | try … with … | `syntax/deep-patterns` (#157) | +46 −6 |
 
 ## Reviews
 

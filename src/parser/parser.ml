@@ -1119,6 +1119,10 @@ and handle_file : bool -> string -> unit = fun nodep fn ->
      err_msg "The other constructors are not known, or several types have the constructors %s." (String.concat ", " l);
      err_msg "Write all of them in the patterns.";
      exit 1
+  | Too_many_elements(p)    ->
+     err_msg "The type of the indexes of this array is too small.";
+     err_msg "  %a" print_err_pos p;
+     exit 1
   | Already_matched(c)      ->
      if has_pos c.pos then err_msg "%a" print_err_pos c.pos;
      err_msg "Variant %s has already been matched." c.elt;

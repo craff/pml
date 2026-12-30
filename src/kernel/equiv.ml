@@ -799,7 +799,9 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
              | (Prim.Make, [i;j;pv]) ->
                 let (i,j) = (numb i, numb j) in
                 let nb = Prim.size k i j in
-                if Int64.unsigned_compare nb 256L > 0 then raise Not_found;
+                (* there are 2^64 elements if all the indexes are between the bounds *)
+                let all = nb = 0L && Prim.compare_numb k i j <= 0 in
+                if all || Int64.unsigned_compare nb 256L > 0 then raise Not_found;
                 let l = List.init (Int64.to_int nb) (fun _ -> pv) in
                 let i = if l = [] then 1L else i in
                 fun po -> insert_v_node (VN_Arry(k,i,l)) po

@@ -11,6 +11,7 @@ open Raw
 open Priority
 
 exception Unexpected_success of strloc
+exception Missing_warning of strloc
 
 let timed     = ref false
 let recompile = ref false
@@ -28,10 +29,10 @@ let str_lit =
     ; "\\t"       => "\t"
     ; (c::normal) => String.make 1 c
   in
-  let%parser [@layout Blank.none] str =
+  let%parser str =
     "\"" (cs:: ~*str_char) "\"" => String.concat "" cs
   in
-  str
+  Grammar.layout Blank.none str
 
 (* Parser of a module path. *)
 
@@ -107,6 +108,7 @@ let _update_  = Keyword.create "update"
 let _use_     = Keyword.create "use"
 let _using_   = Keyword.create "using"
 let _val_     = Keyword.create "val"
+let _warning_ = Keyword.create "warning"
 
 (* Identifiers. *)
 
@@ -286,6 +288,12 @@ let (<<=) = fun p1 p2 ->
   | Ord p1, Ord p2 -> p1 <= p2
   | _     , _      -> false
 
+(* Can this term be a proposition, which means that it is true? *)
+let is_boolean t = match t.elt with
+  | EVari _ | EHOAp _ | EUnit -> false
+  | _                         -> true
+let no_infix t = match t.elt with EInfx(t,_) -> t | _ -> t
+
 (* Parser for expressions. *)
 let%parser rec expr (m : mode) =
   (* Any (higher-order function) *)
@@ -344,7 +352,12 @@ and [@cache] expr_var =
 
 and [@cache] expr_par m =
     '(' (e::(expr (reset m))) ')'
-      => (match e.elt  with EInfx(e,_) -> e | _ -> e)
+      => (match e.elt  with
+          | EInfx(e,_) -> e
+          (* a term used as a proposition: the parentheses are the ones of the term *)
+          | ERest(None,EEquiv(t,true,{elt = ECons(_,None); pos}))
+               when not (has_pos pos) && is_boolean (no_infix t) -> Lex.give_up ()
+          | _          -> e)
 
 and [@cache] prop_atom =
   (* Proposition (boolean type) *)
@@ -631,11 +644,9 @@ and [@cache] cond opt any =
                in EEquiv(t,true,u))
   ; (opt = false && any = false) (t::expr (Trm I)) =>
       begin
-         match t.elt with
-            | EVari _ | EHOAp _ | EUnit -> Lex.give_up ()
-            | _                         ->
-               let u = none (ECons(none "true", None)) in
-               EEquiv(t,true,u)
+         if not (is_boolean t) then Lex.give_up ();
+         let u = none (ECons(none "true", None)) in
+         EEquiv(t,true,u)
       end
 
   ; (t::expr (Trm I)) (b::eq) (u::expr (Trm I))
@@ -762,6 +773,10 @@ let%parser rec toplevel =
   ; _set_ (l::set_param)
       => (fun () -> Glbl_set l)
 
+  (* A definition that must print a warning, which is not shown. *)
+  ; _warning_ (s::str_lit) (d::toplevel)
+      => (fun () -> Warning(in_pos s_pos s, d ()))
+
   ; _infix_ '(' (s::infix_re) ')' '=' (name::id)
       (hiho::~? [false] ("⟨" "⟩"=>true))
       "priority" (prio::float)
@@ -806,7 +821,7 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       begin try
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
         let (a, _, memo) = type_check id.elt t a memo in
-        Flow_abs.end_def (id.elt, Flow.loc id.pos);
+        Flow_data.end_def (id.elt, Flow.loc id.pos);
         let v = lazy (Live.eval (Erase.term_erasure t)) in
         let close = if add_value id oc t a v then "close" else "open" in
         (* the values of the files given on the command line are printed *)
@@ -865,6 +880,10 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
         | Keep s      -> Equiv.keep_intermediate := s
       end;
       memo
+  | Warning(s,top) ->
+     let (memo, seen) = with_warning s.elt (fun () -> interpret nodep memo top) in
+     if not seen then raise (Missing_warning s);
+     memo
   | Infix(sym,infix) ->
      add_infix sym infix;
      memo
@@ -879,7 +898,7 @@ and load_infix : string -> unit = fun fn ->
 and compile_file : bool -> string -> unit = fun nodep fn ->
   if !verbose > Silent then out "[%s]\n%!" fn;
   reset_constructors ();
-  let flow = Flow_abs.start (!Env.parents = []) in
+  let flow = Flow_data.start (!Env.parents = []) in
   Env.start fn;
   let save = !Env.env in
   let save_log = Log.get_enabled () in
@@ -892,12 +911,12 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   let memo_file = Filename.remove_extension fn ^ ".mem" in
   let memo = Memo.load_memo memo_file in
   let (_,memo) = List.fold_left (interpret nodep) (Some memo, []) ast in
-  Typing.flow_solve ();
-  Live.check (Flow_abs.(all (fun d -> d.edges)));
+  Typing.flow_apply_csts ();
+  Live.check (Flow_data.(all (fun d -> d.edges)));
   Memo.save_memo memo_file (List.rev memo);
-  if Compile.is_root () then Compile.compile (Flow_abs.(all (fun d -> d.edges)))
+  if Compile.is_root () then Compile.compile (Flow_data.(all (fun d -> d.edges)))
   else Env.save_file fn;
-  Flow_abs.finish fn flow;
+  Flow_data.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
   set_settings save_settings

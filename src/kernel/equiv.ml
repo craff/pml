@@ -287,6 +287,8 @@ let use_eval          = ref true
 
 module VPtrSet = Set.Make(VPtr)
 
+(** Does a value contain itself? This may only happen when two pointers are joined:
+    nothing points to a new node. *)
 let test_cyclic po pv =
   let adone = ref VPtrSet.empty in
   let rec fn above pv =
@@ -471,17 +473,13 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
     | LAbs(_,b,t) -> let (b, po) = add_bndr_closure po V T o b in
                      insert_v_node (VN_LAbs(b,term_laz t)) po
     | Cons(c,v)   -> let (pv, po) = add_valu po v in
-                     let (pv, po as r) = insert_v_node (VN_Cons(c,pv)) po in
-                     test_cyclic po pv;
-                     r
+                     insert_v_node (VN_Cons(c,pv)) po
     | Reco(m)     -> let fn l (_, v) (m, po) =
                        let (pv, po) = add_valu po v in
                        (A.add l pv m, po)
                      in
                      let (m, po) = A.fold fn m (A.empty, po) in
-                     let (pv, po as r) = insert_v_node (VN_Reco(m)) po in
-                     test_cyclic po pv;
-                     r
+                     insert_v_node (VN_Reco(m)) po
     | Scis        -> insert_v_node VN_Scis po
     | VDef(d)     -> begin
                        let cl = Timed.get po.time d.value_clos in

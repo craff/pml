@@ -21,6 +21,10 @@ val out     : 'a formatter
     and that the channel is flushed. *)
 val wrn_msg : 'a formatter
 
+(** Run a function which should print a warning that contains the given text. This
+    warning is not printed. The result tells if there was one. *)
+val with_warning : string -> (unit -> 'a) -> 'a * bool
+
 (** Printing function for an error message, printed in red and preceeded  by
     the ["[ERR]"] tag. Note that a newline symbol is append  to  the  format
     and that the channel is flushed. *)

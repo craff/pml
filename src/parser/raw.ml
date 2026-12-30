@@ -221,6 +221,7 @@ and raw_ex' =
   | EName of raw_ex * raw_ex
   | EProj of raw_ex * flag * strloc
   | ECase of raw_ex * flag * patt_ex list
+  | EPatt of raw_ex Lazy.t (** see [Patterns] *)
   | EFixY of strloc * raw_ex
   | EPrnt of string
   | ERepl of raw_ex * raw_ex * raw_ex option
@@ -290,6 +291,7 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EMAbs(arg,t)  -> fprintf ch "EMAbs(%a,%a)" aux_var arg print t
     | EName(s,t)    -> fprintf ch "EName(%a,%a)" print s print t
     | EProj(v,_,l)  -> fprintf ch "EProj(%a,%S)" print v l.elt
+    | EPatt(t)      -> print ch (Lazy.force t)
     | ECase(v,_,l)  -> fprintf ch "ECase(%a,[%a])" print v
                          (print_list aux_patt "; ") l
     | EFixY(a,t)    -> fprintf ch "EFixY(%a,%a)" aux_var a print t
@@ -637,6 +639,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
         end
     | (EProj(_,_,_) , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
     | (EProj(_,_,_) , _        ) -> sort_clash e s
+    | (EPatt(t)     , _        ) -> infer vars (Lazy.force t) s
     | (ECase(v,r,l) , ST       ) ->
         begin
           let fn ((_, argo), t) =
@@ -1086,6 +1089,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
               Box(T, t_proj e.pos t ls)
          in
          fn [] e
+    | (EPatt(t)     , _        ) -> unsugar env vars (Lazy.force t) s
     | (ECase(v,r,l) , ST       ) ->
         begin
           let fn ((c, argo), t) =
@@ -1361,6 +1365,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
          if arg.elt <> id then fn t stack (arg.elt::bounded)
       | EName(s,t) -> fn s stack bounded; fn t stack bounded
       | EProj(v,r,_) -> fn v stack bounded
+      | EPatt(t) -> fn (Lazy.force t) stack bounded
       | ECase(v,r,l) ->
          begin
            fn v stack bounded;

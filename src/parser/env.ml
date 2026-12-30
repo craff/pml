@@ -247,3 +247,25 @@ let load_file : string -> unit = fun fn ->
     let global_exprs  = SMap.fold SMap.add local_exprs !env.global_exprs  in
     let global_values = SMap.fold SMap.add local_values !env.global_values in
     env := { !env with global_sorts; global_exprs; global_values }
+
+(** All the constructors of the type that has these ones, if there is only one. *)
+exception Unknown_constructors of string list
+
+let constructors : string list -> string list = fun known ->
+  let rec fn : type a. a ex loc -> string list = fun e -> match (Norm.whnf e).elt with
+    | HFun(_,_,b)     -> fn (bndr_term b)
+    | FixM(_,_,b,_)   -> fn (bndr_term b)
+    | FixN(_,_,b,_)   -> fn (bndr_term b)
+    | HDef(_,d)       -> fn d.expr_def
+    | Memb(_,a)       -> fn a
+    | Rest(a,_)       -> fn a
+    | DSum(m,_)       -> List.sort compare (A.fold (fun c _ l -> c :: l) m [])
+    | _               -> []
+  in
+  let add _ (Expr(_,d)) l =
+    let cs = fn d.expr_def in
+    if List.for_all (fun c -> List.mem c cs) known && not (List.mem cs l) then cs :: l else l
+  in
+  match SMap.fold add !env.global_exprs [] with
+  | [cs] -> cs
+  | _    -> raise (Unknown_constructors known)

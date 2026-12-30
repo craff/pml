@@ -12,8 +12,6 @@ include lib.array
 type vector⟨a,n⟩ = ∃t, t∈((array⟨uint64,a⟩ | array_min t ≡ 0u64) | array_max t ≡ n)
 type upto⟨n⟩ = ∃i, i∈(uint64 | i ≤ n)
 
-val zero_leq64 : ∀x∈uint64, 0u64 ≤ x =
-  fun x { use to_nat_zero; use leq_nat 0u64 x; use zero_leq (to_nat x); qed }
 
 val vector_get : ∀a, ∀n∈uint64, vector⟨a,n⟩ ⇒ upto⟨n⟩ ⇒ a = fun n t i {
   use inside_law t i; use zero_leq64 i; array_get t i }

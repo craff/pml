@@ -35,7 +35,37 @@ type indexes⟨i⟩ = ∃o:ι, o∈
   ; get_init : ∀a, ∀lo hi∈i, ∀f∈((∃k, k∈((i | o.leq lo k) | o.leq k hi)) ⇒ a),
               ∀k∈(∃k, k∈((i | o.leq lo k) | o.leq k hi)),
               array_get (o.init lo hi f) k ≡ f k
+  // array that is filled later: see lib/array_fill.pml
+  ; new   : ∀a, array⟨i,a⟩ ⇒ i ⇒ i ⇒ array⟨i,any⟩
+  ; inside_new : ∀a, ∀t∈array⟨i,a⟩, ∀lo hi k∈i, inside (o.new t lo hi) k ≡ (o.leq lo k && o.leq k hi)
+  // the smallest and the greatest indexes
+  ; first : i
+  ; last  : i
+  ; several : o.leq o.last o.first ≡ false
+  ; top   : ∀x∈i, o.leq x o.last
   ; ⋯ }
+
+//// The greatest index of each type /////////////////////////////////////////
+
+val top_u64 : ∀x∈uint64, x ≤ 18446744073709551615u64 = fun x {
+  let m = 18446744073709551615u64;
+  if x ≤ m { qed } else {
+    use lt_nat m 0u64; use to_nat_zero; use not_leq_lt m x {}; use next_index m x {}; ✂ } }
+val next_lt : ∀x y∈uint64, x < y + 1u64 ⇒ y < y + 1u64 ⇒ x ≤ y =
+  fun x y h1 h2 {
+    if x ≤ y { qed } else { let z = y + 1u64;
+      use lt_not_leq64 x z {}; use next_leq y x {} {}; ✂ } }
+val top_u8 : ∀x∈uint8, x ≤₈ 255u8 = fun x {
+  use u8_max x; use next_lt (u8_to_u64 x) 255u64 {} {}; use u8_leq_law x 255u8; qed }
+val top_u16 : ∀x∈uint16, x ≤₁₆ 65535u16 = fun x {
+  use u16_max x; use next_lt (u16_to_u64 x) 65535u64 {} {}; use u16_leq_law x 65535u16; qed }
+val top_u32 : ∀x∈uint32, x ≤₃₂ 4294967295u32 = fun x {
+  use u32_max x; use next_lt (u32_to_u64 x) 4294967295u64 {} {}; use u32_leq_law x 4294967295u32; qed }
+val top_i64 : ∀x∈int64, x ≤ᵢ₆₄ 9223372036854775807i64 = fun x {
+  use i64_leq_law x 9223372036854775807i64; use top_u64 (i64_to_u64 x + 9223372036854775808u64); qed }
+val top_i8 : ∀x∈int8, x ≤ᵢ₈ 127i8 = fun x { use i8_max x; use i8_leq_law x 127i8; qed }
+val top_i16 : ∀x∈int16, x ≤ᵢ₁₆ 32767i16 = fun x { use i16_max x; use i16_leq_law x 32767i16; qed }
+val top_i32 : ∀x∈int32, x ≤ᵢ₃₂ 2147483647i32 = fun x { use i32_max x; use i32_leq_law x 2147483647i32; qed }
 
 val index_u64 : indexes⟨uint64⟩ =
   { code  = fun x { x }
@@ -49,7 +79,13 @@ val index_u64 : indexes⟨uint64⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive uint64_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive uint64_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = 0u64
+  , last  = 18446744073709551615u64
+  , several = qed
+  , top   = fun x { top_u64 x } }
 
 //// Smaller types ///////////////////////////////////////////////////////////
 
@@ -68,7 +104,13 @@ val index_u8 : indexes⟨uint8⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive uint8_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive uint8_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = 0u8
+  , last  = 255u8
+  , several = qed
+  , top   = fun x { top_u8 x } }
 
 val index_u16 : indexes⟨uint16⟩ =
   { code  = fun x { u16_to_u64 x }
@@ -85,7 +127,13 @@ val index_u16 : indexes⟨uint16⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive uint16_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive uint16_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = 0u16
+  , last  = 65535u16
+  , several = qed
+  , top   = fun x { top_u16 x } }
 
 val index_u32 : indexes⟨uint32⟩ =
   { code  = fun x { u32_to_u64 x }
@@ -102,7 +150,13 @@ val index_u32 : indexes⟨uint32⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive uint32_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive uint32_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = 0u32
+  , last  = 4294967295u32
+  , several = qed
+  , top   = fun x { top_u32 x } }
 
 //// Signed types ////////////////////////////////////////////////////////////
 
@@ -132,7 +186,13 @@ val index_i64 : indexes⟨int64⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive int64_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive int64_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = -9223372036854775808i64
+  , last  = 9223372036854775807i64
+  , several = qed
+  , top   = fun x { top_i64 x } }
 
 val shift_i64 : ∀x y∈int64, ∀d∈uint64,
     i64_to_u64 x + half64 ≤ i64_to_u64 y + half64 ⇒
@@ -214,7 +274,13 @@ val index_i8 : indexes⟨int8⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive int8_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive int8_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = -128i8
+  , last  = 127i8
+  , several = qed
+  , top   = fun x { top_i8 x } }
 
 val index_i16 : indexes⟨int16⟩ =
   { code  = fun x { i64_to_u64 (i16_to_i64 x) + half64 }
@@ -228,7 +294,13 @@ val index_i16 : indexes⟨int16⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive int16_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive int16_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = -32768i16
+  , last  = 32767i16
+  , several = qed
+  , top   = fun x { top_i16 x } }
 
 val index_i32 : indexes⟨int32⟩ =
   { code  = fun x { i64_to_u64 (i32_to_i64 x) + half64 }
@@ -242,7 +314,13 @@ val index_i32 : indexes⟨int32⟩ =
   , bounds = fun t k { axiom }
   , init  = primitive int32_array_init
   , inside_init = fun lo hi f k { axiom }
-  , get_init = fun lo hi f k { axiom } }
+  , get_init = fun lo hi f k { axiom }
+  , new   = primitive int32_array_new
+  , inside_new = fun t lo hi k { axiom }
+  , first = -2147483648i32
+  , last  = 2147483647i32
+  , several = qed
+  , top   = fun x { top_i32 x } }
 
 //// Lemmas for all the types ////////////////////////////////////////////////
 
@@ -334,3 +412,104 @@ val index_middle_pos : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, o.leq x y ⇒ 1u
       use sub_pos (a + d) a {}; use sub_pos b (a + d) {}; qed
     } else { use leq_not_lt a b {} {}; use sub_self a; ✂ }
   }
+
+// The distances from an index are ordered like the indexes.
+val rec minus_mono : ∀m n k∈nat, m ≤ₙ n ⇒ (m -ₙ k) ≤ₙ (n -ₙ k) =
+  fun m n k h {
+    case k {
+      Zero → case m { Zero → case n { Zero → qed | S[_] → qed }
+                    | S[_] → case n { Zero → ✂ | S[_] → qed } }
+      S[k] → case m { Zero → let l = n -ₙ S[k]; use zero_leq l; qed
+                    | S[m] → case n { Zero → ✂ | S[n] → use minus_mono m n k {}; qed } }
+    }
+  }
+val sub_mono : ∀a x y∈uint64, a ≤ x ⇒ x ≤ y ⇒ x - a ≤ y - a =
+  fun a x y h1 h2 {
+    use leq_trans64 a x y {} {}; use sub_nat x a {}; use sub_nat y a {};
+    use leq_nat x y; use leq_nat (x - a) (y - a);
+    use minus_mono (to_nat x) (to_nat y) (to_nat a) {}; qed }
+val dist_leq : ∀i, ∀ix∈indexes⟨i⟩, ∀x y k∈i, ix.leq x k ⇒ ix.leq k y ⇒
+    ix.dist x k ≤ ix.dist x y =
+  fun ix x y k h1 h2 {
+    use index_trans ix x k y {} {};
+    use ix.order x k; use ix.order k y; use ix.order x y; use ix.diff x k {}; use ix.diff x y {};
+    sub_mono (ix.code x) (ix.code k) (ix.code y) {} {} }
+
+//// The next index //////////////////////////////////////////////////////////
+
+val not_zero64 : ∀d∈uint64, (d =? 0u64) ≡ false ⇒ 0u64 < d = fun d h {
+  use to_nat_zero; use eq_nat d 0u64; use lt_nat 0u64 d;
+  case to_nat d { Zero → ✂ | S[n] → qed } }
+
+val sub_next : ∀k q∈uint64, k - (q + 1u64) ≡ (k - q) - 1u64 =
+  fun k q {
+    let y = k - q; let z = y - 1u64;
+    use sub_add y 1u64; use sub_add k q;
+    use add_comm q 1u64; use add_assoc z 1u64 q;
+    use add_sub z (q + 1u64); qed }
+
+val leq_pred64 : ∀d n∈uint64, (d =? 0u64) ≡ false ⇒ d ≤ n ⇒ d - 1u64 ≤ n - 1u64 = fun d n h1 h2 {
+  use to_nat_zero; use eq_nat n 0u64; use leq_nat d n; use dec64 d {};
+  let m = to_nat (d - 1u64);
+  if n =? 0u64 { show to_nat d ≡ S[m]; case to_nat n { Zero → ✂ | S[_] → ✂ } } else {
+    use dec64 n {}; use leq_nat (d - 1u64) (n - 1u64); qed } }
+
+val leq_succ64 : ∀d n∈uint64, (d =? 0u64) ≡ false ⇒ (n =? 0u64) ≡ false ⇒ n - 1u64 ≤ d - 1u64 ⇒ n ≤ d =
+  fun d n h1 h2 h {
+    use dec64 d {}; use dec64 n {}; use leq_nat n d; use leq_nat (n - 1u64) (d - 1u64); qed }
+
+// The index after [x], when [y] is not [x].
+type step⟨ix:τ,x:τ,y:τ⟩ = { code : ix.code (ix.shift x 1u64) ≡ ix.code x + 1u64
+  ; below : ix.leq x (ix.shift x 1u64) ; above : ix.leq (ix.shift x 1u64) y
+  ; dist : ix.dist (ix.shift x 1u64) y ≡ ix.dist x y - 1u64 ; pos : (ix.dist x y =? 0u64) ≡ false }
+val index_step : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ (ix.leq y x) ≡ false ⇒ step⟨ix,x,y⟩ =
+  fun ix x y h1 h2 {
+    let a = ix.code x; let b = ix.code y; let z = ix.shift x 1u64; let n = ix.dist x y;
+    use ix.order x y; use ix.order y x; use ix.diff x y {};
+    use not_leq_lt a b {}; use sub_pos b a {}; use pos_leq_one n {}; use ix.move x y 1u64 {} {};
+    use index_next ix x y {}; use sub_next b a; use ix.order z y; use index_next_leq ix x y {};
+    use ix.diff z y {}; use lt_nat 0u64 n; use eq_nat n 0u64; use to_nat_zero;
+    show (n =? 0u64) ≡ false using { case to_nat n { Zero → ✂ | S[_] → qed } };
+    { code = {}, below = {}, above = {}, dist = {}, pos = {} }
+  }
+// The distance is 0 if the indexes are the same.
+val index_self : ∀i, ∀ix∈indexes⟨i⟩, ∀x∈i, ix.dist x x ≡ 0u64 = fun ix x {
+  let a = ix.code x; use leq_refl64 a; use ix.diff x x {}; use sub_self a; qed }
+val index_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀d∈uint64, ix.leq x y ⇒ d ≤ ix.dist x y ⇒ (d =? 0u64) ≡ false ⇒
+    ix.leq y x ≡ false = fun ix x y d h1 h2 h3 {
+  if ix.leq y x {
+    use index_anti ix x y {} {}; use index_self ix x; use to_nat_zero; use dec64 d {}; use leq_nat d 0u64;
+    let m = to_nat (d - 1u64); ✂
+  } else { qed }
+}
+
+// One step, then the other ones.
+val shift_next : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.leq x y ⇒ ix.leq y x ≡ false ⇒
+    (m =? 0u64) ≡ false ⇒ m ≤ ix.dist x y ⇒ ix.shift (ix.shift x 1u64) (m - 1u64) ≡ ix.shift x m =
+  fun ix x y m h1 h2 h3 h4 {
+    let z = ix.shift x 1u64; let s = index_step ix x y {} {}; use s.code; use s.above; use s.dist;
+    let a = ix.code x; let b = ix.code y; let c = ix.code z; let l = m - 1u64;
+    use ix.order x y; use ix.order z y; use ix.diff x y {}; use ix.diff z y {};
+    use leq_pred64 m (b - a) {} {}; use ix.move x y m {} {}; use ix.move z y l {} {};
+    use add_assoc a 1u64 l; use add_comm 1u64 l; use sub_add m 1u64;
+    let u = ix.shift z l; let v = ix.shift x m; use ix.inj u v {}; qed }
+val shift_zero : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.shift x 0u64 ≡ x = fun ix x y h {
+  let a = ix.code x; let b = ix.code y; use ix.order x y; use ix.diff x y {}; use zero_leq64 (b - a);
+  use ix.move x y 0u64 {} {}; use add_zero a; let u = ix.shift x 0u64; use ix.inj u x {}; qed }
+
+val index_zero : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.dist x y ≡ 0u64 ⇒ x ≡ y = fun ix x y h e {
+  if ix.leq y x { use index_anti ix x y {} {}; qed } else { use eq_refl64 0u64; let s = index_step ix x y {} {}; ✂ } }
+val zero_region : ∀d∈uint64, d ≤ 0u64 ⇒ d ≡ 0u64 = fun d h { use zero_leq64 d; use leq_anti64 d 0u64 {} {}; qed }
+
+// The next index is another one.
+val next_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.leq y x ≡ false ⇒ ix.leq (ix.shift x 1u64) x ≡ false =
+  fun ix x y h1 h2 {
+    let z = ix.shift x 1u64; let s = index_step ix x y {} {}; use s.code;
+    let a = ix.code x; use ix.order x y; use ix.order y x; use not_leq_lt a (ix.code y) {};
+    use next_index a (ix.code y) {}; let b = a + 1u64; use lt_not_leq64 a b {}; use ix.order z x; qed }
+type at_distance⟨ix:τ,x:τ,y:τ,z:τ,m:τ⟩ = { below : ix.leq x z ; above : ix.leq z y ; dist : ix.dist x z ≡ m }
+val index_shift : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.leq x y ⇒ m ≤ ix.dist x y ⇒
+    at_distance⟨ix,x,y,ix.shift x m,m⟩ = fun ix x y m h1 h2 {
+  let z = ix.shift x m; let a = ix.code x; let b = ix.code y; use ix.order x y; use ix.diff x y {};
+  use ix.move x y m {} {}; use shift_leq a b m {} {}; use ix.order x z; use ix.order z y; use ix.diff x z {};
+  use add_comm a m; use add_sub m a; { below = {}, above = {}, dist = {} } }

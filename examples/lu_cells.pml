@@ -45,7 +45,7 @@ val reduced_next : ∀n∈uint64, ∀a c∈cells⟨n⟩, ∀i j k∈upto⟨n⟩,
     reduced n a c i j (sized (k + 1u64)) h2 ≡ reduced n a c i j (sized k) h1 -ᶠ c i k *ᶠ c k j =
   fun n a c i j k h1 h2 h {
     let l = k + 1u64; use add_sub k 1u64; use lt_pos k l {}; let zero = 0u64; use leq_refl64 zero;
-    if l =? 0u64 { use equal64 l zero {}; lt_absurd64 zero zero {} {} } else { use dec64 l {}; qed } }
+    if l =? 0u64 { use eq_equal l zero {}; lt_absurd64 zero zero {} {} } else { use dec64 l {}; qed } }
 
 val lt_trans64b : ∀x y z∈uint64, x < y ⇒ y < z ⇒ x < z = fun x y z h1 h2 {
   use lt_leq y z {}; lt_leq_trans64 x y z {} {} }
@@ -67,7 +67,7 @@ val same_step : ∀n∈uint64, ∀k∈upto⟨n⟩, ∀c∈cells⟨n⟩, ∀i j�
     let x = c i j;
     if k < i {
       use lt_not_leq64 k i {}; use lt_not_leq64 j k {};
-      if j =? k { use equal64 j k {}; use leq_refl64 k; ✂ } else { qed }
+      if j =? k { use eq_equal j k {}; use leq_refl64 k; ✂ } else { qed }
     } else { qed }
   }
 
@@ -104,10 +104,10 @@ val step_invariant : ∀n∈uint64, ∀k∈upto⟨n⟩, ∀a c e∈cells⟨n⟩,
     } else {
       use not_lt_leq j k {};
       if j =? k {
-        use equal64 j k {}; next k k; same_step n k c k k {}; let z = c k k;
+        use eq_equal j k {}; next k k; same_step n k c k k {}; let z = c k k;
         move_reduced n k a c e next i k k {} {} {}; qed
       } else {
-        use strict k j {} {}; use next_index k j {}; use same64 k;
+        use strict k j {} {}; use next_index k j {}; use eq_refl64 k;
         next i k; next k j; same_step n k c k j {}; let f = c i k /ᶠ c k k; show e i k ≡ f; let z = c k j;
         move_reduced n k a c e next i j k {} {} {}; reduced_next n a e i j k {} {} {};
         let r = reduced n a e i j (sized l) {};
@@ -150,7 +150,7 @@ val rec lu_loop : ∀d n∈uint64, ∀a∈cells⟨n⟩, ∀f∈step_function⟨n
     invariant⟨n,a,get_cell n (down n f k h t),n⟩ = fun d n a f hf k h t inv {
   let x = k.int; let m = n - x; remaining n x {}; hf x t; let u = f x t;
   case k {
-    0u64     → use equal64 x 0u64 {}; use sub_zero64 n; use leq_refl64 n; last_step d n t {}; inv
+    0u64     → use eq_equal x 0u64 {}; use sub_zero64 n; use leq_refl64 n; last_step d n t {}; inv
     p + 1u64 →
       use pred_leq x n {} {}; let s = find_step n x {} {}; use s.next; use s.small; use s.last;
       let c = get_cell n t; let e = get_cell n u;

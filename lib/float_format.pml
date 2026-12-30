@@ -1,5 +1,5 @@
 // A format of floating point numbers, without its size: the numbers m * 2^e where |m| ≤ b and
-// e ≤ emax. They are integers: the unit is the smallest positive number of the format.
+// e ≤ emax. Their values are integers: the unit is the smallest positive number of the format.
 include lib.bool
 include lib.nat
 include lib.uint64
@@ -94,87 +94,85 @@ val toward : ∀b∈nat, ∀k∈int, b ≤ₙ abs k ⇒ between_zero⟨b,k⟩ = 
 
 //// The format ///////////////////////////////////////////////////////////////
 
-type number⟨b,emax,n⟩ = ∃m e, { m : m∈int ; e : e∈nat ; h : abs m ≤ₙ b ; he : e ≤ₙ emax ; eq : n ≡ m * pow2 e }
+// The mantissas are at most b = 2 * h - 1.
+type bounds = { b : nat ; h : nat ; emax : nat }
+type format = ∃f, f∈(((bounds | 1 ≤ₙ f.b) | S[f.b] ≡ f.h +ₙ f.h) | 8 ≤ₙ f.h)
 
-// [s] is one of the numbers of the format which are the nearest ones of the integer [t].
-type nearest⟨b,emax,s,t⟩ = ∀z∈int, number⟨b,emax,z⟩ ⇒ abs (s - t) ≤ₙ abs (z - t)
+type digits = { m : int ; e : nat }
+val value : digits ⇒ int = fun x { x.m * pow2 x.e }
 
-val zero_number : ∀b emax∈nat, number⟨b,emax,Zero⟩ = fun b emax {
-  zero_leq b; zero_leq emax; { m = Zero, e = 0, h = {}, he = {}, eq = {} } }
+type float⟨f:τ⟩ = ∃x, x∈((digits | abs x.m ≤ₙ f.b) | x.e ≤ₙ f.emax)
+// The integer [n] is in the format.
+type number⟨f:τ,n:τ⟩ = ∃x, x∈(float⟨f⟩ | value x ≡ n)
+// No number of the format is closer to the integer [t] than [s].
+type nearest⟨f:τ,s:τ,t:τ⟩ = ∀z∈float⟨f⟩, abs (s - t) ≤ₙ abs (value z - t)
+// The same thing for the fraction t / d.
+type nearest_over⟨f:τ,s:τ,t:τ,d:τ⟩ = ∀z∈float⟨f⟩, abs (s * d - t) ≤ₙ abs (value z * d - t)
 
-val make_number : ∀b emax∈nat, ∀m∈int, ∀e∈nat, abs m ≤ₙ b ⇒ e ≤ₙ emax ⇒ number⟨b,emax,m * pow2 e⟩ =
-  fun b emax m e h1 h2 { { m = m, e = e, h = {}, he = {}, eq = {} } }
+// An operation overflows when twice its exact result is at least this limit: the middle of the largest
+// number and of the next one, without the limit of the exponent.
+val limit : format ⇒ nat = fun f { (f.b +ₙ S[f.b]) *ₙ pow2 f.emax }
+
+val zero_number : ∀f∈format, number⟨f,Zero⟩ = fun f {
+  zero_leq f.b; zero_leq f.emax; { m = Zero, e = 0 } }
 
 // The sum is k * g, where g is a power of 2. If |k| is larger than b, the result [s] is a multiple
 // of g: otherwise its exponent would be smaller, and c * g would be closer.
-val large_exponent : ∀b emax ex es∈nat, ∀k ms∈int, 1 ≤ₙ b ⇒ ex ≤ₙ emax ⇒ b ≤ₙ abs k ⇒ abs ms ≤ₙ b ⇒
-    nearest⟨b,emax,ms * pow2 es,k * pow2 ex⟩ ⇒ ex ≤ₙ es =
-  fun b emax ex es k ms hb hx hk hm near {
-    let g = pow2 ex; let q = pow2 es; let s = ms * q; let t = k * g;
-    let c = toward b k {}; let z = c * g;
-    leq_refl b;
-    near z (make_number b emax c ex {} {});
-    sub_mul c k g; abs_mul (c - k) g; abs_mul k g; abs_mul ms q; abs_nat g; abs_nat q;
-    let r = abs (c - k); let u = abs (s - t);
-    // |t| ≤ |s| + |s - t|
-    add_sub s t; abs_add s (opp (s - t)); abs_opp (s - t);
-    let v = abs s; leq_refl v; leq_add v u v (r *ₙ g) {} {};
-    leq_trans (abs t) (v +ₙ u) (v +ₙ r *ₙ g) {} {};
-    mul_dist_r r b g; add_comm v (r *ₙ g);
-    cancel_add (r *ₙ g) (b *ₙ g) v {};
-    leq_refl q; leq_mul (abs ms) q b q {} {};
-    leq_trans (b *ₙ g) v (b *ₙ q) {} {};
-    pow2_leq b ex es {} {}
-  }
-
-// The case where the exponent of [x] is the smallest one.
-val error_ordered : ∀b emax ex d es∈nat, ∀mx my ms∈int, 1 ≤ₙ b ⇒ ex ≤ₙ emax ⇒ es ≤ₙ emax ⇒ d +ₙ ex ≤ₙ emax ⇒
-    abs mx ≤ₙ b ⇒ abs my ≤ₙ b ⇒ abs ms ≤ₙ b ⇒
-    nearest⟨b,emax,ms * pow2 es,mx * pow2 ex + my * pow2 (d +ₙ ex)⟩ ⇒
-    number⟨b,emax,(mx * pow2 ex + my * pow2 (d +ₙ ex)) - ms * pow2 es⟩ =
-  fun b emax ex d es mx my ms hb hx hs hy hmx hmy hms near {
-    let g = pow2 ex; let y = my * pow2 (d +ₙ ex); let x = mx * g; let s = ms * pow2 es; let t = x + y;
-    let k = mx + my * pow2 d;
-    show t ≡ k * g using {
-      pow2_add d ex; mul_nat (pow2 d) g; mul_associative my (pow2 d) g; mul_dist_right mx (my * pow2 d) g };
-    if abs k ≤ₙ b {
-      // the sum is in the format, so the result is exact
-      near t (make_number b emax k ex {} {});
-      add_inv t; let u = s - t; abs_zero u {};
-      show t - s ≡ Zero using { abs_sub t s; abs_zero (t - s) {} };
-      zero_number b emax
-    } else {
-      not_leq_succ (abs k) b {}; leq_refl b; succ_leq b b {}; leq_trans b S[b] (abs k) {} {};
-      large_exponent b emax ex es k ms {} {} {} {} near;
-      let f = difference ex es {};
-      let k1 = k - ms * pow2 f;
-      show s ≡ (ms * pow2 f) * g using {
-        pow2_add f ex; mul_nat (pow2 f) g; mul_associative ms (pow2 f) g };
-      sub_mul k (ms * pow2 f) g;
-      // [y] is at the distance |x|
-      near y (make_number b emax my (d +ₙ ex) {} {});
-      sub_add x y; abs_opp x; abs_sub s t;
-      abs_mul k1 g; abs_mul mx g; abs_nat g;
-      pow2_pos ex; cancel_mul g (abs k1) (abs mx) {} {};
-      leq_trans (abs k1) (abs mx) b {} {};
-      make_number b emax k1 ex {} {}
-    }
-  }
+val large_exponent : ∀f∈format, ∀k∈int, ∀e∈nat, ∀s∈float⟨f⟩, f.b ≤ₙ abs k ⇒ e ≤ₙ f.emax ⇒
+    nearest⟨f,value s,k * pow2 e⟩ ⇒ e ≤ₙ s.e = fun f k e s hk he near {
+  let b = f.b; let g = pow2 e; let q = pow2 s.e; let ms = s.m; let vs = ms * q; let t = k * g;
+  let c = toward b k {}; leq_refl b;
+  near { m = c, e = e };
+  sub_mul c k g; abs_mul (c - k) g; abs_mul k g; abs_mul ms q; abs_nat g; abs_nat q;
+  let r = abs (c - k); let u = abs (vs - t);
+  // |t| ≤ |s| + |s - t|
+  add_sub vs t; abs_add vs (opp (vs - t)); abs_opp (vs - t);
+  let v = abs vs; leq_refl v; leq_add v u v (r *ₙ g) {} {};
+  leq_trans (abs t) (v +ₙ u) (v +ₙ r *ₙ g) {} {};
+  mul_dist_r r b g; add_comm v (r *ₙ g);
+  cancel_add (r *ₙ g) (b *ₙ g) v {};
+  leq_refl q; leq_mul (abs ms) q b q {} {};
+  leq_trans (b *ₙ g) v (b *ₙ q) {} {};
+  pow2_leq b e s.e {} {}
+}
 
 // The error of an addition is always in the format, when the result is not too large: it does not
-// depend on what is done in the middle of two numbers.
-val error_number : ∀b emax∈nat, ∀x y s∈int, 1 ≤ₙ b ⇒ number⟨b,emax,x⟩ ⇒ number⟨b,emax,y⟩ ⇒
-    number⟨b,emax,s⟩ ⇒ nearest⟨b,emax,s,x + y⟩ ⇒ number⟨b,emax,(x + y) - s⟩ =
-  fun b emax x y s hb nx ny ns near {
-    use nx.h; use nx.he; use nx.eq; use ny.h; use ny.he; use ny.eq; use ns.h; use ns.he; use ns.eq;
-    if nx.e ≤ₙ ny.e {
-      let d = difference nx.e ny.e {};
-      error_ordered b emax nx.e d ns.e nx.m ny.m ns.m {} {} {} {} {} {} {} near
-    } else {
-      let i = nx.e; let j = ny.e;
-      not_leq_succ i j {}; leq_refl j; succ_leq j j {}; leq_trans j S[j] i {} {};
-      let d = difference j i {};
-      add_commutative x y;
-      error_ordered b emax ny.e d ns.e ny.m nx.m ns.m {} {} {} {} {} {} {} near
-    }
+// depend on what is done in the middle of two numbers. First, the exponent of [x] is the smallest one.
+val error_ordered : ∀f∈format, ∀x y s∈float⟨f⟩, x.e ≤ₙ y.e ⇒ nearest⟨f,value s,value x + value y⟩ ⇒
+    number⟨f,(value x + value y) - value s⟩ = fun f x y s h near {
+  let b = f.b; let e = x.e; let g = pow2 e; let mx = x.m; let my = y.m; let ms = s.m;
+  let vx = value x; let vy = value y; let vs = value s; let t = vx + vy;
+  let d = difference e y.e {}; let k = mx + my * pow2 d;
+  show t ≡ k * g using {
+    pow2_add d e; mul_nat (pow2 d) g; mul_associative my (pow2 d) g; mul_dist_right mx (my * pow2 d) g };
+  if abs k ≤ₙ b {
+    // the sum is in the format, so the result is exact
+    near { m = k, e = e };
+    add_inv t; let u = vs - t; abs_zero u {};
+    show t - vs ≡ Zero using { abs_sub t vs; abs_zero (t - vs) {} };
+    zero_number f
+  } else {
+    not_leq_succ (abs k) b {}; leq_refl b; succ_leq b b {}; leq_trans b S[b] (abs k) {} {};
+    large_exponent f k e s {} {} near;
+    let i = difference e s.e {}; let c = ms * pow2 i;
+    let k1 = k - c;
+    show vs ≡ c * g using { pow2_add i e; mul_nat (pow2 i) g; mul_associative ms (pow2 i) g };
+    sub_mul k c g;
+    // [y] is at the distance |x|
+    near y;
+    sub_add vx vy; abs_opp vx; abs_sub vs t;
+    abs_mul k1 g; abs_mul mx g; abs_nat g;
+    pow2_pos e; cancel_mul g (abs k1) (abs mx) {} {};
+    leq_trans (abs k1) (abs mx) b {} {};
+    { m = k1, e = e }
   }
+}
+val error_number : ∀f∈format, ∀x y s∈float⟨f⟩, nearest⟨f,value s,value x + value y⟩ ⇒
+    number⟨f,(value x + value y) - value s⟩ = fun f x y s near {
+  let i = x.e; let j = y.e;
+  if i ≤ₙ j { error_ordered f x y s {} near } else {
+    not_leq_succ i j {}; leq_refl j; succ_leq j j {}; leq_trans j S[j] i {} {};
+    let vx = value x; let vy = value y; add_commutative vx vy;
+    error_ordered f y x s {} near
+  }
+}

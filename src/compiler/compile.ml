@@ -106,7 +106,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
   let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
-             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; youngs = ref []; values = tbl ()
+             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; not_built = ref []; youngs = ref []; values = tbl ()
              ; annots; erased = ref []; copy = ref 0; copies; here = ref (fun _ -> false); local = ref (fun _ -> false); partial = ref (fun _ -> true); higher = tbl ()
              ; no_callcc = (fun k -> Hashtbl.mem safe (Flow.source k)) } in
   (* the functions which are copied are only added when they are used *)

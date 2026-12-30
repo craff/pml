@@ -1,0 +1,3 @@
+# number | ok, look or wrong | comment
+146 | look | touches the typing rule of `check u for t`: `u` must be total. Two lines in `typing.ml`.
+147 | look | `try_eval` with the clock, and the size-change criterion (#148 is inside).

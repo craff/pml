@@ -70,9 +70,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Check that all the versions of the other programs do the same work. Done: `nqueens`, `rbtree`,
       `binary_trees`, `fannkuch`, `sieve`.
 - [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
-- [ ] `par_sort` is slower with 8 threads than with one. This is new: 8 threads were 1.3 times faster than one in the
-      first version, and take 1.89 s now, instead of 1.21 s (1, 2, 4, 8 threads: 1.21, 1.11, 1.45, 1.89). Find the commit.
-      `par_binary_trees` is slower with 8 threads than with 4 (0.29 and 0.41).
+- [ ] `par_sort`: 8 threads are not faster than one. The minor heaps were too small, which is corrected (1.85 s became
+      1.13 s). What remains: a thread waits for the end of the copies of the others, 1.1 s for all the threads. An idea: a
+      thread that has not seen any block of another one does not have to wait (its `horizon` is NEVER, and no other thread
+      copies its blocks). The rest is the memory: C is not much faster with 8 threads either.
 - [ ] `par_array_sort` is slow, and was better compared with C before. With one thread: 1.30 s and 0.89 s in C.
       What we know:
       - the 3 versions do not do the same work: C and OCaml sort in two arrays, and PML makes a new array for each
@@ -99,6 +100,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 ## 7. Language and runtime
 
+- [ ] Every change of the syntax is used everywhere in `lib` and `examples`, not only in new files.
+- [ ] Say which axioms a theorem depends on (an option of `pml`). `axiom` accepts any equation today, and nothing shows it
+      after that.
+- [ ] The doubts of the first review (RELIRE.md): find a proof of false, or an argument, for each of them.
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.

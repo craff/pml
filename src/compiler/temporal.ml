@@ -753,11 +753,13 @@ let analyse : all:bool -> info -> calls
       | (Some q, Some o, Some s)             -> o.parent == q && o.field = s ^ "[]"
       | _                                    -> false
     in
-    match I.choose_opt (I.filter is_old c.env) with
-    | None                                 -> (c, Refused("no old record", None), None)
-    | Some (_,p) when p.shape <> Block c.block && p.shared = None ->
+    (* the record with the smallest number of changes *)
+    let order (_,p) (_,q) = compare (List.length (changes c p)) (List.length (changes c q)) in
+    match List.stable_sort order (I.bindings (I.filter is_old c.env)) with
+    | []                                   -> (c, Refused("no old record", None), None)
+    | (_,p)::_ when p.shape <> Block c.block && p.shared = None ->
        (c, Refused("the old record has another shape", None), None)
-    | Some (id,p)                          ->
+    | (id,p)::_                            ->
        let changes = changes c p in
        match test c p (use c p changes) changes with
        | Nothing_to_reuse -> accept c id p changes

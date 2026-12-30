@@ -74,8 +74,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       What we know:
       - the 3 versions do not do the same work: C and OCaml sort in two arrays, and PML makes a new array for each
         merge. Without any parallel merge, PML still needs 1.22 s;
-      - so most of the difference is in the sort of the pieces. For `array_sort`, 0.25 s and 0.15 s, with the same
-        loops: the C program with the merge of PML takes 0.156 s. Look at the machine code of `sort_to`;
+      - so most of the difference is in the sort of the pieces. For `array_sort`, 0.25 s and 0.15 s: 0.04 s in the
+        hash, 0.025 s in the copies around the sort (C sorts in place with one half, and we use 3 arrays), and the
+        rest in `sort_to`, 1.4 times slower than the same loops in C. In the machine code, the numbers go through the
+        registers of the floating point numbers in the insertion sort;
       - find the commit where it was better.
 - [ ] The part of the time in the collector, next to each time, if this costs nothing. In C, the same for
       `malloc` and `free`: they are not free either.

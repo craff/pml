@@ -9,3 +9,7 @@
 131 | ok | Warns when an automatic proof takes more than 0.1 s. Read only: the result and the exceptions of the proof are unchanged, so it cannot change what is accepted.
 133 | ok | Adds one example, a scheduler written with continuations. It is accepted and prints the expected line in the interpreter; I did not run it compiled.
 140 | ok | Rollback uses a list instead of recursion, so a long history no longer overflows the stack. Read only: the changes are undone in the same order, last one first.
+39 | look | `update r t` writes t in the block of r, or the compilation fails; for the typing it is only `let $update = r; t`, so it adds nothing to the logic, and about 30 programs (aliases, closures, continuations, lazy values, tasks) gave no wrong value with the executable of #44. Look at `add` in `appl` (src/compiler/ir.ml): when t does not end with a visible record (a call, an `if`), the update is silently ignored, but the PR says "always, or an error".
+41 | ok | The clock of the axiom of choice becomes a global variable changed by an atomic operation; the changes in the runtime and the flow graph were read, and direct uses of χ give the same numbers as the interpreter.
+43 | ok | Erases unused variables that call no function, tests with one possible branch, and records with one live field; hidden prints, updates of such records and constructors with a record gave the same results as the interpreter.
+44 | ok | Erases the calls without effect whose result is not used. The review found that a call which reads the clock was erased too: corrected in #152.

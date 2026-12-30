@@ -339,6 +339,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match t with Valu(Num(_,n)) -> Hashtbl.replace numbers x.id n | _ -> ());
        let p = point () in
        p.name <- true;
+       (match x.const with Some (CData _) -> share p "constant value" | _ -> ());
        bind fn env branch stop loc p t;
        term fn (I.add x.id p env) branch stop loc dest u
     | Fix(x,v)     ->

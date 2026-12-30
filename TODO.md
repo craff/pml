@@ -100,9 +100,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 ## 7. Language and runtime
 
 - [ ] Every change of the syntax is used everywhere in `lib` and `examples`, not only in new files.
-- [ ] Say which axioms a theorem depends on (an option of `pml`). `axiom` accepts any equation today, and nothing shows it
-      after that.
 - [ ] A local `open answer` does not use an equation learned before: `m ≡ answer {}` does not give `m ≡ 42`.
+- [ ] `update x t` where `t` ends with a call or an `if` is accepted, and does nothing: an error, as for the others.
 - [ ] The doubts of the first review (RELIRE.md): find a proof of false, or an argument, for each of them.
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are

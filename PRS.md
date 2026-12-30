@@ -16,10 +16,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 8 | [#140](https://github.com/craff/pml/pull/140) | ✅ merge | Timed: the rollback does not use the stack | `master` | +8 −8 |
 | 9 | [#146](https://github.com/craff/pml/pull/146) | 👀 look first | check u for t: the same term everywhere, and u is total | `master` | +25 −6 |
 | 10 | [#147](https://github.com/craff/pml/pull/147) | 👀 look first | try_eval: not for a term which reads the clock | `master` | +50 −16 |
-| 11 | [#39](https://github.com/craff/pml/pull/39) |  | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
-| 12 | [#41](https://github.com/craff/pml/pull/41) |  | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
-| 13 | [#43](https://github.com/craff/pml/pull/43) |  | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
-| 14 | [#44](https://github.com/craff/pml/pull/44) |  | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
+| 11 | [#39](https://github.com/craff/pml/pull/39) | 👀 look first | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
+| 12 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
+| 13 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
+| 14 | [#44](https://github.com/craff/pml/pull/44) | ✅ merge | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
 | 15 | [#46](https://github.com/craff/pml/pull/46) |  | Entiers machine : uint64 dans le noyau et l'interprète | `compiler/pure-calls` (#44) | +635 −19 |
 | 16 | [#47](https://github.com/craff/pml/pull/47) |  | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
 | 17 | [#48](https://github.com/craff/pml/pull/48) |  | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
@@ -107,9 +107,17 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 99 | [#143](https://github.com/craff/pml/pull/143) |  | Compile for another system | `runtime/unix` (#142) | +94 −14 |
 | 100 | [#144](https://github.com/craff/pml/pull/144) |  | The compiled programs on Windows | `compiler/cross` (#143) | +352 −207 |
 | 101 | [#149](https://github.com/craff/pml/pull/149) |  | Parallel programs: larger minor heaps, and the time spent waiting | `runtime/windows` (#144) | +41 −20 |
+| 102 | [#150](https://github.com/craff/pml/pull/150) |  | Benchmarks in C: two mallocs for all the programs | `gc/heap-limit` (#149) | +11 −8 |
+| 103 | [#151](https://github.com/craff/pml/pull/151) |  | Option --axioms: the axioms that each value uses | `bench/two-mallocs` (#150) | +48 −1 |
+| 104 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
+| 105 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
 
 ## Reviews
 
+- **#39** 👀 look first: `update r t` writes t in the block of r, or the compilation fails; for the typing it is only `let $update = r; t`, so it adds nothing to the logic, and about 30 programs (aliases, closures, continuations, lazy values, tasks) gave no wrong value with the executable of #44. Look at `add` in `appl` (src/compiler/ir.ml): when t does not end with a visible record (a call, an `if`), the update is silently ignored, but the PR says "always, or an error".
+- **#41** ✅ merge: The clock of the axiom of choice becomes a global variable changed by an atomic operation; the changes in the runtime and the flow graph were read, and direct uses of χ give the same numbers as the interpreter.
+- **#43** ✅ merge: Erases unused variables that call no function, tests with one possible branch, and records with one live field; hidden prints, updates of such records and constructors with a record gave the same results as the interpreter.
+- **#44** ✅ merge: Erases the calls without effect whose result is not used. The review found that a call which reads the clock was erased too: corrected in #152.
 - **#111** ✅ merge: Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
 - **#120** ✅ merge: After a strong application fails on a relation that is not about the argument, the weak one is tried without `auto`; this can only refuse more, never accept more. I tried three programs to get a correct proof refused and found none, but this is not a proof that none exists.
 - **#128** ✅ merge: Identifies the copies of an imported value by name and position; no false equality accepted. The review found a crash of a local `open` (an older bug), corrected since.

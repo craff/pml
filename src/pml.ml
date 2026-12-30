@@ -6,7 +6,11 @@ open Output
 let _ = Printexc.record_backtrace true
 let _ = Sys.catch_break true
 
+<<<<<<< HEAD
 let jobs = ref 1
+=======
+let axioms = ref false
+>>>>>>> origin/fix/clock-calls
 
 (* Command line argument parsing. *)
 let files =
@@ -71,6 +75,9 @@ let files =
     ; ( "--timed"
       , Arg.Tuple [Arg.Set timed]
       , " Display a timing report after the execution.")
+    ; ( "--axioms"
+      , Arg.Set axioms
+      , " Print the axioms that each value of the files uses." )
     ; ( "--recompile"
       , Arg.Set recompile
       , " Force compilation of files given on command line.")
@@ -206,6 +213,7 @@ let _ =
       err_msg "Unexpected exception [%s]." (Printexc.to_string e);
       err_msg "%s" (Printexc.get_backtrace ());
   in
+<<<<<<< HEAD
   let compile () =
     if !jobs <= 1 || !Compile.output <> None then List.iter (handle_file true) files else
       let options = List.filter (fun o -> not (List.mem o files)) (List.tl (Array.to_list Sys.argv)) in
@@ -213,6 +221,21 @@ let _ =
       Parallel.compile !jobs (options @ ["-j"; "1"] @ colors) files
   in
   try compile () with
+=======
+  let show_axioms file =
+    let fn name v =
+      if (Pos.pos_info v.Ast.value_name.pos).file_name = file then
+        match Axioms.axioms v with
+        | [] -> ()
+        | l  -> Printf.printf "%s: %s\n" name (String.concat ", " l)
+    in
+    Env.SMap.iter fn !Env.env.global_values
+  in
+  try
+    List.iter (handle_file true) files;
+    if !axioms then List.iter show_axioms files
+  with
+>>>>>>> origin/fix/clock-calls
   | e -> print_exn Pos.phantom_pos e; exit 1
 
 

@@ -82,6 +82,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
         rest in `sort_to`, 1.4 times slower than the same loops in C. In the machine code, the numbers go through the
         registers of the floating point numbers in the insertion sort;
       - find the commit where it was better.
+- [ ] All the programs in C with the two versions of `malloc` (the one of the system, and mimalloc): only some of
+      them have both now.
 - [ ] The part of the time in the collector, next to each time, if this costs nothing. In C, the same for
       `malloc` and `free`: they are not free either.
 - [ ] `nbody` with `update`.

@@ -486,7 +486,8 @@ change of fiber is to save a few registers.
   which fibers can continue.
 - When a fiber waits or has finished, its thread continues the first of its fibers that
   has its result. If there is none, it starts a task: one of its own, or one of the
-  thread that computes the result, or one of any thread. Otherwise, it sleeps.
+  thread that computes the result, or one of any thread. Otherwise, it looks for one during
+  a few dozen microseconds before it sleeps: to wake a thread up takes longer than that.
 - A running fiber is never interrupted. There is no deadlock, because a value does not
   depend on its own result.
 - At most four fibers of a thread wait. If a thread started all the tasks, and they had to

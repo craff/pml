@@ -6,6 +6,8 @@ open Output
 let _ = Printexc.record_backtrace true
 let _ = Sys.catch_break true
 
+let jobs = ref 1
+
 (* Command line argument parsing. *)
 let files =
   let files = ref [] in
@@ -57,6 +59,9 @@ let files =
     ; ( "--always-colors"
       , Arg.Set Output.always_colors
       , " Always use colors.")
+    ; ( "-j"
+      , Arg.Set_int jobs
+      , "n Compile at most n files at the same time.")
     ; ( "--timed"
       , Arg.Tuple [Arg.Set timed]
       , " Display a timing report after the execution.")
@@ -188,7 +193,18 @@ let _ =
       err_msg "Unexpected exception [%s]." (Printexc.to_string e);
       err_msg "%s" (Printexc.get_backtrace ());
   in
-  try List.iter (handle_file true) files with
+  let compile () =
+    if !jobs <= 1 || !Compile.output <> None then List.iter (handle_file true) files else
+      let rec options = function
+        | "-j" :: _ :: l                 -> options l
+        | o :: l when List.mem o files   -> options l
+        | o :: l                         -> o :: options l
+        | []                             ->
+           if Unix.isatty Unix.stdout then ["--always-colors"] else []
+      in
+      Parallel.compile !jobs (options (List.tl (Array.to_list Sys.argv))) files
+  in
+  try compile () with
   | e -> print_exn Pos.phantom_pos e; exit 1
 
 

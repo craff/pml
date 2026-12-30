@@ -19,7 +19,7 @@ p.add_argument("-f", "--flambda", metavar="SWITCH")
 p.add_argument("-d", "--domains", metavar="SWITCH")
 p.add_argument("-w", "--workers", type=int, default=min(8, os.cpu_count() or 1),
                help="maximal number of workers (8, or the number of processors)")
-p.add_argument("-o", "--output", default="compare.png")
+p.add_argument("-o", "--output", default="compare.png", help="with .svg or .pdf, to zoom")
 p.add_argument("programs", nargs="*")
 args = p.parse_args()
 
@@ -144,18 +144,18 @@ def shade(colour, w):
     a = .35 + .65 * (workers.index(w) + 1) / len(workers)
     return tuple(1 - a * (1 - int(colour[i:i + 2], 16) / 255) for i in (1, 3, 5))
 def bar(ax, y, top, times, colour):
-    """A bar for one worker, where the end of each part is the time with more workers."""
+    """A bar for one worker, where the end of each part is the time with more workers. The times are
+    under it."""
     last = None
     for w, t in sorted(times.items(), key=lambda p: -p[1]):
-        ax.barh(y, t, height=.93, zorder=3, edgecolor="white", linewidth=.8 if len(times) > 1 else 0,
+        ax.barh(y - .16, t, height=.56, zorder=3, edgecolor="white", linewidth=.8 if len(times) > 1 else 0,
                 color=shade(colour, w) if len(times) > 1 else colour)
         # no number of workers when the times are too close
         if len(times) > 1 and (last is None or last - t > top * .04):
-            ax.text(t - top * .012, y + .3, w, ha="right", va="center", fontsize=8, zorder=4)
+            ax.text(t - top * .008, y - .16, w, ha="right", va="center_baseline", fontsize=8, zorder=4)
             last = t
-    ax.text(max(times.values()) + top * .02, y, " / ".join(f"{t:.2f}" for t in times.values()),
-            va="center", fontsize=9.5 if len(times) == 1 else 8.5, zorder=4,
-            bbox=dict(facecolor="white", edgecolor="none", pad=1))
+    ax.text(0, y + .3, " / ".join(f"{t:.2f}" for t in times.values()), va="center", fontsize=8.5, zorder=2,
+            bbox=dict(facecolor="white", edgecolor="none", pad=.5))
 for ax, n in zip(axes.flat, names):
     series = [s for s, _, _ in versions(n)]
     # first line of each language, with a space between them
@@ -168,7 +168,7 @@ for ax, n in zip(axes.flat, names):
     ax.set_yticks([start[i] + (len(s[3]) - 1) / 2 for i, s in enumerate(series)],
                   ["OCaml\n1 thread" if s is one_thread else s[0] for s in series])
     ax.set_ylim(start[-1] - 1, -.6)
-    ax.set_xlim(0, top * (1.18 + .14 * (len(workers) - 1) if is_parallel(n) else 1.18))
+    ax.set_xlim(0, top * 1.02)
     ax.locator_params(axis="x", nbins=4)
     ax.grid(axis="x", color="#e6e6e6", zorder=0)
     ax.tick_params(length=0)

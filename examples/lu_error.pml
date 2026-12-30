@@ -1,4 +1,4 @@
-// The error of the LU decomposition of lib/lu.pml: the product of the two computed matrices is close to
+// The error of the LU decomposition of examples/lu.pml: the product of the two computed matrices is close to
 // the initial one (backward error, see N. J. Higham, Accuracy and stability of numerical algorithms).
 include lib.bool
 include lib.nat
@@ -10,8 +10,8 @@ include lib.vector
 include lib.matrix
 include lib.matrix_laws
 include lib.float64
-include lib.lu
-include lib.lu_cells
+include examples.lu
+include examples.lu_cells
 include lib.float64_parts
 include lib.nat_proofs
 include lib.int

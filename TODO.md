@@ -22,8 +22,9 @@ statements, the order of the arguments and the list of the axioms.
   twice, nothing that is not general.
 - [x] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? Nothing: 0.23 s for a loop on
       an array, with it or written for `uint64`.
-- [ ] All the types of indices, in this order: `array_part`, `merge_arrays` and `par_merge`, `array_ops`,
-      `vector`, `matrix`. Done: `array_search`, `array_stable_sort`, `array_blit`, `array_concat`,
+- [ ] A merge of arrays that is proved to be sorted, for all the types of indices, then the parallel one. The
+      two that exist only prove that the result is filled: they are in `examples` now.
+- [ ] All the types of indices, in this order: `array_ops`, `vector`, `matrix`. Done: `array_part`, `array_search`, `array_stable_sort`, `array_blit`, `array_concat`,
       `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
@@ -63,6 +64,13 @@ The questions are in [PROJECT.md](PROJECT.md).
       `binary_trees`, `fannkuch`, `sieve`.
 - [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
 - [ ] `par_sort` is slower with 8 threads than with one: look at the collections (`PML_GC=stats`).
+- [ ] `par_array_sort` is slow, and was better compared with C before. First check that the 3 versions do the
+      same work, then look for the commit.
+- [ ] Two or three programs with tasks that are different, above all in what they allocate: a task that
+      allocates a lot next to one that computes. OCaml stops all the domains for each minor collection, and we do
+      not. Look for one in Sandmark first.
+- [ ] The part of the time in the collector, next to each time, if this costs nothing. In C, the same for
+      `malloc` and `free`: they are not free either.
 - [ ] `nbody` with `update`.
 - [ ] The difference with C for `par_lu` (0.46 s and 0.32 s with one thread) and `par_matmul` (0.10 and 0.07).
 - [ ] Programs with strings.

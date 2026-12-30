@@ -70,8 +70,11 @@ In this order. Each one only shows its own changes, compared to its base.
 | 64 | [#110](https://github.com/craff/pml/pull/110) | update : valeurs cachées dans un tableau ou une application partielle | `bench/rbtree-place` (#109) | +235 −21 |
 | 65 | [#112](https://github.com/craff/pml/pull/112) | The old record of an update is used, and captured by the closures | `compiler/hidden-aliases` (#110) | +79 −10 |
 | 66 | [#113](https://github.com/craff/pml/pull/113) | Eight numbers in registers instead of four | `compiler/old-record` (#112) | +7 −7 |
-| 67 | [#114](https://github.com/craff/pml/pull/114) | Floating point numbers: float32 and float64 | `compiler/more-registers` (#113) | +968 −23 |
-| 68 | [#111](https://github.com/craff/pml/pull/111) | A lazy value may be applied without force | `master` | +18 −2 |
+| 67 | [#114](https://github.com/craff/pml/pull/114) | Floating point numbers: float32 and float64 | `compiler/more-registers` (#113) | +1014 −28 |
+| 68 | [#115](https://github.com/craff/pml/pull/115) | Operations on the bits of the machine integers | `float/types` (#114) | +138 −2 |
+| 69 | [#116](https://github.com/craff/pml/pull/116) | Floating point numbers from and to strings | `int/bits` (#115) | +1200 −0 |
+| 70 | [#117](https://github.com/craff/pml/pull/117) | bench: the parallel programs of Sandmark with floating point numbers | `float/strings` (#116) | +409 −24 |
+| 71 | [#111](https://github.com/craff/pml/pull/111) | A lazy value may be applied without force | `master` | +18 −2 |
 
 ## Branches to delete
 

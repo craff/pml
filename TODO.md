@@ -97,7 +97,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.
-- [ ] `try … with …`, compiled to a `save` that never copies the stack: an error if this is not possible.
+- [ ] `try … with …`, and `finally`, compiled to a `save` that never copies the stack: an error if this is not possible.
+      `finally` is executed at the end and after an error. If a continuation that is saved inside is used again later,
+      it is executed twice: refused, or accepted?
 - [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today.
 - [ ] `use lib.array` instead of `include lib.array`, at the top level only. Both are accepted at first: the change of
       all the files waits for the pull requests to be merged.

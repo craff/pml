@@ -17,6 +17,7 @@ What was asked, and is not finished, in the order of the work. The pull requests
 
 - [x] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? Nothing: 0.23 s for a loop on
       an array, with it or written for `uint64`.
+- [ ] **Waits for an answer**: the axioms of the parts, and the buffers of the sort.
 - [ ] All the types of indices, in this order: `array_part`, `merge_arrays` and `par_merge`, `array_region`,
       `array_insert`, `array_merge`, `array_sort`, `array_ops`, `vector`, `matrix`. Done: `array_search`,
       `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`.
@@ -29,7 +30,9 @@ What was asked, and is not finished, in the order of the work. The pull requests
 
 - **Always**: the slowest automatic proofs, given by the warnings. Give the missing equality with `show`, and
   name the values with `let`. 90 % of the time is in `auto`.
-- [ ] Why does one search take so long? It types the goal again for each branch.
+- [ ] Most of the slow ones are lemmas applied to terms that are not values, such as
+      `leq_trans (n *ₙ e) u (m *ₙ v)`: the search gives them a name one by one, and types everything again each
+      time. The kernel could name them first, when their type says that they are total.
 - [ ] Commit the `.mem` files of `lib`? They divide the time by two.
 
 ## 3. Calling C, then input and output

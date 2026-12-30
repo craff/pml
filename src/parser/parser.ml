@@ -109,6 +109,8 @@ let _qed_     = Keyword.create "qed"
 let _rec_     = Keyword.create "rec"
 let _restore_ = Keyword.create "restore"
 let _save_    = Keyword.create "save"
+let _try_     = Keyword.create "try"
+let _with_    = Keyword.create "with"
 let _set_     = Keyword.create "set"
 let _show_    = Keyword.create "show"
 let _showing_ = Keyword.create "showing"
@@ -539,6 +541,13 @@ and [@cache] term_atom  =
        in
        in_pos _pos (ELAbs (((in_pos _pos "x",None), []),
                            clk _pos, NoLz)))
+  (* Term (errors, with the function of lib/error.pml) *)
+  ; _try_ (f::lid) '{' (t::term) '}' _with_ (h::handler)
+      => (let abs x t = in_pos t.pos (ELAbs(((x, None), []), t, NoLz)) in
+          let (x, u) = h in
+          let t = in_pos _pos (EAppl(in_pos _pos (EAppl(evari (Some _pos) (in_pos _pos "catch"), abs f t, NoLz)),
+                                     abs x u, NoLz)) in
+          in_pos _pos (EDelm t))
   (* Term (mu abstraction) *)
   ; _save_ (arg::lid) '{' (t::term) '}'
       => in_pos _pos (EMAbs(arg,t))
@@ -794,6 +803,14 @@ and patt =
   ; (c::luid)
                                    => (c                  , None )
   ; "0"                            => (in_pos _pos "Zero" , None)
+
+(* What replaces the result of [try]: for a variable, or for patterns. *)
+and handler =
+    (x::lid_wc) '{' (t::term) '}'  => (x, t)
+  ; '{' (ps::~+ ((~? '|') (p::pattern) arrow (t::term) => (p,t))) '}' =>
+      (let x = in_pos _pos "$error" in
+       let lines = List.map (fun (p,t) -> ([p],t)) ps in
+       (x, in_pos _pos (EPatt (lazy (Patterns.translate _pos Env.constructors [evari None x] lines)))))
 
 (* Pattern with other ones inside. *)
 and pattern =

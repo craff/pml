@@ -19,6 +19,12 @@ let is_simple p =
   | Cons(_, Some (Record fs))      -> List.for_all (fun (_,p) -> is_var p) fs
   | _                              -> false
 
+let rec position p = match p with
+  | Var(x,_)          -> x.pos
+  | Cons(c,_)         -> c.pos
+  | Record((_,p)::_)  -> position p
+  | Record []         -> no_pos
+
 (** A line: the patterns which remain for each column, the variables which are already known, and
     the term. *)
 type line = { patterns : pattern list; vars : (strloc * raw_ex option * raw_ex) list; term : raw_ex
@@ -77,9 +83,14 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                | ([l], ps) -> { l with patterns = replace i ps l.patterns }
                | _         -> assert false
              in
-             let project l = in_pos l.pos (EProj(v, ref `T, l)) in
+             (* the flow of the values needs the position of each projection, and of each case *)
+             let project l =
+               let field line = match get line with
+                 | Record fs -> Option.map snd (List.find_opt (fun (m,_) -> m.elt = l.elt) fs)
+                 | _         -> None in
+               in_pos (position (List.hd (List.filter_map field lines))) (EProj(v, ref `T, l)) in
              lines_to (replace i (List.map project labels) values) (List.map line lines)
-          | Cons _    ->
+          | Cons(c0,_) ->
              let add cs line = match get line with
                | Cons(c,_) when not (List.exists (fun d -> d.elt = c.elt) cs) -> cs @ [c]
                | _                                                           -> cs
@@ -111,7 +122,7 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                List.filter (fun c -> not (List.exists (fun d -> d.elt = c) cs))
                  (complete (List.map (fun c -> c.elt) cs)) in
              let cs = cs @ List.map none others in
-             Some (in_pos _loc (ECase(v, ref `T, List.filter_map branch cs)))
+             Some (in_pos c0.pos (ECase(v, ref `T, List.filter_map branch cs)))
   in
   (* no need to build the tuple of [case (a, b) { … }] *)
   let (values, lines) = match values with

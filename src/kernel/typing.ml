@@ -2347,7 +2347,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Repl(t,_) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Repl(t,u) ->
-        let p1 = type_term ctx u (Pos.none (Memb(t,c))) in
+        (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *)
+        let p1 = type_term { ctx with totality = Effect.bot } u (Pos.none (Memb(t,c))) in
         flow_later ctx (fun () -> flow_term ctx t c);
         Typ_Repl(p1)
     | Delm(u)     ->

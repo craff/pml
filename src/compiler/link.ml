@@ -252,6 +252,10 @@ let link src exe =
     let l = try input_line ch with End_of_file -> "" in
     ignore (Unix.close_process_in ch); l
   in
+  (* the addresses of a program are not fixed on macOS *)
+  let (code, exe_options) =
+    if first_line "uname -s" = "Darwin" then ("", "-Wl,-U,__LLVM_StackMaps")
+    else ("-relocation-model=static", "-no-pie") in
   let ch = open_out (file ".c") in
   let ic = open_in src in
   if input_line ic = "; PARALLEL" then output_string ch "#define PARALLEL\n";
@@ -280,9 +284,9 @@ let link src exe =
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));
   (* the GC needs the frame pointer to find the return addresses *)
-  let frames = if first_line "uname -m" = "x86_64" then "" else "--frame-pointer=all" in
-  run "llc %s -relocation-model=static %s -filetype=obj %s -o %s" !level frames
+  let frames = if List.mem (first_line "uname -m") ["x86_64"; "amd64"] then "" else "--frame-pointer=all" in
+  run "llc %s %s %s -filetype=obj %s -o %s" !level code frames
     (q (file "4.bc")) (q (file ".o"));
-  run "%s -no-pie -pthread %s -o %s -lm" !clang (q (file ".o")) (q exe);
+  run "%s %s -pthread %s -o %s -lm" !clang exe_options (q (file ".o")) (q exe);
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]

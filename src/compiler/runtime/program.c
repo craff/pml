@@ -255,6 +255,9 @@ static void add_static(void *p, size_t size) {
 }
 
 #define STACK ((size_t)16 << 30)
+#ifndef MAP_NORESERVE           /* the default on FreeBSD */
+#define MAP_NORESERVE 0
+#endif
 
 static void *reserve(size_t n) {
   void *p = mmap(0, n, PROT_READ | PROT_WRITE,

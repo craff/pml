@@ -70,14 +70,14 @@ void pml_switch(void **from, void *to);
 #if defined(__x86_64__)
 #define SAVED 8               /* words in a new stack, which must be aligned */
 #define RETURN 6              /* position of the return address */
-__asm__(".text\n.globl pml_switch\npml_switch:\n"
+__asm__(".text\n.globl " NAME("pml_switch") "\n" NAME("pml_switch") ":\n"
         "push %rbp\npush %rbx\npush %r12\npush %r13\npush %r14\npush %r15\n"
         "mov %rsp, (%rdi)\nmov %rsi, %rsp\n"
         "pop %r15\npop %r14\npop %r13\npop %r12\npop %rbx\npop %rbp\nret\n");
 #else
 #define SAVED 20
 #define RETURN 1
-__asm__(".text\n.globl pml_switch\npml_switch:\n"
+__asm__(".text\n.globl " NAME("pml_switch") "\n" NAME("pml_switch") ":\n"
         "sub sp, sp, #160\nstp x29, x30, [sp]\n"
         "stp x19, x20, [sp, #16]\nstp x21, x22, [sp, #32]\n"
         "stp x23, x24, [sp, #48]\nstp x25, x26, [sp, #64]\nstp x27, x28, [sp, #80]\n"

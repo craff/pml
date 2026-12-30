@@ -38,14 +38,14 @@ let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
 type defs = (Flow_abs.def, unit) Hashtbl.t
 
 (** Applications of functions without effects. The effects come from the typing, except
-    [print]: we search the functions that may print, or call another one that may. The
-    edges must be the ones of all the definitions which are found here. *)
+    [print] and the clock: we search the functions that may use them, or call another one that
+    may. The edges must be the ones of all the definitions which are found here. *)
 let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term list
     -> Flow.t -> bool =
   fun edges def roots ->
   let lams = ref [] in
   let calls = Hashtbl.create 1001 in (* functions around each application *)
-  let bad = Hashtbl.create 101 in    (* functions that print *)
+  let bad = Hashtbl.create 101 in    (* functions that print, or read the clock *)
   let defs = Hashtbl.create 101 in
   let rec valu fs v = match v with
     | VVari _ | VScis | VNumb _ -> ()
@@ -61,7 +61,7 @@ let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term
   and func k = lams := k :: !lams
   and call fs k = List.iter (fun f -> Hashtbl.add calls k f) fs
   and term fs t = match t with
-    | TVari _ | TClck _ -> ()
+    | TVari _           -> ()
     | TOper(_,Prim.Array (Prim.Init | Prim.Map),l,p) ->
        call fs (Flow.App(p,"array")); List.iter (valu fs) l
     | TOper(_,_,l,_)    -> List.iter (valu fs) l
@@ -77,7 +77,8 @@ let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term
     | TName(s,t)        -> stac fs s; term fs t
     | TProj(_,v,_)      -> valu fs v
     | TCase(_,v,m)      -> valu fs v; A.iter (fun _ b -> term fs (snd (unbind b))) m
-    | TPrnt _           -> List.iter (fun k -> Hashtbl.replace bad k ()) fs
+    (* each number of the clock depends on the ones that were read before *)
+    | TPrnt _ | TClck _ -> List.iter (fun k -> Hashtbl.replace bad k ()) fs
   and stac fs s = match s with
     | SVari _ | SEpsi -> ()
     | SPush(k,v,s)    -> call fs k; valu fs v; stac fs s

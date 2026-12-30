@@ -352,8 +352,8 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | Arr(_,_,o,vs,k) ->
        let loc = match Flow.source k with Flow.App(l,_) -> l | _ -> loc in
        (match o with
-        | Get | Get_part          -> share dest "element of an array"
-        | Min | Max | In          -> dest.shape <- Other
+        | Get                     -> share dest "element of an array"
+        | Min | Max | In | Meets  -> dest.shape <- Other
         | Make | Init | New | Set | Set_part | Map | Left | Right | Join | Whole ->
            dest.shape <- join dest.shape (Block array));
        let (body, vs) = match (o, vs) with

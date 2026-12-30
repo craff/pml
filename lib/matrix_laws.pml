@@ -9,6 +9,7 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.uint64_rec
 include lib.array
+include lib.index
 include lib.array_part
 include lib.vector
 include lib.matrix
@@ -63,26 +64,25 @@ val in_row_cell : ∀a, uint64 ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ a ⇒ a) �
 
 type within⟨lo,hi⟩ = ∃q, q∈((uint64 | lo ≤ q) | q ≤ hi)
 val rec change_row_law : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, ∀f∈(upto⟨m⟩ ⇒ a ⇒ a), ∀lo hi∈uint64,
-    ∀t∈between_part⟨a,lo,hi⟩, ∀p∈uint64, lo ≤ p ⇒ ∀h∈in_row⟨p,m,hi⟩,
+    ∀t∈between_part⟨uint64,a,lo,hi⟩, ∀p∈uint64, lo ≤ p ⇒ ∀h∈in_row⟨p,m,hi⟩,
     ∀o, ∀k∈sized64⟨o⟩, k.int ≤ m - j0 ⇒ ∀q∈within⟨lo,hi⟩,
     array_get (change_row m j0 f lo hi t p {} h k {}) q ≡ in_row_cell p j0 k.int f q (array_get t q) =
   fun m j0 f lo hi t p h1 h2 k h q {
     let n = k.int; let j = j0 + n; let x0 = p + j; use shift_leq j0 m n {} {};
-    use h2 j; use leq_trans64 lo p x0 {} {}; use inside_bounds lo hi t x0 {} {};
-    use inside_bounds lo hi t q {} {}; use get_part t q; let v = part_get t q;
-    use get_part t x0; let x = f j (part_get t x0);
-    use min_part t x0 x; use max_part t x0 x; use inside_part t x0 x q;
+    use h2 j; use leq_trans64 lo p x0 {} {}; use inside_bounds index_u64 lo hi t x0 {} {};
+    use inside_bounds index_u64 lo hi t q {} {}; let v = array_get t q;
+    let x = f j (array_get t x0); use update_part t x0 x; use inside_set t x0 x q;
     let t' = part_update t x0 x;
-    use add_comm p j; use add_sub j p; use leq_refl64 x0; use inside_bounds lo hi t' q {} {}; use get_part t' q; let v' = part_get t' q;
+    use add_comm p j; use add_sub j p; use leq_refl64 x0; use inside_bounds index_u64 lo hi t' q {} {}; let v' = array_get t' q;
     case k {
       0u64     →
         use eq_equal n 0u64 {}; use add_zero j0; show j ≡ j0;
-        if q =? x0 { use eq_equal q x0 {}; use part_same t x0 x;
+        if q =? x0 { use eq_equal q x0 {}; use get_set_same t x0 x;
           show q - p ≡ j; show x ≡ f (q - p) (array_get t q);
           show q ≤ x0; show p + j0 ≤ q; show in_columns p j0 n q ≡ true;
           show array_get t' q ≡ x;
           show change_row m j0 f lo hi t p {} h2 k {} ≡ t'; qed } else {
-          use part_other t x0 x q (fun e { use eq_refl64 q; ✂ });
+          use get_set_other t x0 x q (fun e { use eq_refl64 q; ✂ });
           if x0 ≤ q { if q ≤ x0 { use leq_anti64 q x0 {} {}; use eq_refl64 q; ✂ } else { qed } } else { qed }
         }
       l + 1u64 →
@@ -90,10 +90,10 @@ val rec change_row_law : ∀a, ∀m∈uint64, ∀j0∈upto⟨m⟩, ∀f∈(upto�
         let e = previous_cell p j0 n {} {} {}; use e.eq; use e.lt; let x1 = p + (j0 + l.int);
         use change_row_law m j0 f lo hi t' p {} h2 l {} q;
         if q =? x0 {
-          use eq_equal q x0 {}; use part_same t x0 x; use lt_not_leq64 x1 x0 {};
+          use eq_equal q x0 {}; use get_set_same t x0 x; use lt_not_leq64 x1 x0 {};
           use leq_first p j0 n {} {}; qed
         } else {
-          use part_other t x0 x q (fun e { use eq_refl64 q; ✂ });
+          use get_set_other t x0 x q (fun e { use eq_refl64 q; ✂ });
           if q ≤ x1 { use lt_leq x1 x0 {}; use leq_trans64 q x1 x0 {} {}; qed } else {
             if q ≤ x0 { use next_leq x1 q {} {}; use leq_anti64 q x0 {} {}; use eq_refl64 q; ✂ } else { qed }
           }
@@ -109,7 +109,7 @@ val rows_apart : ∀n m i k j∈uint64, shape⟨n,m⟩ ⇒ i < k ⇒ k ≤ n ⇒
   let s = row_start m (i + 1u64); let q = cell_index m i m; use leq_refl64 i;
   use split_rows n m i i k {} {} {} {}; use lt_leq i k {}; use leq_trans64 i k n {} {};
   use cell_leq n m i i j {} {} {} {};
-  use lt_pos (row_start m i) s {}; use pos_leq_one s {}; use sub_lt s 1u64 {} {};
+  use not_leq_lt q s {};
   use next_index i k {}; use row_leq n m (i + 1u64) k {} {} {};
   use leq_lt_trans64 (cell_index m i j) q s {} {};
   use lt_leq_trans64 (cell_index m i j) s (row_start m k) {} {}; qed }
@@ -146,8 +146,8 @@ val old_cell : ∀a, ∀n m∈uint64, shape⟨n,m⟩ ⇒ ∀i1∈upto⟨n⟩, �
     ∀i∈within⟨i0,i1⟩, ∀j∈upto⟨m⟩, ∃x, x∈(a | array_get t (cell_index m i j) ≡ x) = fun n m h i1 i0 t i j {
   let q = cell_index m i j; let lo = row_start m i0; use leq_trans64 i i1 n {} {};
   use cell_leq n m i i1 j {} {} {} {}; use row_leq n m i0 i {} {} {};
-  use leq_trans64 lo (row_start m i) q {} {}; use inside_bounds lo (cell_index m i1 m) t q {} {};
-  use get_part t q; part_get t q }
+  use leq_trans64 lo (row_start m i) q {} {}; use inside_bounds index_u64 lo (cell_index m i1 m) t q {} {};
+  array_get t q }
 
 // The change of the row [k].
 val in_row_k : ∀a, uint64 ⇒ uint64 ⇒ (uint64 ⇒ a ⇒ a) ⇒ uint64 ⇒ uint64 ⇒ a ⇒ a =
@@ -232,27 +232,26 @@ val rec par_rows_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀o, ∀d∈s
       e + 1u64 →
         if i0 ≤ c && c < i1 {
           let k = c + 1u64;
-          let lo = row_start m i0; let s = row_start m k; let hi = cell_index m i1 m;
+          let lo = row_start m i0; let z = cell_index m c m; let s = row_start m k; let hi = cell_index m i1 m;
           use split_rows n m i0 c i1 {} {} {} {}; use next_index c i1 {};
-          use lt_leq c i1 {}; use leq_trans64 c i1 n {} {}; use lt_leq lo s {};
-          use bounds_left t lo hi {} s {} al; use bounds_right t lo hi {} s {} al;
+          use lt_leq c i1 {}; use leq_trans64 c i1 n {} {};
           use cell_leq n m i i1 j {} {} {} {}; use leq_trans64 i i1 n {} {}; use row_leq n m i0 i {} {} {};
-          use leq_trans64 lo (row_start m i) q {} {}; use inside_bounds lo hi t q {} {};
+          use leq_trans64 lo (row_start m i) q {} {}; use inside_bounds index_u64 lo hi t q {} {};
           use leq_trans64 k i1 n {} {};
-          let l0 = part_left t s al; let r0 = part_right t s al;
+          let l0 = part_left index_u64 lo z s hi t {} al; let r0 = part_right index_u64 lo z s hi t {} al;
           let l = par_rows al e n m {} j0 f i0 c {} {} l0;
           let r = par_rows al e n m {} j0 f k i1 {} {} r0;
           if i ≤ c {
-            use leq_next i c i1 {} {}; use rows_apart n m i k j {} {} {} {}; use get_left t s al q {};
+            use leq_next i c i1 {} {}; use rows_apart n m i k j {} {} {} {};
             use par_rows_law al e n m {} j0 f c i0 l0 i j;
-            use cell_leq n m i c j {} {} {} {}; use inside_bounds lo (cell_index m c m) l q {} {};
-            use get_join_left l r lo s hi {} {} {} q; qed
+            use cell_leq n m i c j {} {} {} {}; use inside_bounds index_u64 lo z l q {} {}; use inside_bounds index_u64 lo z l0 q {} {}; use get_left t s q;
+            use cut_meets index_u64 lo z s hi l r {}; use get_join_left lo s hi l r {} q; qed
           } else {
             use not_leq_lt c i {}; use next_index c i {}; use row_leq n m k i {} {} {};
-            use leq_trans64 s (row_start m i) q {} {}; use get_right t s al q {};
+            use leq_trans64 s (row_start m i) q {} {};
             use par_rows_law al e n m {} j0 f i1 k r0 i j;
-            use inside_bounds s hi r q {} {};
-            use get_join_right l r lo s hi {} {} {} q; qed
+            use inside_bounds index_u64 s hi r q {} {}; use inside_bounds index_u64 s hi r0 q {} {}; use get_right t s q;
+            use cut_meets index_u64 lo z s hi l r {}; use get_join_right lo s hi l r {} q; qed
           }
         } else {
           show i0 + z ≡ i1;
@@ -317,9 +316,9 @@ val matrix_change_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m∈ui
     let hi = cell_index m n m; let q = cell_index m i j; let x = matrix_get n m t i j;
     use zero_leq64 m; use zero_leq64 n; use zero_leq64 i; use zero_leq64 j; use leq_refl64 n; use row_zero n m {};
     let r = par_rows al (sized d) n m {} 0u64 f 0u64 n {} {} t;
-    use bounds_array r 0u64 hi {}; use par_rows_law al (sized d) n m {} 0u64 f n 0u64 t i j;
-    use cell_leq n m i n j {} {} {} {}; use zero_leq64 q; use inside_bounds 0u64 hi r q {} {};
-    use get_array r 0u64 hi {} q; qed
+    use par_rows_law al (sized d) n m {} 0u64 f n 0u64 t i j;
+    use cell_leq n m i n j {} {} {} {}; use zero_leq64 q; use inside_bounds index_u64 0u64 hi r q {} {};
+    use bounds_array 0u64 hi r; let u = part_array 0u64 hi r; use inside_law u q; use get_array 0u64 hi r q; qed
   }
 // The number of tasks does not change the result.
 val matrix_change_tasks : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d e n m∈uint64, ∀f∈change⟨a,n,m⟩,
@@ -341,25 +340,25 @@ val matrix_after_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m k∈u
   fun al d n m k j0 f t i j {
     let q = cell_index m i j; let x = matrix_get n m t i j; let hi = cell_index m n m;
     use zero_leq64 n; use zero_leq64 i; use leq_refl64 n; use row_zero n m {};
-    use cell_leq n m i n j {} {} {} {}; use zero_leq64 q; use inside_bounds 0u64 hi t q {} {}; use zero_leq64 k;
+    use cell_leq n m i n j {} {} {} {}; use zero_leq64 q; use inside_bounds index_u64 0u64 hi t q {} {}; use zero_leq64 k;
     if k < n {
-      let c = k + 1u64; let s = row_start m c;
-      use split_rows n m 0u64 k n {} {} {} {}; use next_index k n {}; use lt_leq 0u64 s {};
-      use bounds_left t 0u64 hi {} s {} al; use bounds_right t 0u64 hi {} s {} al;
-      let l = part_left t s al; let r0 = part_right t s al;
+      let c = k + 1u64; let z = cell_index m k m; let s = row_start m c;
+      use split_rows n m 0u64 k n {} {} {} {}; use next_index k n {};
+      let l = part_left index_u64 0u64 z s hi t {} al; let r0 = part_right index_u64 0u64 z s hi t {} al;
       let r = par_rows al (sized d) n m {} j0 f c n {} {} r0;
-      use bounds_join l r 0u64 s hi {} {} {} {};
-      let u = part_join l r 0u64 s hi {} {} {};
-      use bounds_array u 0u64 hi {}; use inside_bounds 0u64 hi u q {} {}; use get_array u 0u64 hi {} q;
+      let u = part_join index_u64 0u64 z s hi l r {}; use cut_meets index_u64 0u64 z s hi l r {};
+      let v = part_array 0u64 hi u; use bounds_array 0u64 hi u; use inside_law v q;
+      use inside_bounds index_u64 0u64 hi u q {} {}; use get_array 0u64 hi u q;
       use lt_leq k n {};
       if k < i {
         use next_index k i {}; use row_leq n m c i {} {} {}; use leq_trans64 s (row_start m i) q {} {};
-        use get_right t s al q {}; use par_rows_law al (sized d) n m {} j0 f n c r0 i j;
-        use inside_bounds s hi r q {} {}; use get_join_right l r 0u64 s hi {} {} {} q; qed
+        use par_rows_law al (sized d) n m {} j0 f n c r0 i j;
+        use inside_bounds index_u64 s hi r q {} {}; use inside_bounds index_u64 s hi r0 q {} {};
+        use get_right t s q; use get_join_right 0u64 s hi l r {} q; qed
       } else {
         use not_lt_leq k i {}; use leq_next i k n {} {}; use rows_apart n m i c j {} {} {} {};
-        use get_left t s al q {}; use leq_refl64 k; use cell_leq n m i k j {} {} {} {};
-        use inside_bounds 0u64 (cell_index m k m) l q {} {}; use get_join_left l r 0u64 s hi {} {} {} q; qed
+        use leq_refl64 k; use cell_leq n m i k j {} {} {} {};
+        use inside_bounds index_u64 0u64 z l q {} {}; use get_left t s q; use get_join_left 0u64 s hi l r {} q; qed
       }
     } else {
       use not_lt_leq k n {}; use leq_trans64 i n k {} {};

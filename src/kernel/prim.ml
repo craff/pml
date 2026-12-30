@@ -17,8 +17,7 @@ type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | Array of array_op
 
 (** Operations on arrays, which have two bounds. The type of the indexes is the kind for
-    [Make], [Init], [New], [Left], [Right] and [Join], and it is the one of the array for the
-    others. *)
+    [Make], [Init] and [New], and it is the one of the array for the others. *)
 and array_op =
   | Make         (** from the bounds and an element *)
   | Init         (** from the bounds and a function *)
@@ -31,9 +30,10 @@ and array_op =
   (* A part of an array is the same block at execution, so its bounds are only known by the
      proofs. *)
   | Left | Right (** from a part and an index: the elements before it, and the others *)
-  | Get_part | Set_part
-  | Join         (** two parts next to each other, the first index of each of them, and the
-                     last index of the second one *)
+  | Set_part
+  | Meets        (** is the second part just after the first one ? Only for the proofs *)
+  | Join         (** two parts that meet, the first index of each of them, and the last index of
+                     the second one *)
   | Whole        (** array, from a part and its bounds *)
 
 (** An array, or a part of an array. *)
@@ -62,12 +62,12 @@ let ops =
 
 (** The operations that create an array, and the others, for all the types of indexes. *)
 let array_new = [ ("array_make", Array Make) ; ("array_init", Array Init)
-                ; ("array_new", Array New) ; ("part_left", Array Left)
-                ; ("part_right", Array Right) ; ("part_join", Array Join) ]
+                ; ("array_new", Array New) ]
 let array_ops =
   [ ("array_min", Array Min) ; ("array_max", Array Max) ; ("array_in", Array In)
   ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map)
-  ; ("part_get", Array Get_part) ; ("part_set", Array Set_part)
+  ; ("part_set", Array Set_part) ; ("part_left", Array Left) ; ("part_right", Array Right)
+  ; ("part_meets", Array Meets) ; ("part_join", Array Join)
   ; ("part_array", Array Whole) ]
 
 let shapes = [ ("array", Array_) ; ("part", Part) ]

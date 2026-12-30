@@ -4,7 +4,7 @@ include lib.nat
 include lib.uint64
 include lib.array
 include lib.array_ops
-include lib.merge_arrays
+include examples.merge_arrays
 include tests.compute.print
 
 val show_all : ∀a, (a ⇒ nat) ⇒ array⟨uint64,a⟩ ⇒ {} = fun f t {

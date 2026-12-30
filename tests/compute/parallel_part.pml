@@ -5,6 +5,7 @@ include lib.uint64
 include lib.array
 include lib.uint64_proofs
 include lib.uint64_order
+include lib.index
 include lib.array_part
 include tests.compute.print
 
@@ -12,47 +13,45 @@ val put : ∀a, array⟨uint64,a⟩ ⇒ uint64 ⇒ a ⇒ array⟨uint64,a⟩ = f
   if inside t i { array_update t i x } else { t } }
 
 // Change the elements of [t] from the index [i].
-val rec change : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨a,lo,hi⟩ ⇒ uint64 ⇒
-    between_part⟨a,lo,hi⟩ =
+val rec change : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨uint64,a,lo,hi⟩ ⇒ uint64 ⇒
+    between_part⟨uint64,a,lo,hi⟩ =
   fun f k lo hi t i {
     case k {
       Zero → t
       S[k] →
         if lo ≤ i && i ≤ hi {
-          use inside_bounds lo hi t i {} {};
-          let x = f (part_get t i) i; use min_part t i x; use max_part t i x;
+          use inside_bounds index_u64 lo hi t i {} {};
+          let x = f (array_get t i) i;
           change f k lo hi (part_update t i x) (i + 1u64)
         } else { t }
     }
   }
 // The same for all the elements, with 2^n tasks.
-val rec tasks : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨a,lo,hi⟩ ⇒
-    between_part⟨a,lo,hi⟩ =
+val rec tasks : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨uint64,a,lo,hi⟩ ⇒
+    between_part⟨uint64,a,lo,hi⟩ =
   fun f n lo hi t {
-    let a such that t : part⟨a⟩;
+    let ix = index_u64;
     case n {
       Zero → change f 100 lo hi t lo
       S[n] →
-        let m = lo + (hi - lo) / 16u64 * 8u64 + 8u64;
-        if (lo < m && m ≤ hi) && (m - lo) % 8u64 =? 0u64 {
-          use lt_leq lo m {};
-          let e : aligned⟨a,m - array_min t⟩ = Any[{}];
-          use bounds_left t lo hi {} m {} e; use bounds_right t lo hi {} m {} e;
-          let l = part_left t m e; let r = part_right t m e;
-          let l = parallel { tasks f n lo (m - 1u64) l };
+        let c = lo + (hi - lo) / 16u64 * 8u64 + 7u64; let m = ix.shift c 1u64;
+        if ix.leq lo c { if ix.leq hi c { change f 100 lo hi t lo } else { if (m - lo) % 8u64 =? 0u64 {
+          use cut_after ix lo c hi {} {};
+          let l = part_left ix lo c m hi t {} Any[{}]; let r = part_right ix lo c m hi t {} Any[{}];
+          let l = parallel { tasks f n lo c l };
           let r = tasks f n m hi r;
           let l = force l;
-          use bounds_join l r lo m hi {} {} {} {};
-          part_join l r lo m hi {} {} {}
+          part_join ix lo c m hi l r {}
+        } else { change f 100 lo hi t lo } }
         } else { change f 100 lo hi t lo }
     }
   }
-val rec times : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨a,lo,hi⟩ ⇒
-    between_part⟨a,lo,hi⟩ = fun f k lo hi t {
+val rec times : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ ∀lo hi∈uint64, between_part⟨uint64,a,lo,hi⟩ ⇒
+    between_part⟨uint64,a,lo,hi⟩ = fun f k lo hi t {
   case k { Zero → t | S[k] → times f k lo hi (tasks f 4 lo hi t) } }
 val all_times : ∀a, (a ⇒ uint64 ⇒ a) ⇒ nat ⇒ (uint64 ⇒ a) ⇒ array⟨uint64,a⟩ = fun f k g {
   use min_init 0u64 1023u64 g {}; use max_init 0u64 1023u64 g {};
-  part_array (times f k 0u64 1023u64 (array_init 0u64 1023u64 g)) 0u64 1023u64 {} }
+  part_array 0u64 1023u64 (times f k 0u64 1023u64 (array_init 0u64 1023u64 g)) }
 val rec sum : ∀a, (a ⇒ uint64) ⇒ array⟨uint64,a⟩ ⇒ nat ⇒ uint64 ⇒ uint64 ⇒ uint64 =
   fun f t k i acc {
     case k {

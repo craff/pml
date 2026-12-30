@@ -6,18 +6,20 @@ include lib.uint64
 
 type array⟨i:ο,a:ο⟩ = primitive⟨array, i, a⟩
 // A part of an array, which has less operations: see lib/array_part.pml. An array is a part.
-type part⟨a:ο⟩ = primitive⟨part, uint64, a⟩
+type part⟨i:ο,a:ο⟩ = primitive⟨part, i, a⟩
 
 // An empty array has the bounds 1 and 0.
 val array_min : ∀i a, array⟨i,a⟩ ⇒ i = primitive array_min
 val array_max : ∀i a, array⟨i,a⟩ ⇒ i = primitive array_max
+
+type has_bounds⟨t:τ,lo:τ,hi:τ⟩ = ({} | array_min t ≡ lo) | array_max t ≡ hi
 
 // Is there an element with this index ?
 val inside : ∀i a, array⟨i,a⟩ ⇒ i ⇒ bool = primitive array_in
 
 type index⟨i,t⟩ = ∃k, k∈(i | inside t k)
 
-val array_get : ∀i a, ∀t∈array⟨i,a⟩, index⟨i,t⟩ ⇒ a = primitive array_get
+val array_get : ∀i a, ∀t∈part⟨i,a⟩, index⟨i,t⟩ ⇒ a = primitive array_get
 val array_set : ∀i a, ∀t∈array⟨i,a⟩, index⟨i,t⟩ ⇒ a ⇒ array⟨i,a⟩ = primitive array_set
 // The same as [array_set], but in place: the compiler refuses the program if the old
 // array may be read after.
@@ -35,18 +37,22 @@ val array_init : ∀a, ∀lo hi∈uint64, (between⟨lo,hi⟩ ⇒ a) ⇒ array�
 
 //// Laws for all the types of indexes ///////////////////////////////////////
 
-val inside_set : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a, ∀l∈i,
+val inside_set : ∀i a, ∀t∈part⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a, ∀l∈i,
     inside (array_set t k x) l ≡ inside t l = fun t k x l { axiom }
-val get_set_same : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
+val get_set_same : ∀i a, ∀t∈part⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
     array_get (array_set t k x) k ≡ x = fun t k x { axiom }
-val get_set_other : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a, ∀l∈index⟨i,t⟩,
+val get_set_other : ∀i a, ∀t∈part⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a, ∀l∈index⟨i,t⟩,
     (k ≡ l ⇒ ∀b, b) ⇒ array_get (array_set t k x) l ≡ array_get t l =
   fun t k x l h { axiom }
 
-val min_set : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
+val min_set : ∀i a, ∀t∈part⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
     array_min (array_set t k x) ≡ array_min t = fun t k x { axiom }
-val max_set : ∀i a, ∀t∈array⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
+val max_set : ∀i a, ∀t∈part⟨i,a⟩, ∀k∈index⟨i,t⟩, ∀x∈a,
     array_max (array_set t k x) ≡ array_max t = fun t k x { axiom }
+
+// The bounds of a part are only known by the proofs of equalities, not by the programs.
+val part_bounds : ∀i a, ∀t∈part⟨i,a⟩, ∀x y:τ,
+    (∀m l∈i, array_min t ≡ m ⇒ array_max t ≡ l ⇒ x ≡ y) ⇒ x ≡ y = fun t f { axiom }
 
 val inside_map : ∀i a b, ∀f∈(a ⇒ b), ∀t∈array⟨i,a⟩, ∀k∈i,
     inside (array_map f t) k ≡ inside t k = fun f t k { axiom }
@@ -60,7 +66,7 @@ val array_ext : ∀i a, ∀t u∈array⟨i,a⟩,
 
 //// Laws for uint64 /////////////////////////////////////////////////////////
 
-val inside_law : ∀a, ∀t∈part⟨a⟩, ∀i∈uint64,
+val inside_law : ∀a, ∀t∈part⟨uint64,a⟩, ∀i∈uint64,
     inside t i ≡ (array_min t ≤ i && i ≤ array_max t) = fun t i { axiom }
 
 val inside_make : ∀a, ∀lo hi∈uint64, ∀x∈a, ∀i∈uint64,

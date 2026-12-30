@@ -8,7 +8,7 @@ include lib.uint64_order
 include lib.array
 include lib.index
 include lib.array_stable_sort
-include lib.par_merge
+include examples.par_merge
 
 val leq_total64 : ∀x y∈uint64, x ≤ y || y ≤ x = fun x y {
   if x ≤ y { qed } else { use not_leq x y {}; qed } }

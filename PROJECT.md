@@ -371,6 +371,40 @@ The test is a comparison of addresses.
 - Is `lib` in one block, or in modules with their own version?
 - How are other libraries found and installed?
 
+## 11. Proofs made by an AI
+
+**Aim.** Programs and their proofs are written in the same language, with no tactics. This seems to be good for an
+AI: can we show it?
+
+**What we know**, from the proofs of `lib`
+- What helps: a proof has the form of the program, the errors show the equation that is missing, and the facts are
+  carried by the types.
+- What is hard: the automatic proof is difficult to foresee. A value without a name may stop it, or make it ten
+  times slower. A beginner has no way to know it.
+
+**Proposed, for the automatic proof**
+- The kernel gives a name to the arguments that are not values, when their type says that they are total (TODO, 2).
+- When a proof fails, the message says which terms were not looked at, and why: "`f x` is not a value: give it a name
+  with `let`".
+- When a proof succeeds slowly, the warning gives the equation that was missing.
+
+**Proposed, a test against other systems** (Lean, Rocq), that can also be an argument for PML
+- A new AI does it, with no memory of this project, and only the documents of each system. The one that wrote
+  `lib` knows PML too well.
+- The problems are new: small programs with an unusual specification, written for the test, so that no solution was
+  learned. Somebody who does not work on PML should write a part of them.
+- No library in any system: only the definitions of the problem.
+- The statements are written in English first. A person checks that the ones of the three systems say the same thing.
+- All is fixed before the first run: the problems, the number of runs, the limit of time. Everything is published,
+  with what PML loses.
+- Measures: proofs that are finished, number of calls to the system, size of the proof, time.
+
+**What stays unfair**, and must be said
+- An AI has read thousands of proofs in Lean and Rocq, and none in PML: this is against PML.
+- We choose problems about programs, where PML is good: this is for PML. Some problems of pure mathematics should be
+  in the list.
+- Without libraries, Lean and Rocq lose their greatest quality.
+
 ## Order
 
 ```

@@ -59,6 +59,20 @@ macOS) and on Windows.
   the rules of each system for the structures. It disappears when it is inlined, as the runtime is already
   given to LLVM with the program. The constants and `errno` are read in the same way.
 
+**Question that blocks the rest (30 December).** What is an unknown result, for the proofs? The clock already has the
+problem: this program is accepted today, and stops with an error, because the clock gives two numbers.
+
+```
+val c : nat ⇒ nat = fun x { χ x }
+val main : {} = let a = c 5; let b = c 5;       // a ≡ c 5 and b ≡ c 5, so a ≡ b
+  use eqn_refl a; let x : [true] = eqn a b; case x { true → print "same\n" }
+```
+
+`χ 5` written twice is not a problem, because the pool never identifies two of them. A function hides it.
+**Proposed**: a third effect, next to `Loop` and `CallCC`, for `χ` and for the functions of C. A function that has it
+does not have the arrow `⇒`, and `let a = t` does not give `a ≡ t` if `t` has it: only the type of `t` is known.
+Is `print` in this effect? Its result is always `{}`, so nothing is wrong today.
+
 **Open**
 - What does the PML type say more than the C type? For `read`, the size is at most the one of the
   buffer: this is a hypothesis to prove at each call. Is it written next to the name of the function?

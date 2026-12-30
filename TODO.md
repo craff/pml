@@ -50,6 +50,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 - [ ] The other systems: the programs run on Windows (tested with Wine), macOS and FreeBSD, and can be compiled from
       Linux. To do: read the continuous integration on the real systems, then PML itself on Windows.
+- [ ] **Waits for an answer** (PROJECT.md, section 1): an effect for the results that are unknown, for the clock and for C.
 - [ ] Name a C function in a PML file and call it, without stubs. clang gives its type from the header.
 - [ ] The first example: read a file, on Unix, then on Windows.
 - [ ] A definition that depends on the system.

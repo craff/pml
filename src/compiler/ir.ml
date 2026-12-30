@@ -152,6 +152,7 @@ type info =
   ; erased : (var * Flow.t) list ref (** local variables with [#erased] *)
   ; copy   : int ref (** number of the current copy of a definition, or 0 *)
   ; copies : (Flow.t, Flow.t) Hashtbl.t (** copies of a function or of an application *)
+  ; here   : (lam -> bool) ref (** see [Track.t] *)
   ; local  : (lam -> bool) ref (** see [Track.find_local] *)
   ; partial : (lam -> bool) ref (** see [Track.t] *)
   ; higher : (string * Flow.loc, int option) Hashtbl.t (** see [higher_order] *)

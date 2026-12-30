@@ -71,6 +71,7 @@ declare void @pml_leave(ptr)
 declare void @pml_set_root(ptr)
 declare ptr @pml_get_root()
 declare { ptr, ptr } @pml_capture(ptr)
+declare { ptr, ptr } @pml_mark(ptr)
 declare ptr @pml_restored()
 declare { ptr, ptr } @pml_wait(ptr)
 
@@ -112,6 +113,30 @@ first:
   %k1 = call ptr addrspace(1) @val(ptr %k) #1
   %f = load ptr, ptr addrspace(1) %env1
   %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
+  ret { ptr, ptr addrspace(1) } %r
+resume:
+  %v = call ptr @pml_restored() #1
+  %v1 = call ptr addrspace(1) @val(ptr %v) #1
+  %r0 = insertvalue { ptr, ptr addrspace(1) } undef, ptr %hp1, 0
+  %r1 = insertvalue { ptr, ptr addrspace(1) } %r0, ptr addrspace(1) %v1, 1
+  ret { ptr, ptr addrspace(1) } %r1
+}
+
+; The same if the continuation is not used after the end of [save]: this frame stays during the whole call.
+define internal { ptr, ptr addrspace(1) } @pml_save_here(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
+  %e = call ptr @raw(ptr addrspace(1) %env) #1
+  call void @pml_set_root(ptr %e) #1
+  %c = call { ptr, ptr } @pml_mark(ptr %hp)
+  %hp1 = extractvalue { ptr, ptr } %c, 0
+  %k = extractvalue { ptr, ptr } %c, 1
+  %again = icmp eq ptr %k, null
+  br i1 %again, label %resume, label %first
+first:
+  %e1 = call ptr @pml_get_root() #1
+  %env1 = call ptr addrspace(1) @val(ptr %e1) #1
+  %k1 = call ptr addrspace(1) @val(ptr %k) #1
+  %f = load ptr, ptr addrspace(1) %env1
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   ret { ptr, ptr addrspace(1) } %r
 resume:
   %v = call ptr @pml_restored() #1

@@ -159,14 +159,15 @@ val pml_get_root(void) {
 
 /* The frame of this function is below the one of [pml_capture], which is copied
    entirely. */
-static NOINLINE cont *new_cont(void) {
+static NOINLINE cont *new_cont(char *base) {
   char *top = __builtin_frame_address(0);
-  size_t n = (self.run->base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
+  size_t n = (base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
   size_t size = (sizeof(cont) + n) / sizeof(val) + 1;
   if (FULL(size + 1)) pml_gc((size + 1) * sizeof(val));
   cont *k = alloc_cont(size);
   k->top = top;
-  k->base = self.run->base;
+  k->base = base;
+  k->delim = self.run->base;
   k->last_frame = self.run->last_frame;
   return k;
 }
@@ -174,12 +175,23 @@ static NOINLINE cont *new_cont(void) {
 NOINLINE result_hp pml_capture(char *hp) {
   __builtin_unwind_init();
   ENTER(hp);
-  cont *k = new_cont();
+  cont *k = new_cont(self.run->base);
   if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
   memcpy(k->data, k->top, k->base - k->top);
   char *slot = (char *)stub_slot(self.run);
   if (slot && slot < k->base)
     *(word *)(k->data + (slot - k->top)) = self.run->real;
+  return (result_hp){ self.hp, k };
+}
+
+/* The frames below this one are still there when the continuation is used: only this frame
+   is copied. */
+NOINLINE result_hp pml_mark(char *hp) {
+  __builtin_unwind_init();
+  ENTER(hp);
+  cont *k = new_cont(self.run->last_frame.sp);
+  if (setjmp(k->regs)) return (result_hp){ self.hp, UNIT };
+  memcpy(k->data, k->top, k->base - k->top);
   return (result_hp){ self.hp, k };
 }
 
@@ -220,8 +232,8 @@ void pml_write(val u, long i, val r) { if (LOAD(F(u) + i) != r) change_field(u, 
 void pml_print(const char *s) { fputs(s, stdout); }
 
 static NOINLINE _Noreturn void restore_stack(cont *k) {
-  self.run->base = k->base;
-  forget_frames(self.run);
+  self.run->base = k->delim;
+  if (self.run->seen_sp <= k->base) forget_frames(self.run);
   memcpy(k->top, k->data, k->base - k->top);
   longjmp(k->regs, 1);
 }

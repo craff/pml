@@ -15,6 +15,8 @@ type dest = Escape | Cell of set ref
 type t =
   { uses  : (Flow.t, Flow.t list) Hashtbl.t (** all the applications of a function *)
   ; funs  : (Flow.t, Flow.t list) Hashtbl.t (** all the functions of an application *)
+  ; here : lam -> bool
+  (** The continuation given to this function by [save] is not used after the end of [save]. *)
   ; local : lam -> bool
   (** Given as an argument, this function is not used after the end of the call. *)
   ; partial : lam -> bool
@@ -65,6 +67,19 @@ let is_forced x t =
   in
   always t && only t
 
+(** Is the continuation [k] only used by the evaluation of [t], if [dies] gives the functions which
+    are not used later ? If another continuation starts it again, the stack is also the same. *)
+let rec only_here dies k t =
+  let rec valu v = match v with
+    | Lam l           -> not (List.memq k (fvs_term l.body [])) || dies l && only_here dies k l.body
+    | Con(_,_,Some v) -> valu v
+    | Rec(_,fs)       -> List.for_all (fun (_,v) -> valu v) fs
+    | Tab(_,_,_,l)    -> List.for_all valu l
+    | Con _ | Var _ | Glob _ | Num _ | Unit -> true
+  in
+  let (ts, vs) = parts t in
+  List.for_all (only_here dies k) ts && List.for_all valu vs
+
 (** A function is not local if it escapes, if another one returns it, or if it is captured by
     a function which is not local or by a lazy value which is maybe computed later. With
     continuations, a function may leave before the end: then we know nothing. *)
@@ -105,7 +120,8 @@ let find_local info escaped seen vars results =
     match l.body with Valu(Lam m) when is_bad m -> set l | _ -> ()
   in
   while !changed do changed := false; List.iter fn all done;
-  fun l -> l.laz = NoLz && not !continuations && not (is_bad l)
+  let dies l = l.laz = NoLz && not (is_bad l) in
+  (dies, fun l -> not !continuations && dies l)
 
 let run : info -> t = fun info ->
   let changed = ref true in
@@ -203,8 +219,9 @@ let run : info -> t = fun info ->
     changed := false;
     List.iter (fun g -> term (Cell (find globs g.gname)) g.gterm) !(info.defs)
   done;
-  let local = find_local info escaped seen vars results in
-  let res = { uses = table (); funs = table (); local; partial = fun l -> Hashtbl.mem given l.arg.id } in
+  let (dies, local) = find_local info escaped seen vars results in
+  let here l = only_here dies l.arg l.body in
+  let res = { uses = table (); funs = table (); here; local; partial = fun l -> Hashtbl.mem given l.arg.id } in
   let node (l : lam) = l.node in
   let nodes c = match !c with
     | All   -> assert false

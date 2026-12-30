@@ -546,3 +546,21 @@ val index_shift : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.le
   let z = ix.shift x m; let a = ix.code x; let b = ix.code y; use ix.order x y; use ix.diff x y {};
   use ix.move x y m {} {}; use shift_leq a b m {} {}; use ix.order x z; use ix.order z y; use ix.diff x z {};
   use add_comm a m; use add_sub m a; { below = {}, above = {}, dist = {} } }
+
+//// Regions //////////////////////////////////////////////////////////////////
+
+// The [d + 1] elements from the index [p] are in the array.
+type fits⟨ix:τ,t:τ,p:τ,d:τ⟩ = ((ix.leq (array_min t) p && ix.leq p (array_max t)) && d ≤ ix.dist p (array_max t)) ≡ true
+
+val fits_first : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, fits⟨ix,t,p,d⟩ ⇒ inside t p =
+  fun ix t p d h { use ix.bounds t p; qed }
+
+val fits_next : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, (d =? 0u64) ≡ false ⇒ fits⟨ix,t,p,d⟩ ⇒
+    fits⟨ix,t,ix.shift p 1u64,d - 1u64⟩ = fun ix t p d h1 h2 {
+  let hi = array_max t; use index_apart ix p hi d {} {} {}; let s = index_step ix p hi {} {};
+  use s.below; use s.above; use s.dist; let q = ix.shift p 1u64;
+  use index_trans ix (array_min t) p q {} {}; use leq_pred64 d (ix.dist p hi) {} {}; qed }
+
+val fits_all : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ix.leq (array_min t) (array_max t) ⇒
+    fits⟨ix,t,array_min t,ix.dist (array_min t) (array_max t)⟩ = fun ix t h {
+  let p = array_min t; let d = ix.dist p (array_max t); use index_refl ix p; use leq_refl64 d; qed }

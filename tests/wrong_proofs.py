@@ -117,6 +117,10 @@ VERSIONS = [
     ("lib/array_part.pml", 'part_update: an index that is not in the part',
      '∀t∈between_part⟨i,a,lo,hi⟩, index⟨i,t⟩ ⇒ a ⇒ between_part⟨i,a,lo,hi⟩ =',
      '∀t∈between_part⟨i,a,lo,hi⟩, i ⇒ a ⇒ between_part⟨i,a,lo,hi⟩ ='),
+    ("lib/array_ops.pml", 'compare_region_law: one element too many',
+     '  ∀m∈(∃m, m∈(uint64 | m ≤ d)), f', '  ∀m∈(∃m, m∈(uint64 | m ≤ d + 1u64)), f'),
+    ("lib/array_ops.pml", 'array_equal_law: any arrays',
+     'array_equal ix jx f t u ⇒\n    equal', 'array_size ix t =? array_size jx u ⇒\n    equal'),
 ]
 
 failed = False

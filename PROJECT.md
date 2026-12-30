@@ -432,7 +432,20 @@ AI: can we show it?
 - For the infix symbols: the meaning is chosen with the types of the arguments only, not with the type of the
   result. It is then known when the arguments are typed, and before any equality about this term.
 
+**Proposed, from what was written for `lib`**, the most useful first
+1. **Hypotheses that are not written.** `use leq_trans64 a b c {} {}` becomes `use leq_trans64 a b c`: the arguments whose
+   type is only a proof (`{}` with a condition) are added by the compiler. An error then names the condition.
+2. **Dictionaries that are found from the types**, as type classes: `ix : indexes⟨i⟩` is given everywhere in `lib`.
+   This is the same question as the infix symbols: `x ≤ y` for all the types of indices.
+3. **Names in modules**: `Array.get`, `U8.leq`, and not `array_get`, `u8_leq_law`. This has to be decided before
+   `lib` is fixed.
+4. **`try … with …`** for `delim { catch (fun fail { … }) (fun reason { … }) }`.
+5. `else if` without braces, a copy of a record with one other field, `¬ p` for `p ≡ false`, several conditions without
+   parentheses (`{} | p | q | r`), and `5` for `5u64` when the type is known.
+6. Fewer reserved words: `set`, `from` or `open` are good names for variables.
+
 **Open**
+- The hypotheses that are added: what happens when the user wants to give one of them, or to name it?
 - The free variables of a signature: `∀` in front of everything, or `∃` for the ones that appear only in the result?
   The sorts (`ο`, `τ`, `ι`) have to be found too.
 - What does an error show in a proof, the pattern or the `case`?

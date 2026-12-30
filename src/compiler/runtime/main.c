@@ -102,16 +102,7 @@ static long max_heap(int threads) {
   return max;
 }
 
-/* Recursive functions may need a lot of stack. */
-static void pml_init(char **argv) {
-  const rlim_t want = STACK;
-  struct rlimit r;
-  if (!getenv("PML_STACK") && getrlimit(RLIMIT_STACK, &r) == 0
-      && r.rlim_cur != RLIM_INFINITY && r.rlim_cur < want) {
-    r.rlim_cur = r.rlim_max == RLIM_INFINITY || r.rlim_max > want ? want : r.rlim_max;
-    setenv("PML_STACK", "1", 1);
-    if (setrlimit(RLIMIT_STACK, &r) == 0) execv("/proc/self/exe", argv);
-  }
+static void pml_init(void) {
   gc.nb = option("heaps", 2);
   gc.first_size = option("size", 256) << 10;
   gc.stress = option("stress", 0);
@@ -167,9 +158,19 @@ val pml_tick(val zero, val s) {
 }
 
 void pml_main(char *hp);
-int main(int argc, char **argv) {
-  pml_init(argv);
+static void *program(void *arg) {
+  pml_init();
   pml_add_static(&the_clock);
   pml_main(self.hp);
   exit(0);
+  return arg;
+}
+/* Recursive functions may need a lot of stack: the program is not in the first thread. */
+int main(void) {
+  pthread_attr_t attr;
+  pthread_t main;
+  pthread_attr_init(&attr);
+  if (pthread_attr_setstack(&attr, reserve(STACK), STACK) || pthread_create(&main, &attr, program, 0))
+    pml_abort("cannot start the program");
+  pthread_join(main, 0);
 }

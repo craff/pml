@@ -88,6 +88,15 @@ VERSIONS = [
     ("lib/float64_sums.pml", 'f64_sum2_error: the error of a simple sum is forgotten',
      'main : S[largest64 {}] *ₙ abs (r - t) ≤ₙ abs t +ₙ S[S[largest64 {}]] *ₙ e',
      'main : S[largest64 {}] *ₙ abs (r - t) ≤ₙ S[S[largest64 {}]] *ₙ e'),
+    ("lib/float64_products.pml", 'f64_mul_error: no error for the smallest numbers',
+     '      ≤ₙ abs (f64_value x * f64_value y) +ₙ bits64 {} *ₙ unit64 {} = fun x y h {',
+     '      ≤ₙ abs (f64_value x * f64_value y) = fun x y h {'),
+    ("lib/float64_products.pml", 'dot product: the sum has no error',
+     'main : bits64 {} *ₙ abs (s * unit64 {} - t) ≤ₙ m *ₙ (q +ₙ r) +ₙ (q +ₙ m *ₙ (bits64 {} *ₙ unit64 {}))',
+     'main : bits64 {} *ₙ abs (s * unit64 {} - t) ≤ₙ q +ₙ m *ₙ (bits64 {} *ₙ unit64 {})'),
+    ("lib/matrix_vector.pml", 'par_init_law: another element',
+     'vector_get n (par_init n size f) i ≡ f i = fun n size f i {',
+     'vector_get n (par_init n size f) i ≡ f 0u64 = fun n size f i {'),
 ]
 
 failed = False

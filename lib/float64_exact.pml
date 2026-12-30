@@ -58,6 +58,28 @@ val f64_opp_value : ∀x∈float64, f64_finite x ⇒ f64_value (f64_opp x) ≡ o
 val f64_opp_operand : ∀x∈float64, f64_finite (f64_opp x) ⇒ f64_finite x = fun x h { axiom }
 val f64_sub_opp : ∀x y∈float64, x -ᶠ y ≡ x +ᶠ f64_opp y = fun x y { axiom }
 
+// The exact product of x and y is value x * value y / unit64, and the exact quotient is
+// value x * unit64 / value y. These fractions are rounded like the sums. A number that is not finite
+// never gives a finite product.
+val unit64 : {} ⇒ nat = fun _ { pow2 (to_nat 1074u64) }
+val f64_fits_over : int ⇒ nat ⇒ bool = fun t d {
+  let a = abs t; let b = largest64 {}; not ((b +ₙ S[b]) *ₙ (pow2 (last64 {}) *ₙ d) ≤ₙ a +ₙ a) }
+val f64_mul_nearest : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒ ∀z∈int, number⟨largest64 {},last64 {},z⟩ ⇒
+    abs (f64_value (x *ᶠ y) * unit64 {} - f64_value x * f64_value y)
+      ≤ₙ abs (z * unit64 {} - f64_value x * f64_value y) = fun x y h z n { axiom }
+val f64_mul_overflow : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒
+    f64_finite (x *ᶠ y) ≡ f64_fits_over (f64_value x * f64_value y) (unit64 {}) = fun x y h1 h2 { axiom }
+val f64_mul_left : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒ f64_finite x = fun x y h { axiom }
+val f64_mul_right : ∀x y∈float64, f64_finite (x *ᶠ y) ⇒ f64_finite y = fun x y h { axiom }
+
+val f64_div_nearest : ∀x y∈float64, f64_finite y ⇒ f64_finite (x /ᶠ y) ⇒
+    ∀z∈int, number⟨largest64 {},last64 {},z⟩ ⇒
+    abs (f64_value (x /ᶠ y) * f64_value y - f64_value x * unit64 {})
+      ≤ₙ abs (z * f64_value y - f64_value x * unit64 {}) = fun x y h1 h2 z n { axiom }
+val f64_div_overflow : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒
+    f64_finite (x /ᶠ y) ≡ f64_fits_over (f64_value x * unit64 {}) (abs (f64_value y)) = fun x y h1 h2 { axiom }
+val f64_div_left : ∀x y∈float64, f64_finite (x /ᶠ y) ⇒ f64_finite x = fun x y h { axiom }
+
 // The comparisons are the ones of the values.
 val f64_leq_value : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒
     (x ≤ᶠ y) ≡ non_negative (f64_value y - f64_value x) = fun x y h1 h2 { axiom }

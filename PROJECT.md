@@ -17,6 +17,8 @@ question has no answer yet. When a question is solved, it moves to the decisions
 
 ## 1. Calling C
 
+The design, with examples, is in [C_INTERFACE.md](C_INTERFACE.md).
+
 **Aim.** Name a C function in PML and call it. The first example is reading a file, on Unix (with
 macOS) and on Windows.
 
@@ -164,6 +166,8 @@ language, like `chaml` in simple_httpd.
 This part needs 1, 2 and 5, and the strings.
 
 ## 4. Graphical interface
+
+The design, with examples, is in [GRAPHIC_TOOLKIT.md](GRAPHIC_TOOLKIT.md).
 
 **Aim.** A toolkit of PML, with the proofs from the beginning. The goal is
 [CamlSurf](https://github.com/craff/CamlSurf) with a graphical interface to define the polynomials,

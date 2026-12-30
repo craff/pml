@@ -24,8 +24,8 @@ statements, the order of the arguments and the list of the axioms.
       an array, with it or written for `uint64`.
 - [ ] A merge of arrays that is proved to be sorted, for all the types of indices, then the parallel one. The
       two that exist only prove that the result is filled: they are in `examples` now.
-- [ ] All the types of indices, in this order: `array_ops`, `vector`, `matrix`. Done: `array_part`, `array_search`, `array_stable_sort`, `array_blit`, `array_concat`,
-      `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
+- [ ] All the types of indices, in this order: `array_ops`, `vector`, `matrix`. Done: `array_part`,
+      `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
       last one, when the regions overlap.
@@ -43,14 +43,19 @@ statements, the order of the arguments and the list of the axioms.
 
 ## 3. Calling C, then input and output
 
-The questions are in [PROJECT.md](PROJECT.md).
+The designs are in [C_INTERFACE.md](C_INTERFACE.md) and [GRAPHIC_TOOLKIT.md](GRAPHIC_TOOLKIT.md), with their
+questions. Two programs, each one in its repository, are written at the same time as the interface with C, and
+follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **PMLHttp** (web server).
 
+- [ ] The runtime and the continuous integration on macOS, Windows and FreeBSD. Only Linux is tested now.
 - [ ] Name a C function in a PML file and call it, without stubs. clang gives its type from the header.
 - [ ] The first example: read a file, on Unix, then on Windows.
 - [ ] A definition that depends on the system.
-- [ ] Sockets, with one interface for all the systems: `epoll` first.
+- [ ] Sockets, with one interface for Linux, macOS, FreeBSD and Windows from the beginning: `epoll`, `kqueue`,
+      completion ports.
 - [ ] A scheduler in PML for the tasks that wait (`examples/scheduler.pml` is a beginning).
-- [ ] A small web server, as a test.
+- [ ] PMLHttp: one static page.
+- [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
 
 ## 4. Integers
 

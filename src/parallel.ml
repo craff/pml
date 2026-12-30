@@ -3,6 +3,9 @@
 
 open Output
 
+(* This variable tells a process to write its times in a file, that is added to the other ones. *)
+let times = "PML_TIMES"
+
 (* The files included by a file. Only the beginning of the lines is read. *)
 let includes : string -> string list = fun fn ->
   let ch = open_in fn in
@@ -41,14 +44,17 @@ let compile : int -> string list -> string list -> unit = fun jobs options files
   let start fn =
     let out = Filename.temp_file "pml" ".out" in
     let fd = Unix.(openfile out [O_WRONLY; O_TRUNC] 0o600) in
+    let env = Array.append [| times ^ "=" ^ out ^ ".times" |] (Unix.environment ()) in
     let args = Array.of_list (Sys.executable_name :: options @ [fn]) in
-    let pid = Unix.(create_process Sys.executable_name args stdin fd fd) in
+    let pid = Unix.(create_process_env Sys.executable_name args env stdin fd fd) in
     Unix.close fd; Hashtbl.add running pid (fn, out)
   in
   let wait () =
     let (pid, status) = Unix.wait () in
     let (fn, out) = Hashtbl.find running pid in
     Hashtbl.remove running pid; show out;
+    let file = out ^ ".times" in
+    if Sys.file_exists file then (Chrono.add file; Sys.remove file);
     if status = Unix.WEXITED 0 then Hashtbl.add compiled fn () else failed := true
   in
   let rec loop todo =

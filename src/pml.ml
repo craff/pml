@@ -217,6 +217,9 @@ let _ =
 
 let _ =
   let total = ref 0.0 in
+  match Sys.getenv_opt Parallel.times with
+  | Some file -> Chrono.save file
+  | None      ->
   if !timed then
     begin
       Printf.eprintf   "%10s   %8s  %8s %8s\n" "name" "self" "cumul" "count";

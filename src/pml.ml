@@ -35,6 +35,12 @@ let files =
     ; ( "-o"
       , Arg.String(fun fn -> output := Some fn)
       , "file Name of the executable (or of an LLVM file if it ends with \".ll\")." )
+    ; ( "--target"
+      , Arg.Set_string Link.target
+      , "system  With -c, compile for another system: aarch64-macos, x86_64-freebsd... This needs zig." )
+    ; ( "--zig"
+      , Arg.Set_string Link.zig
+      , "cmd  The command for zig (default \"zig\")." )
     ; ( "--clang"
       , Arg.Set_string Link.clang
       , "cmd C compiler and its options for the runtime." )

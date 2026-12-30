@@ -6,6 +6,11 @@ open Llvm
 
 let clang = ref "clang"
 
+(** Another system, with the names of zig, such as [aarch64-macos]. Its headers and its libraries are
+    the ones of zig, which also links the program. *)
+let target = ref ""
+let zig = ref "zig"
+
 let contains l s =
   let n = String.length s in
   let rec fn i = i + n <= String.length l && (String.sub l i n = s || fn (i + 1)) in
@@ -237,8 +242,32 @@ let prepare_gc src dst =
       List.iter print (List.rev !func); close_in ic; close_out ch
   end
 
+let lines cmd =
+  let ch = Unix.open_process_in cmd in
+  let rec fn ls = match input_line ch with
+    | l                     -> fn (l :: ls)
+    | exception End_of_file -> ignore (Unix.close_process_in ch); List.rev ls
+  in
+  fn []
+
+(** The commands to compile and to link for the target. *)
+let commands () =
+  if !target = "" then (!clang, !clang) else
+    let zig = Printf.sprintf "%s cc -target %s" !zig (Filename.quote !target) in
+    let search re = lines (Printf.sprintf "%s -E -v -xc /dev/null 2>&1 | sed -n '%s'" zig re) in
+    let headers = search "s, \\(/.*/libc/include/.*\\),\\1,p" in
+    match search "s/^Target: //p" with
+    | full::_ when headers <> [] ->
+        let fn dir = " -isystem " ^ Filename.quote dir in
+        (Printf.sprintf "%s -target %s -nostdlibinc%s" !clang full
+           (String.concat "" (List.map fn headers)), zig)
+    | _                          ->
+        Output.err_msg "zig is missing (option --zig), or it does not know the target %s." !target;
+        exit 1
+
 (** Compile and link the program [src]. *)
 let link src exe =
+  let (clang, linker) = commands () in
   let tmp = Filename.temp_file "pml" "" in
   let q = Filename.quote in
   let file s = tmp ^ s in
@@ -247,22 +276,13 @@ let link src exe =
       if Sys.command cmd <> 0 then
         (Output.err_msg "This command failed: %s" cmd; exit 1)) fmt
   in
-  let first_line cmd =
-    let ch = Unix.open_process_in cmd in
-    let l = try input_line ch with End_of_file -> "" in
-    ignore (Unix.close_process_in ch); l
-  in
-  (* the addresses of a program are not fixed on macOS *)
-  let (code, exe_options) =
-    if first_line "uname -s" = "Darwin" then ("", "-Wl,-U,__LLVM_StackMaps")
-    else ("-relocation-model=static", "-no-pie") in
   let ch = open_out (file ".c") in
   let ic = open_in src in
   if input_line ic = "; PARALLEL" then output_string ch "#define PARALLEL\n";
   close_in ic;
   output_string ch Runtime.code; close_out ch;
   run "%s %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread \
-       -emit-llvm -S %s -o %s" !clang !level (q (file ".c")) (q (file "0.ll"));
+       -emit-llvm -S %s -o %s" clang !level (q (file ".c")) (q (file "0.ll"));
   (* otherwise they cannot be inlined in the functions of the program *)
   run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
     (q (file "0.ll")) (q (file ".ll"));
@@ -270,9 +290,9 @@ let link src exe =
     (q (file ".ll")) (q src) (q (file "1.bc"));
   (* This pass removes unused results from functions which end with [musttail], and the
      code is not valid any more. *)
-  let passes = first_line (Printf.sprintf
+  let passes = String.concat "" (lines (Printf.sprintf
     "opt -passes='internalize,default<%s>' -print-pipeline-passes -disable-output \
-     /dev/null | sed 's/deadargelim,//g'" (String.sub !level 1 (String.length !level - 1))) in
+     /dev/null | sed 's/deadargelim,//g'" (String.sub !level 1 (String.length !level - 1)))) in
   (* the bounds of the arrays only leave the loops after the first vectorisation *)
   let passes =
     if !level = "-O0" || !level = "-O1" then passes else
@@ -283,10 +303,15 @@ let link src exe =
   prepare_gc (file "2.ll") (file "3.ll");
   run "opt -passes='rewrite-statepoints-for-gc,function(early-cse,simplifycfg)' %s -o %s"
     (q (file "3.ll")) (q (file "4.bc"));
+  let triple = lines ("grep '^target triple' " ^ q (file "0.ll")) in
+  let is s = List.exists (fun l -> contains l s) triple in
+  (* the addresses of a program are not fixed on macOS *)
+  let (code, exe_options) = if is "macos" then ("", "-Wl,-undefined,dynamic_lookup")
+                            else ("-relocation-model=static", "-no-pie") in
   (* the GC needs the frame pointer to find the return addresses *)
-  let frames = if List.mem (first_line "uname -m") ["x86_64"; "amd64"] then "" else "--frame-pointer=all" in
+  let frames = if is "\"x86_64" then "" else "--frame-pointer=all" in
   run "llc %s %s %s -filetype=obj %s -o %s" !level code frames
     (q (file "4.bc")) (q (file ".o"));
-  run "%s %s -pthread %s -o %s -lm" !clang exe_options (q (file ".o")) (q exe);
+  run "%s %s -pthread %s -o %s -lm" linker exe_options (q (file ".o")) (q exe);
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]

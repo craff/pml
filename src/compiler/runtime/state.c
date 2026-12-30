@@ -167,6 +167,7 @@ struct thread {
   size_t kept;                /* words of these blocks in the last collection */
   int direct;                 /* the next collection will promote everything */
   long minors;
+  double wait_start, wait_end; /* before and after its copies, because of the other threads */
   size_t promoted, allocated, seen, max_minor;
   size_t counted;             /* part of [promoted] added to [major.used] */
   double minor_time, max_pause;
@@ -184,7 +185,7 @@ static struct {
   int sync;                   /* no thread for the major GC */
   int snapshot;               /* the collection finds the roots of the major GC */
   long stops;
-  double max_pause, wait_time;
+  double max_pause, wait_time, stop_time;
   int64_t max_waiting;           /* greatest number of fibers that wait in a thread. Another
                                  thread cannot help it to continue them, so it must not
                                  start too many tasks */

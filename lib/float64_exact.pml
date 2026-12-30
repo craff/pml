@@ -40,6 +40,14 @@ val f64_add_nearest : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒ f64_fi
   fun x y h1 h2 h3 z hz { let t = f64_value x + f64_value y;
     show abs (f64_value (x +ᶠ y) - t) ≤ₙ abs (z - t) using axiom }
 
+// There is an overflow when the exact sum is at least in the middle of the largest number and of
+// the next one, without the limit of the exponent.
+val limit64 : {} ⇒ nat = fun _ { let b = largest64 {}; (b +ₙ S[b]) *ₙ pow2 (last64 {}) }
+val f64_fits : int ⇒ bool = fun t { let a = abs t; not (limit64 {} ≤ₙ a +ₙ a) }
+val f64_add_overflow : ∀x y∈float64, f64_finite x ⇒ f64_finite y ⇒
+    f64_finite (x +ᶠ y) ≡ f64_fits (f64_value x + f64_value y) =
+  fun x y h1 h2 { axiom }
+
 val f64_opp_finite : ∀x∈float64, f64_finite x ⇒ f64_finite (f64_opp x) = fun x h { axiom }
 val f64_opp_value : ∀x∈float64, f64_finite x ⇒ f64_value (f64_opp x) ≡ opp (f64_value x) =
   fun x h { axiom }
@@ -56,6 +64,15 @@ type number64⟨n⟩ = number⟨largest64 {},last64 {},n⟩
 
 val one_largest64 : {} ⇒ 1 ≤ₙ largest64 {} = fun _ {
   leq_nat 1u64 9007199254740991u64; to_nat_succ 1u64 {}; to_nat_zero; qed }
+
+// These two lemmas are here because the symbols of the machine integers are hidden below.
+val half64 : {} ⇒ nat = fun _ { to_nat 4503599627370496u64 }
+val eight64 : {} ⇒ 8 ≤ₙ half64 {} = fun _ {
+  let n = 8u64; leq_nat 8u64 4503599627370496u64;
+  to_nat_succ 8u64 {}; to_nat_succ 7u64 {}; to_nat_succ 6u64 {}; to_nat_succ 5u64 {};
+  to_nat_succ 4u64 {}; to_nat_succ 3u64 {}; to_nat_succ 2u64 {}; to_nat_succ 1u64 {}; to_nat_zero; qed }
+val double64 : {} ⇒ S[largest64 {}] ≡ half64 {} +ₙ half64 {} = fun _ {
+  let h = 4503599627370496u64; u64_add_nat h h {}; to_nat_succ 9007199254740992u64 {}; qed }
 
 val signed_mul : ∀b∈bool, ∀m g∈nat, signed b (m *ₙ g) ≡ signed b m * g = fun b m g {
   mul_nat m g; if b { mul_opp_left m g } else { qed } }

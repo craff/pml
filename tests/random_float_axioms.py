@@ -29,6 +29,9 @@ def pair(r, n):
   x = number(r, n); y = number(r, n)
   if r.random() < .8:                          # close exponents
     y = (y[0], y[1], min(last, max(0, x[2] + r.randrange(-p - 3, p + 4))))
+  if r.random() < .1:                          # the sum is close to the overflow
+    s = r.randrange(2)
+    return (s, (1 << p) - r.randrange(1, 3), last), (s, (1 << (p-1)) + r.randrange(-2, 3), last - p + r.randrange(-1, 2))
   if r.random() < .3:                          # the sum is close to the middle of two numbers
     k = r.randrange(1, p)
     if x[2] >= k: y = (y[0], min((1 << p) - 1, (1 << (k-1)) + r.choice([0, 0, 1, -1])), x[2] - k)
@@ -52,6 +55,8 @@ include lib.float32
 include lib.uint32
 include lib.float64_parts
 include lib.float32_parts
+include lib.float64_sum
+include lib.float32_sum
 include lib.uint64
 include lib.uint64_rec
 val digit : uint64 ⇒ {} = fun d {
@@ -72,7 +77,8 @@ val out{n} : float{n} ⇒ {{}} = fun x {{ let p = {f}parts x;
 val examine{n} : bool ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ uint64 ⇒ uint64 ⇒ {{}} = fun a m e b n f {{
   let x = {f}make a m e; let y = {f}make b n f;
   out{n} x; out{n} y; out{n} (x +ᶠ{s} y); out{n} (x -ᶠ{s} y); out{n} (x +ᶠ{s} {f}opp y); out{n} ({f}opp x);
-  boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y); print "\\n" }}
+  boolean (x ≤ᶠ{s} y); boolean (x <ᶠ{s} y); boolean (x =?ᶠ{s} y);
+  out{n} (x +ᶠ{s} y -ᶠ{s} x); out{n} ({f}two_sum x y).error; out{n} ({f}fast_two_sum x y).error; print "\\n" }}
 '''
 
 def verify(n, x, y, words):
@@ -87,14 +93,18 @@ def verify(n, x, y, words):
     check(bits == make(n, *v), 'the bits of f_make')
     check(finite, 'f_make_finite'); check(value == (-1) ** v[0] * v[1] * 2 ** v[2], 'f_make_value')
   vx, vy = ((-1) ** v[0] * v[1] * 2 ** v[2] for v in (x, y))
-  _, finite, s = number()
+  _, finite, s = number(); finite_sum = finite
   if finite: check(nearest(n, s, vx + vy), 'f_add_nearest')
-  else: check(abs(vx + vy) >= (1 << p) << last - (0 if abs(vx + vy) >= (1 << p) << last else 1), 'overflow')
+  check(finite == (2 * abs(vx + vy) < ((2 << p) - 1) << last), 'f_add_overflow')
   sub, add = number(), number()
   check(sub == add, 'f_sub_opp')
   _, finite, o = number()
   check(finite, 'f_opp_finite'); check(o == -vx, 'f_opp_value')
-  le, lt, eq = words
+  le, lt, eq = (words.pop(0) for _ in range(3))
+  v, two, fast = number(), number(), number()
+  # these are theorems: this tests the compiled programs
+  if finite_sum and v[1]: check(two[1] and two[2] == vx + vy - s, 'f_two_sum_exact')
+  if finite_sum and abs(vx) >= abs(vy): check(fast[1] and fast[2] == vx + vy - s, 'f_fast_two_sum_exact')
   check(le == (vx <= vy), 'f_leq_value'); check(lt == (vx < vy), 'f_lt_leq'); check(eq == (vx == vy), 'f_eq_leq')
 
 def main():

@@ -7,7 +7,9 @@ include lib.uint64_order
 include lib.uint64_rec
 
 // The value of a finite number is mantissa * 2^exponent * 2^-1074, with its sign.
+// Other names, for the files where the symbols of the mathematical integers hide these ones.
 val u64_leq : uint64 ⇒ uint64 ⇒ bool = leq
+val u64_add_nat : ∀x y∈uint64, x ≤ x + y ⇒ to_nat (x + y) ≡ to_nat x +ₙ to_nat y = add_nat
 
 type parts64 = { negative : bool ; mantissa : uint64 ; exponent : uint64 }
 

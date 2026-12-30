@@ -10,8 +10,16 @@ include lib.array_ops
 include lib.index
 include lib.array_blit
 include lib.array_concat
+include lib.array_fill
+include lib.error
 include lib.string
 include tests.compute.print
+
+// If there are not enough indexes, the first array, or an empty one.
+val concat : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ = fun ix t u {
+  delim { catch (fun fail { array_concat ix t u fail }) (fun _ { t }) } }
+val sub : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ i ⇒ i ⇒ i ⇒ array⟨i,a⟩ = fun ix t x y q {
+  delim { catch (fun fail { array_sub ix t x y q fail }) (fun _ { array_empty ix }) } }
 
 val ix64 : indexes⟨uint64⟩ = index_u64
 val show_char : char ⇒ {} = fun c {
@@ -19,7 +27,7 @@ val show_char : char ⇒ {} = fun c {
   if c =?₈ 'c' { print "c" } else { print "?" }}} }
 val show_str : str ⇒ {} = fun s { array_iter index_u64 show_char s; print "\n" }
 val rec repeat : nat ⇒ str ⇒ str = fun n s {
-  case n { Zero → "" | S[n] → array_concat ix64 s (repeat n s) } }
+  case n { Zero → "" | S[n] → concat ix64 s (repeat n s) } }
 
 // Arrays of unary numbers, and mixed arrays.
 type mixed = [ A ; N of uint64 ]
@@ -33,16 +41,16 @@ val four : mixed = N[4u64]
 val m1 : array⟨uint64,mixed⟩ = [| a, three |]
 val m2 : array⟨uint64,mixed⟩ = [| four, a |]
 
-close repeat array_concat array_sub array_blit
+close repeat concat sub array_blit
 val _ : {} =
   let abc = "abc"; let long = repeat 20 abc;
-  show_str (array_concat ix64 abc "ba"); show_str (array_concat ix64 "" abc); show_str (array_concat ix64 abc "");
-  show_str (repeat 5 abc); show_str (array_sub ix64 abc 1u64 2u64 0u64); show_str (array_sub ix64 abc 1u64 9u64 0u64);
-  show_str (array_sub ix64 abc 2u64 1u64 0u64); show_str (array_sub ix64 long 55u64 99u64 0u64);
+  show_str (concat ix64 abc "ba"); show_str (concat ix64 "" abc); show_str (concat ix64 abc "");
+  show_str (repeat 5 abc); show_str (sub ix64 abc 1u64 2u64 0u64); show_str (sub ix64 abc 1u64 9u64 0u64);
+  show_str (sub ix64 abc 2u64 1u64 0u64); show_str (sub ix64 long 55u64 99u64 0u64);
   show_str abc;
-  show_nats (array_concat ix64 [| 1, 2 |] [| 3, 4, 5 |]);
-  show_nats (array_sub ix64 (array_concat ix64 [| 1, 2 |] [| 3, 4, 5 |]) 1u64 3u64 0u64);
-  show_mixed (array_concat ix64 m1 m2);
+  show_nats (concat ix64 [| 1, 2 |] [| 3, 4, 5 |]);
+  show_nats (sub ix64 (concat ix64 [| 1, 2 |] [| 3, 4, 5 |]) 1u64 3u64 0u64);
+  show_mixed (concat ix64 m1 m2);
   if length long =? 60u64 { print "ok\n" } else { print "no\n" };
   // copies in arrays that exist already
   let r : str = array_make 0u64 7u64 'c';
@@ -67,9 +75,9 @@ val letters : int8 ⇒ int8 ⇒ small = fun lo hi {
 close letters
 val _ : {} =
   let t = letters -128i8 -125i8; let u = letters 3i8 5i8;
-  show_small t; show_small u; show_small (array_concat index_i8 t u);
-  show_small (array_sub index_i8 u 4i8 100i8 126i8); show_small (array_sub index_i8 u 3i8 100i8 126i8);
-  let v = array_sub index_i8 u 3i8 5i8 124i8;
-  show_small v; show_small (array_concat index_i8 v (letters 0i8 0i8));
-  show_small (array_concat index_i8 v (letters 0i8 1i8));
+  show_small t; show_small u; show_small (concat index_i8 t u);
+  show_small (sub index_i8 u 4i8 100i8 126i8); show_small (sub index_i8 u 3i8 100i8 126i8);
+  let v = sub index_i8 u 3i8 5i8 124i8;
+  show_small v; show_small (concat index_i8 v (letters 0i8 0i8));
+  show_small (concat index_i8 v (letters 0i8 1i8));
   show_str (array_blit index_i8 ix64 u 4i8 (array_make 0u64 3u64 'c') 2u64 1u64)

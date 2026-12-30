@@ -8,6 +8,7 @@ include lib.array
 include lib.index
 include lib.array_blit
 include lib.array_fill
+include lib.error
 
 open blit_bounds blit_other blit_get
 // The indexes of a region are in the array.
@@ -40,19 +41,27 @@ val region : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, �
   array_filled ix r {} g
 }
 
-// The elements with an index between [i] and [j], if they exist. The first index of the result is [q],
-// and it is empty if there are not enough indexes after it.
-val array_sub : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ i ⇒ i ⇒ i ⇒ array⟨i,a⟩ = fun ix t i j q {
+// The elements with an index between [x] and [y], if they exist. The first index of the result is [q]: it
+// fails if there are not enough indexes after it.
+val array_sub : ∀i a, ∀ix∈indexes⟨i⟩, array⟨i,a⟩ ⇒ ∀x y q∈i, neg⟨ix.dist x y ≤ ix.dist q ix.last ≡ false⟩ →
+    array⟨i,a⟩ = fun ix t x y q fail {
+  let i such that ix : indexes⟨i⟩;
   let first = array_min t; let last = array_max t;
-  let lo = if ix.leq first i { i } else { first };
-  let hi = if ix.leq j last { j } else { last };
+  let lo : i = if ix.leq first x { x } else { first };
+  let hi : i = if ix.leq y last { y } else { last };
   if (ix.leq first lo && ix.leq lo last) && (ix.leq lo hi && ix.leq hi last) {
     let d = ix.dist lo hi;
     if d ≤ ix.dist q ix.last {
       use ix.top q; let s = index_shift ix q ix.last d {} {}; use s.below; use s.dist;
       use dist_leq ix lo last hi {} {};
       region ix t lo d {} q (ix.shift q d) {} {}
-    } else { array_empty ix }
+    } else {
+      show ix.leq x lo using { if ix.leq first x { index_refl ix x } else { index_total ix first x {} } };
+      show ix.leq hi y using { if ix.leq y last { index_refl ix y } else { index_total ix y last {} } };
+      use dist_inside ix x y lo hi {} {} {}; let e = ix.dist x y; let m = ix.dist q ix.last;
+      show e ≤ m ≡ false using { if e ≤ m { use leq_trans64 d e m {} {}; ✂ } else { qed } };
+      fail {}
+    }
   } else { array_empty ix }
 }
 
@@ -87,22 +96,30 @@ val append : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, ∀q e∈i
   array_filled ix r {} g
 }
 
-// The elements of [t] keep their indexes, and the ones of [u] are after them. If there are
-// more elements than indexes, the result is [t].
-val array_concat : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ = fun ix t u {
+// Are there enough indexes after the ones of [t] for the elements of [u] ?
+val has_room : ∀i a b, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,b⟩ ⇒ bool = fun ix t u {
   let last = array_max t; let p = array_min u; let hi = array_max u;
-  if ix.leq (array_min t) last {
-    if ix.leq p hi {
-      if ix.leq ix.last last { t } else {
-        use ix.top last; let s = index_step ix last ix.last {} {}; let a = next_apart ix last ix.last {} {};
-        let q = ix.shift last 1u64; let d = ix.dist p hi;
-        if d ≤ ix.dist q ix.last {
-          let m = index_shift ix q ix.last d {} {}; use index_refl ix p; use leq_refl64 d;
-          append ix t u q (ix.shift q d) d {} {}
-            { next = {}, code = s.code, below = s.below, apart = a, last = m.below, size = m.dist }
-        } else { t }
-      }
-    } else { t }
-  } else { u }
-}
+  if ix.leq (array_min t) last && ix.leq p hi {
+    if ix.leq ix.last last { false } else { ix.dist p hi ≤ ix.dist (ix.shift last 1u64) ix.last }
+  } else { true } }
+
+// The elements of [t] keep their indexes, and the ones of [u] are after them. It fails if there are
+// more elements than indexes.
+val array_concat : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, neg⟨has_room ix t u ≡ false⟩ → array⟨i,a⟩ =
+  fun ix t u fail {
+    let last = array_max t; let p = array_min u; let hi = array_max u;
+    if ix.leq (array_min t) last {
+      if ix.leq p hi {
+        if ix.leq ix.last last { fail {} } else {
+          use ix.top last; let s = index_step ix last ix.last {} {}; let a = next_apart ix last ix.last {} {};
+          let q = ix.shift last 1u64; let d = ix.dist p hi;
+          if d ≤ ix.dist q ix.last {
+            let m = index_shift ix q ix.last d {} {}; use index_refl ix p; use leq_refl64 d;
+            append ix t u q (ix.shift q d) d {} {}
+              { next = {}, code = s.code, below = s.below, apart = a, last = m.below, size = m.dist }
+          } else { fail {} }
+        }
+      } else { t }
+    } else { u }
+  }
 close region append copied blit_bounds blit_other blit_get

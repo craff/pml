@@ -468,6 +468,22 @@ val dist_leq : ∀i, ∀ix∈indexes⟨i⟩, ∀x y k∈i, ix.leq x k ⇒ ix.leq
     use ix.order x k; use ix.order k y; use ix.order x y; use ix.diff x k {}; use ix.diff x y {};
     sub_mono (ix.code x) (ix.code k) (ix.code y) {} {} }
 
+val rec minus_anti : ∀a b c∈nat, a ≤ₙ b ⇒ (c -ₙ b) ≤ₙ (c -ₙ a) = fun a b c h {
+  case c { Zero → case a { Zero → case b { Zero → qed | S[_] → qed }
+                         | S[_] → case b { Zero → ✂ | S[_] → qed } }
+         | S[c] → case b { Zero → case a { Zero → use leq_refl S[c]; qed | S[_] → ✂ }
+                         | S[b] → case a { Zero → let l = S[b]; use minus_leq S[c] l; qed
+                                         | S[a] → use minus_anti a b c {}; qed } } } }
+// A smaller interval.
+val dist_inside : ∀i, ∀ix∈indexes⟨i⟩, ∀x y lo hi∈i, ix.leq x lo ⇒ ix.leq lo hi ⇒ ix.leq hi y ⇒
+    ix.dist lo hi ≤ ix.dist x y = fun ix x y lo hi h1 h2 h3 {
+  use index_trans ix x lo hi {} {}; use dist_leq ix x y hi {} {};
+  let a = ix.code x; let b = ix.code lo; let c = ix.code hi;
+  use ix.order x lo; use ix.order lo hi; use ix.order x hi; use ix.diff lo hi {}; use ix.diff x hi {};
+  use sub_nat c a {}; use sub_nat c b {}; use leq_nat a b; use leq_nat (c - b) (c - a);
+  use minus_anti (to_nat a) (to_nat b) (to_nat c) {};
+  use leq_trans64 (ix.dist lo hi) (ix.dist x hi) (ix.dist x y) {} {}; qed }
+
 //// The next index //////////////////////////////////////////////////////////
 
 val not_zero64 : ∀d∈uint64, (d =? 0u64) ≡ false ⇒ 0u64 < d = fun d h {

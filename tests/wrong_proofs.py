@@ -54,6 +54,23 @@ VERSIONS = [
     ("lib/matrix.pml", 'split_rows: contradiction',
      'use leq_trans64 s (cell_index m k m) (cell_index m i1 m) {} {};\n    qed',
      'use leq_trans64 s (cell_index m k m) (cell_index m i1 m) {} {};\n    ✂'),
+    ("lib/two_sum.pml", 'the largest mantissa is odd',
+     'double : S[b] ≡ h +ₙ h',
+     'double : b ≡ h +ₙ h'),
+    ("lib/two_sum.pml", 'Fast2Sum: no order',
+     '    abs y ≤ₙ abs x ⇒ rounding⟨b,emax,s,x + y⟩ ⇒ number⟨b,emax,s - x⟩ = fun f emax x y s nx ny h near',
+     '    rounding⟨b,emax,s,x + y⟩ ⇒ number⟨b,emax,s - x⟩ = fun f emax x y s nx ny near'),
+    ("lib/two_sum.pml", 'the overflow is ignored',
+     'bound : abs t +ₙ abs t ≤ₙ (b +ₙ S[b]) *ₙ pow2 emax }',
+     'bound : abs t +ₙ abs t ≤ₙ ((b +ₙ S[b]) +ₙ b) *ₙ pow2 emax }'),
+    ("lib/two_sum.pml", '2Sum: wrong right part',
+     '  right : number⟨b,emax,y - v⟩',
+     '  right : number⟨b,emax,y + v⟩'),
+    ("lib/two_sum.pml", '2Sum: wrong sign of the error',
+     'total : (x - (s - v)) + (y - v) ≡ (x + y) - s }',
+     'total : (x - (s - v)) + (y - v) ≡ s - (x + y) }'),
+    ("lib/float64_sum.pml", '2Sum: the second operation may overflow',
+     '    f64_finite ((x +ᶠ y) -ᶠ x) ⇒\n', ''),
 ]
 
 failed = False

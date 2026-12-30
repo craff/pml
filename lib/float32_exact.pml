@@ -5,6 +5,7 @@
 // tests/random_float_axioms.py.
 include lib.bool
 include lib.nat
+include lib.uint32
 include lib.float32
 include lib.float32_parts
 include lib.uint64
@@ -40,6 +41,14 @@ val f32_add_nearest : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒ f32_fi
   fun x y h1 h2 h3 z hz { let t = f32_value x + f32_value y;
     show abs (f32_value (x +ᶠ₃₂ y) - t) ≤ₙ abs (z - t) using axiom }
 
+// There is an overflow when the exact sum is at least in the middle of the largest number and of
+// the next one, without the limit of the exponent.
+val limit32 : {} ⇒ nat = fun _ { let b = largest32 {}; (b +ₙ S[b]) *ₙ pow2 (last32 {}) }
+val f32_fits : int ⇒ bool = fun t { let a = abs t; not (limit32 {} ≤ₙ a +ₙ a) }
+val f32_add_overflow : ∀x y∈float32, f32_finite x ⇒ f32_finite y ⇒
+    f32_finite (x +ᶠ₃₂ y) ≡ f32_fits (f32_value x + f32_value y) =
+  fun x y h1 h2 { axiom }
+
 val f32_opp_finite : ∀x∈float32, f32_finite x ⇒ f32_finite (f32_opp x) = fun x h { axiom }
 val f32_opp_value : ∀x∈float32, f32_finite x ⇒ f32_value (f32_opp x) ≡ opp (f32_value x) =
   fun x h { axiom }
@@ -56,6 +65,15 @@ type number32⟨n⟩ = number⟨largest32 {},last32 {},n⟩
 
 val one_largest32 : {} ⇒ 1 ≤ₙ largest32 {} = fun _ {
   leq_nat 1u64 16777215u64; to_nat_succ 1u64 {}; to_nat_zero; qed }
+
+// These two lemmas are here because the symbols of the machine integers are hidden below.
+val half32 : {} ⇒ nat = fun _ { to_nat 8388608u64 }
+val eight32 : {} ⇒ 8 ≤ₙ half32 {} = fun _ {
+  let n = 8u64; leq_nat 8u64 8388608u64;
+  to_nat_succ 8u64 {}; to_nat_succ 7u64 {}; to_nat_succ 6u64 {}; to_nat_succ 5u64 {};
+  to_nat_succ 4u64 {}; to_nat_succ 3u64 {}; to_nat_succ 2u64 {}; to_nat_succ 1u64 {}; to_nat_zero; qed }
+val double32 : {} ⇒ S[largest32 {}] ≡ half32 {} +ₙ half32 {} = fun _ {
+  let h = 8388608u64; u64_add_nat h h {}; to_nat_succ 16777216u64 {}; qed }
 
 val signed_mul : ∀b∈bool, ∀m g∈nat, signed b (m *ₙ g) ≡ signed b m * g = fun b m g {
   mul_nat m g; if b { mul_opp_left m g } else { qed } }

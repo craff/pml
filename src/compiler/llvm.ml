@@ -87,18 +87,18 @@ define internal ptr addrspace(1) @val(ptr %p) alwaysinline #1 {
   ret ptr addrspace(1) %v
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %f = load ptr, ptr addrspace(1) %env
   %here = call ptr @llvm.frameaddress.p0(i32 0)
   %old = call ptr @pml_enter(ptr %here) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   call void @pml_leave(ptr %old) #1
   ret { ptr, ptr addrspace(1) } %r
 }
 
 ; [pml_capture] returns once with the continuation, and then without it each time it is
 ; used. The closure is not in the frame, because the continuation would keep it.
-define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %env) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_capture(ptr %hp)
@@ -111,7 +111,7 @@ first:
   %env1 = call ptr addrspace(1) @val(ptr %e1) #1
   %k1 = call ptr addrspace(1) @val(ptr %k) #1
   %f = load ptr, ptr addrspace(1) %env1
-  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   ret { ptr, ptr addrspace(1) } %r
 resume:
   %v = call ptr @pml_restored() #1
@@ -121,7 +121,7 @@ resume:
   ret { ptr, ptr addrspace(1) } %r1
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double, double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %v) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_wait(ptr %hp)
@@ -136,7 +136,7 @@ define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(
 ; A task, computed by another thread.
 define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example" {
   %v1 = call ptr addrspace(1) @val(ptr %v) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef, double undef)
   %hp1 = extractvalue { ptr, ptr addrspace(1) } %r, 0
   ret ptr %hp1
 }
@@ -149,7 +149,7 @@ let in_registers = 5
 
 (** The raw integers are in the registers of floating point numbers, that are always free.
     The other ones are in blocks. *)
-let raw_registers = 4
+let raw_registers = 8
 
 (** Kind for each argument: there are not enough registers for all the raw integers. *)
 let limit_raws : Repr.kind list -> Repr.kind list = fun l ->

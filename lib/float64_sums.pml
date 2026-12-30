@@ -91,6 +91,9 @@ val pow2_zero_mul : ∀e∈nat, 0 *ₙ pow2 e ≡ 0 = fun e { let g = pow2 e; qe
 val zero_value64 : {} ⇒ f64_value 0f64 ≡ Zero = fun _ { to_nat_zero; pow2_zero_mul (to_nat (f64_parts 0f64).exponent) }
 
 val no_term : sums = { count = 0, total = Zero, size = 0 }
+// Without any addition, there is no error.
+val exact_state : ∀t∈int, ∀a∈nat, abs t ≤ₙ a ⇒ sum_state64⟨{ count = 0, total = t, size = a },t,0⟩ = fun t a h {
+  let f = format64 {}; let b = f.b; mul_n_zero S[b]; add_inv t; { error = {}, size = {}, bound = {} } }
 val exact_sums : ∀n∈uint64, family64⟨n⟩ ⇒ sums = fun n x {
   { count = S[to_nat n], total = exact_sum n x, size = absolute_sum n x } }
 val all_values : ∀n∈uint64, ∀x∈family64⟨n⟩, exact_sums n x ≡ add_values n x (sized n) {} no_term =
@@ -103,7 +106,7 @@ val f64_sum_error : ∀n∈uint64, ∀x∈family64⟨n⟩, f64_finite (f64_sum n
     bits64 {} *ₙ abs (f64_value (f64_sum n x) - exact_sum n x) ≤ₙ S[to_nat n] *ₙ absolute_sum n x =
   fun n x h {
     use leq_refl64 n; zero_value64 {}; use bounds64 {}; let b = bits64 {}; mul_n_zero b;
-    let r = sum_from_error n x (sized n) {} 0f64 no_term {} { e = 0, state = { error = {}, size = {}, bound = {} } };
+    let r = sum_from_error n x (sized n) {} 0f64 no_term {} { e = 0, state = exact_state Zero 0 {} };
     let st = r.state; use st.error; use st.bound; all_values n x;
     let v = exact_sum n x; let a = absolute_sum n x; let d = abs (f64_value (f64_sum n x) - v);
     leq_refl b; leq_mul b d b r.e {} {};
@@ -230,7 +233,7 @@ val rec sum2_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈si
 val f64_sum2_error : ∀n∈uint64, ∀x∈family64⟨n⟩, f64_finite (f64_sum2 n x) ⇒
     compensated⟨exact_sums n x,f64_value (f64_sum2 n x)⟩ = fun n x h {
   use leq_refl64 n; zero_value64 {}; mul_n_zero (bits64 {}); use bounds64 {};
-  let empty : sum_state64⟨no_term,Zero,0⟩ = { error = {}, size = {}, bound = {} };
+  let empty : sum_state64⟨no_term,Zero,0⟩ = exact_state Zero 0 {};
   let state : sum2_state⟨no_term,f64_value 0f64,f64_value 0f64⟩ =
     { q = no_term, exact = {}, main = empty, errors = { e = 0, state = empty } };
   let k = sized n; show u64_leq k.int n;

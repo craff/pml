@@ -97,6 +97,13 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 ## 7. Language and runtime
 
 - [ ] Overloaded infix symbols, chosen by typing.
+- [ ] `save` copies the stack too early. Two ways, from the author, that may be used together:
+      - copy only when the program comes back below the position of `save`: until then the frames are still there, and
+        `restore` is a jump. The return address of the last frame can be replaced by a function that copies;
+      - show that no copy is needed, as for `update`: the continuation is not used after the function that made it
+        has returned. This is the case of the errors (`examples/product.pml`).
+      A `delim` already limits the copy to a small part. Measure with 1000 frames above the `delim`: 13 ns for
+      one `save` when there are only a few.
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.

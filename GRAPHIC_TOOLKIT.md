@@ -9,6 +9,7 @@ The first program is PMLSurf: draw algebraic surfaces, as
 
 - A new toolkit, and not the interface of an existing one.
 - Windows, macOS, Linux with X11 and Linux with Wayland, from the beginning, and each one natively.
+- The picture on the screen can be read back, to save an image or a video.
 - With proofs from the beginning: for PMLSurf, the file and the interface always correspond.
 - It should run later in a browser, so nothing must prevent it (PROJECT.md, section 8).
 
@@ -17,12 +18,11 @@ The first program is PMLSurf: draw algebraic surfaces, as
 ```
 program        a document, what is shown, what each action does      PML, proved
 toolkit        layout, focus, text fields, drawing in triangles      PML, proved little by little
-window         a window, the events, the clipboard                   C
-drawing        triangles and shaders on the graphics card            C
+window         a window, the events, the clipboard                   PML, one file for each system
+drawing        triangles and shaders on the graphics card            PML, above the driver
 ```
 
-The two C layers are the only ones that know the system. They are called with
-[C_INTERFACE.md](C_INTERFACE.md).
+The two last layers are the only ones that know the system.
 
 ## 2. A program is three things
 
@@ -81,26 +81,35 @@ program draws with its own shaders.
 **Proposed**: begin without any optimisation, and measure. Then keep the layout of a part whose document did not
 change: the equality of addresses is enough.
 
-## 4. The window and the graphics card
+## 4. The window
 
-Choices, from what I know: to check with the first triangle.
+**Proposed**, from an idea of the author: no C library, only what the system gives.
 
-| Window | For | Against |
+| System | What we talk to | C code between |
 |---|---|---|
-| SDL 3 | the four systems, X11 and Wayland apart, input methods, a queue of events: C never calls PML | a library to install or to link |
-| GLFW | small | calls PML for the events, less for text |
-| Each system by hand | nothing to install | four programs to write; Windows and macOS call PML |
+| Wayland | a socket, with messages in bytes | none |
+| X11 | a socket, with messages in bytes | none |
+| Windows | `user32.dll`: only its functions are stable | the system, which calls a function of PML |
+| macOS | AppKit, by `objc_msgSend` | the system, which calls PML too |
 
-| Drawing | For | Against |
-|---|---|---|
-| WebGPU (wgpu or Dawn) | one language of shaders, the same in the browser, Metal, Direct3D and Vulkan behind | a large library, still young |
-| SDL 3 | comes with the window | three formats of shaders, not in the browser |
-| OpenGL | known, CamlSurf uses it | deprecated on macOS |
-| Vulkan | everywhere, except macOS without a translation | long to write, not in the browser |
+- Wayland and X11 use the sockets and the parsers of bytes of PMLHttp. This is the best place for the proofs:
+  a message has the right size, and an answer that is too short is not read after its end.
+- On Windows and macOS, the calls from C to PML can not be avoided (C_INTERFACE.md, section 5).
+- What we lose is what a library already knows: input methods, clipboard, drag and drop, several screens, and the
+  borders of the windows, which GNOME does not draw under Wayland. Each one is some work for each system.
 
-**Proposed**: SDL 3 for the window and WebGPU for the drawing. The toolkit only sees a small interface (open,
-next event, draw these triangles), so both can be replaced by PML later. X11 and Wayland are protocols on a
-socket, so they are the first candidates.
+**The drawing comes in two steps.**
+1. Without the graphics card: the program fills an array of pixels, and gives it to the system. This is enough
+   for the controls, for the tests, and for the first triangle.
+2. With the card, for the surfaces. The driver is C code of the system, and nothing avoids it. Under Wayland,
+   the picture goes from Vulkan to the server by a file descriptor (`linux-dmabuf`), without `libwayland`.
+
+**Open**: which functions of the card? The systems give Vulkan (Linux, Windows) and Metal (macOS), with two
+languages of shaders. WebGPU is only one, also in the browser, but it is a large library. Later, a shader could
+be a function of PML, compiled for the card.
+
+**Reading the picture back.** Without the card, it is the array. With the card, a copy from the card to an array.
+A video is a sequence of pictures sent to a program such as `ffmpeg` by a pipe.
 
 ## 5. Text
 
@@ -127,11 +136,11 @@ This is the most difficult part: fonts, forms of the letters, from right to left
 
 ## Questions
 
-1. SDL 3 and WebGPU for the two C layers?
+1. The card: Vulkan and Metal, or WebGPU? It can wait for the end of step 1 of section 4.
 2. Do the controls look like the ones of the system, or are they the same everywhere? Proposed: the same
    everywhere.
-3. Must the programs be usable with a screen reader? This decides whether `view` also says what each element
-   means, and it is much easier from the beginning.
+3. Blind users: must a program that reads the interface aloud (NVDA, VoiceOver, Orca) work? Proposed: not now,
+   but each element of `view` says what it is and has a text, so that it stays possible.
 4. Does the interface write the file as the user wrote it, with his comments and his spaces? "Correspond" then
    means more than the equality of the documents.
 5. Does the toolkit start inside PMLSurf, and leave it when a second program uses it?

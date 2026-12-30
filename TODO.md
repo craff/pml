@@ -29,6 +29,8 @@ statements, the order of the arguments and the list of the axioms.
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
       last one, when the regions overlap.
+- [ ] `array_concat` and `array_sub` with an argument `fail`, when there are not enough indices (PROJECT.md, Errors).
+- [ ] Matrices with all the types of indices, above the one that exists.
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
 - [ ] What is not general goes to `examples`. Done: LU.
 

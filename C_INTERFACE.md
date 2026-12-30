@@ -9,7 +9,7 @@ It is made at the same time as two programs that need different things from C:
 |---|---|---|
 | Values | file descriptors, `errno`, flags | opaque pointers that must be freed, structures |
 | Memory | C writes in our buffers | C reads large arrays, sometimes after the call |
-| Time | calls that wait | short calls, on the first thread only |
+| Time | everything goes through `epoll` | short calls, on the first thread only |
 | C calls PML | no | yes, on some systems |
 
 **Order (proposed)**: read a file, then one page served and one triangle drawn at the same time. The
@@ -77,8 +77,7 @@ an effect, as `print`. What can be proved is "for all the results": see the sche
 The collector moves the blocks of the minor heap. It does not move the arrays that are in the major heap.
 
 **Proposed**
-- C *reads* an array: the array is given as it is, for a short call. For a call that waits, it is first
-  moved to the major heap.
+- C *reads* an array: the array is given as it is, for a short call. 
 - C *writes* in an array: for PML this is an update. The function takes the array and gives it back, and the
   compiler refuses the program if the old one is read after. No new rule is needed:
 
@@ -92,14 +91,21 @@ The collector moves the blocks of the minor heap. It does not move the arrays th
 - An opaque pointer is freed by hand, with a type that prevents using it after: here also, an update.
   The collector does not do it, because the moment matters (a socket, a window).
 
-## 4. Calls that wait
+## 4. Waiting
 
-A collection waits for all the threads. A call that waits for a socket would stop everybody.
+**Decided**: a program never waits in a call to C. Everything goes through `epoll`, `kqueue` or the completion
+ports. So all the calls are short, and there is nothing to write about it.
 
-**Proposed**
-- Each function is called with `short` by default. `extern … waits` says that it may wait: the thread
-  then tells the collector that it does not touch the heap during the call.
-- This costs two atomic writes, so it is not for all the functions.
+Only the function that waits for events is special: the thread first tells the collector that it does not touch
+the heap, so a collection does not wake the threads that wait. They are woken by an `eventfd` (Linux, FreeBSD),
+`EVFILT_USER` (macOS) or `PostQueuedCompletionStatus` (Windows), only when there is something to do.
+
+What does not fit:
+- **Files.** `epoll` refuses an ordinary file, and `read` waits for the disk. **Proposed**: a thread reads, and says
+  by the `eventfd` that it has finished. The program sees an event like the others. `io_uring` does this without a
+  thread, but only on Linux, and it is often forbidden in containers. It can come later behind the same function.
+- **Names of machines.** `getaddrinfo` waits. The protocol is simple, on a socket: in PML.
+- **The graphics card.** The end of a drawing is a file descriptor on Linux, and an event on Windows.
 
 ## 5. C calls PML
 
@@ -132,7 +138,7 @@ lib/system/poll.windows.pml    completion ports
 
 ```
 extern "fcntl.h"  { val c_open : open ; val o_rdonly : O_RDONLY }
-extern "unistd.h" waits { val c_read : read ; val c_close : close }
+extern "unistd.h" { val c_read : read ; val c_close : close }
 
 type chunk⟨n:τ⟩ = { buffer : array⟨uint64,uint8⟩ ; count : (∃c, c∈(uint64 | c ≤ n)) }
 
@@ -144,8 +150,7 @@ val read : ∀n∈uint64, fd → ∀t∈array⟨uint64,uint8⟩, n ≤ array_siz
 
 1. The second type (section 2): next to the name of the function in `extern`, or in an ordinary `val` as here?
 2. Is an effect of its own needed for C (`Extern`), or is the one of `print` enough?
-3. `short` by default, and `waits` written by hand: if somebody forgets it, the program is slow, but
-   correct. Is this acceptable?
+3. Files: a thread that reads, or a `read` that waits at first?
 4. Files with the name of the system, or a test inside a file?
 5. Must a program be typed on a machine without clang? The types that were found could be written in the
    `.pmi`.

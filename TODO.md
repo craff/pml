@@ -99,9 +99,13 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 ## 7. Language and runtime
 
+- [ ] **Waits for an answer: the last known proof of false**, with `delim` (PROJECT.md, before section 1).
+- [ ] The compiler is quadratic: 3 300 lines need 13 s, 6 600 lines 70 s, and 13 200 lines more than 4 minutes, without LLVM.
+      Each construction of a list or of a number reaches all the uses of this type (`Flow.users`): 9 million pairs for
+      6 600 lines. Needed before the bootstrap. To check a program without proofs is linear: 23 000 lines in 14 s.
+
 - [ ] Every change of the syntax is used everywhere in `lib` and `examples`, not only in new files.
 - [ ] A local `open answer` does not use an equation learned before: `m ≡ answer {}` does not give `m ≡ 42`.
-- [ ] The doubts of the first review (RELIRE.md): find a proof of false, or an argument, for each of them.
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.
@@ -123,4 +127,3 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Bound variables in `lib`: compare numbers with the functions of `tests/hoas.pml` on a small example. Then
       system F: the reduction stops (Girard), and keeps the type. In `examples`, and the normalisation in `bench`.
 - [ ] Shared state that can go back, as `timed`: an array and a journal.
-- [ ] The time to check and to compile a generated program of 24 000 lines.

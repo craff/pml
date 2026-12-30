@@ -23,3 +23,4 @@
 122 | ok | Axioms of the floats: each axiom about the operations, except the two of f64_make/f32_make (only read), was compared with the processor and exact integers on 58 x 58 extreme values per format (zeros, subnormals, bounds, infinities, nan), without any error. The nearest-number axioms were only compared with the neighbours of the result.
 135 | look | Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
 159 | look | the kernel forgot a condition on a unification variable, which proved false without any axiom. 24 lines are removed; do you remember why they were there (issue #48)?
+162 | look | three more proofs of false, with recursive types at the left of an arrow. Read `eq_body` (compare.ml), the 4 `Variance.monotone` (typing.ml), then `analyse` (variance.ml).

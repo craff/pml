@@ -17,108 +17,109 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 9 | [#146](https://github.com/craff/pml/pull/146) | 👀 look first | check u for t: the same term everywhere, and u is total | `master` | +25 −6 |
 | 10 | [#147](https://github.com/craff/pml/pull/147) | 👀 look first | try_eval: not for a term which reads the clock | `master` | +51 −17 |
 | 11 | [#159](https://github.com/craff/pml/pull/159) | 👀 look first | Unification: do not forget the condition that contains the variable | `master` | +8 −24 |
-| 12 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
-| 13 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
-| 14 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
-| 15 | [#44](https://github.com/craff/pml/pull/44) | ✅ merge | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
-| 16 | [#46](https://github.com/craff/pml/pull/46) | ✅ merge | Entiers machine : uint64 dans le noyau et l'interprète | `compiler/pure-calls` (#44) | +635 −19 |
-| 17 | [#47](https://github.com/craff/pml/pull/47) | ✅ merge | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
-| 18 | [#48](https://github.com/craff/pml/pull/48) | ✅ merge | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
-| 19 | [#49](https://github.com/craff/pml/pull/49) | ✅ merge | Champs bruts pour les entiers machine | `compiler/header` (#48) | +333 −66 |
-| 20 | [#50](https://github.com/craff/pml/pull/50) |  | Arguments et résultats bruts pour les entiers machine | `compiler/raw-fields` (#49) | +260 −97 |
-| 21 | [#51](https://github.com/craff/pml/pull/51) |  | Entiers bruts dans le code polymorphe : deux registres et un masque | `compiler/raw-args` (#50) | +624 −238 |
-| 22 | [#52](https://github.com/craff/pml/pull/52) |  | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
-| 23 | [#53](https://github.com/craff/pml/pull/53) |  | Petits champs dans l'entête des blocs | `int/sizes` (#52) | +351 −71 |
-| 24 | [#54](https://github.com/craff/pml/pull/54) |  | repr dans l'entête pour les listes et les arbres polymorphes | `compiler/small-fields` (#53) | +393 −99 |
-| 25 | [#55](https://github.com/craff/pml/pull/55) | ✅ merge | Tableaux dans le noyau et l'interprète | `compiler/repr` (#54) | +442 −22 |
-| 26 | [#56](https://github.com/craff/pml/pull/56) |  | Compilation des tableaux | `int/arrays` (#55) | +929 −16 |
-| 27 | [#57](https://github.com/craff/pml/pull/57) |  | Recherche dichotomique et maximum dans les tableaux, prouvés | `compiler/arrays` (#56) | +518 −0 |
-| 28 | [#58](https://github.com/craff/pml/pull/58) |  | Type des index en paramètre des tableaux | `examples/arrays` (#57) | +711 −260 |
-| 29 | [#59](https://github.com/craff/pml/pull/59) |  | Continuation appelée par une fonction qui n'alloue pas | `int/array-index` (#58) | +8 −1 |
-| 30 | [#60](https://github.com/craff/pml/pull/60) |  | Adresses de champs gardées pendant un appel | `fix/restore-allocation` (#59) | +91 −17 |
-| 31 | [#61](https://github.com/craff/pml/pull/61) |  | Mise à jour des tableaux en place | `fix/derived-addresses` (#60) | +165 −30 |
-| 32 | [#62](https://github.com/craff/pml/pull/62) |  | Tri stable des tableaux, prouvé | `compiler/array-update` (#61) | +1531 −56 |
-| 33 | [#63](https://github.com/craff/pml/pull/63) |  | Échec d'une preuve en temps exponentiel | `examples/array-sort` (#62) | +37 −6 |
-| 34 | [#64](https://github.com/craff/pml/pull/64) |  | Charge des threads d'un programme, avec le nom des tâches | `examples/array-sort` (#62) | +169 −13 |
-| 35 | [#65](https://github.com/craff/pml/pull/65) |  | Benchmarks : fold et tri fusion parallèles | `bench/trace` (#64) | +206 −0 |
-| 36 | [#66](https://github.com/craff/pml/pull/66) |  | Les tas mineurs de tous les threads tiennent dans le cache partagé | `bench/parallel-sort` (#65) | +18 −1 |
-| 37 | [#67](https://github.com/craff/pml/pull/67) |  | Les gros tableaux sont alloués dans le tas majeur | `gc/shared-cache` (#66) | +88 −8 |
-| 38 | [#68](https://github.com/craff/pml/pull/68) |  | Retirer les copies de variables inutiles | `gc/big-arrays` (#67) | +1 −0 |
-| 39 | [#70](https://github.com/craff/pml/pull/70) |  | Littéraux pour les caractères et les chaînes | `compiler/unused-copies` (#68) | +247 −15 |
-| 40 | [#71](https://github.com/craff/pml/pull/71) |  | Tableaux remplis après leur création : concat et sub en PML | `lib/strings` (#70) | +441 −23 |
-| 41 | [#72](https://github.com/craff/pml/pull/72) |  | Écrire dans un tableau sans test à chaque tour | `lib/array-new` (#71) | +325 −22 |
-| 42 | [#73](https://github.com/craff/pml/pull/73) |  | Vectoriser les boucles sur les tableaux | `compiler/resolve` (#72) | +5 −1 |
-| 43 | [#74](https://github.com/craff/pml/pull/74) |  | Copier dans un tableau existant : array_blit | `compiler/vectorize` (#73) | +56 −32 |
-| 44 | [#75](https://github.com/craff/pml/pull/75) |  | Une case écrite plusieurs fois n'est qu'une fois dans la liste du GC mineur | `lib/array-blit` (#74) | +91 −5 |
-| 45 | [#76](https://github.com/craff/pml/pull/76) |  | Pas de recherche de cycle à l'ajout d'un tableau littéral | `gc/written-fields` (#75) | +16 −9 |
-| 46 | [#77](https://github.com/craff/pml/pull/77) |  | Fusion de deux tableaux dans un tableau non initialisé | `kernel/array-cycle` (#76) | +149 −19 |
-| 47 | [#79](https://github.com/craff/pml/pull/79) |  | Morceaux de tableaux, modifiables séparément | `bench/merge-new` (#77) | +600 −116 |
-| 48 | [#80](https://github.com/craff/pml/pull/80) |  | Mises à jour en place dans une tâche | `lib/array-split` (#79) | +133 −12 |
-| 49 | [#81](https://github.com/craff/pml/pull/81) |  | Fusion parallèle de tableaux | `compiler/task-update` (#80) | +230 −8 |
-| 50 | [#82](https://github.com/craff/pml/pull/82) |  | Ne pas passer les arguments inutilisés | `bench/parallel-merge` (#81) | +49 −5 |
-| 51 | [#85](https://github.com/craff/pml/pull/85) |  | Note sur la variance | `compiler/unused-args` (#82) | +15 −0 |
-| 52 | [#87](https://github.com/craff/pml/pull/87) |  | Découpage de compile.ml et de runtime.c | `doc/variance` (#85) | +4883 −4864 |
-| 53 | [#88](https://github.com/craff/pml/pull/88) |  | GC mineur : promouvoir tout de suite quand beaucoup de blocs survivent | `compiler/split` (#87) | +61 −12 |
-| 54 | [#89](https://github.com/craff/pml/pull/89) |  | Benchmarks : tri fusion de listes en place | `gc/promote-early` (#88) | +170 −0 |
-| 55 | [#90](https://github.com/craff/pml/pull/90) |  | Benchmarks : tri de listes comparé à OCaml | `bench/sort-in-place` (#89) | +164 −0 |
-| 56 | [#91](https://github.com/craff/pml/pull/91) |  | Mise à jour d'un bloc du tas mineur d'un autre thread | `bench/list-sort` (#90) | +10 −2 |
-| 57 | [#92](https://github.com/craff/pml/pull/92) |  | update young r t | `fix/foreign-update` (#91) | +211 −14 |
-| 58 | [#93](https://github.com/craff/pml/pull/93) |  | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |
-| 59 | [#94](https://github.com/craff/pml/pull/94) |  | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +607 −17 |
-| 60 | [#95](https://github.com/craff/pml/pull/95) |  | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
-| 61 | [#96](https://github.com/craff/pml/pull/96) |  | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
-| 62 | [#97](https://github.com/craff/pml/pull/97) |  | Annotations sur le code produit | `lib/sized64` (#96) | +380 −85 |
-| 63 | [#98](https://github.com/craff/pml/pull/98) |  | Parallel programs in the comparison, with OCaml 5 and C | `compiler/annotations` (#97) | +533 −47 |
-| 64 | [#99](https://github.com/craff/pml/pull/99) |  | The minor heap is doubled when the collections cost too much | `bench/compare-parallel` (#98) | +12 −33 |
-| 65 | [#100](https://github.com/craff/pml/pull/100) |  | One bounds test for each index in fannkuch | `gc/heap-growth` (#99) | +12 −4 |
-| 66 | [#101](https://github.com/craff/pml/pull/101) |  | The operations on arrays are copied at each application | `bench/fannkuch-bounds` (#100) | +98 −17 |
-| 67 | [#102](https://github.com/craff/pml/pull/102) |  | Parallel programs of Sandmark, and arrays without bounds tests | `compiler/array-copies` (#101) | +588 −1 |
-| 68 | [#103](https://github.com/craff/pml/pull/103) |  | Higher order functions are copied at each application | `bench/sandmark` (#102) | +324 −69 |
-| 69 | [#104](https://github.com/craff/pml/pull/104) |  | Matrices in a single array, which change in place | `compiler/hof-copies` (#103) | +345 −22 |
-| 70 | [#105](https://github.com/craff/pml/pull/105) |  | A function given as an argument does not read its variables after the call | `lib/matrix` (#104) | +262 −54 |
-| 71 | [#106](https://github.com/craff/pml/pull/106) |  | Pairs and constructors are returned in registers when they are only read | `compiler/local-closures` (#105) | +354 −57 |
-| 72 | [#107](https://github.com/craff/pml/pull/107) |  | update dans un arbre : quels champs du nœud sont relus | `compiler/unboxed-results` (#106) | +259 −17 |
-| 73 | [#108](https://github.com/craff/pml/pull/108) |  | Écritures en place moins chères | `compiler/nested-fields` (#107) | +8 −2 |
-| 74 | [#109](https://github.com/craff/pml/pull/109) |  | bench : arbre rouge-noir qui réutilise ses nœuds | `compiler/cheap-writes` (#108) | +113 −0 |
-| 75 | [#110](https://github.com/craff/pml/pull/110) |  | update : valeurs cachées dans un tableau ou une application partielle | `bench/rbtree-place` (#109) | +235 −21 |
-| 76 | [#112](https://github.com/craff/pml/pull/112) |  | The old record of an update is used, and captured by the closures | `compiler/hidden-aliases` (#110) | +79 −10 |
-| 77 | [#113](https://github.com/craff/pml/pull/113) |  | Eight numbers in registers instead of four | `compiler/old-record` (#112) | +7 −7 |
-| 78 | [#114](https://github.com/craff/pml/pull/114) | ✅ merge | Floating point numbers: float32 and float64 | `compiler/more-registers` (#113) | +1014 −28 |
-| 79 | [#115](https://github.com/craff/pml/pull/115) | ✅ merge | Operations on the bits of the machine integers | `float/types` (#114) | +138 −2 |
-| 80 | [#116](https://github.com/craff/pml/pull/116) |  | Floating point numbers from and to strings | `int/bits` (#115) | +1200 −0 |
-| 81 | [#117](https://github.com/craff/pml/pull/117) |  | bench: the parallel programs of Sandmark with floating point numbers | `float/strings` (#116) | +409 −24 |
-| 82 | [#118](https://github.com/craff/pml/pull/118) |  | Un fil sans tâche attend un peu avant de s'endormir | `bench/sandmark-floats` (#117) | +31 −4 |
-| 83 | [#119](https://github.com/craff/pml/pull/119) |  | par_fold : compteur entier machine | `runtime/spin` (#118) | +8 −8 |
-| 84 | [#121](https://github.com/craff/pml/pull/121) |  | Résultat faux avec un seul fil : lire l'en-tête de la dernière copie d'un bloc | `bench/par-fold-counter` (#119) | +43 −21 |
-| 85 | [#122](https://github.com/craff/pml/pull/122) | ✅ merge | Flottants : axiomes, et l'erreur d'une addition est un flottant | `fix/moved-headers` (#121) | +987 −3 |
-| 86 | [#123](https://github.com/craff/pml/pull/123) |  | Fast2Sum et 2Sum, avec leur preuve | `float/axioms` (#122) | +651 −2 |
-| 87 | [#124](https://github.com/craff/pml/pull/124) |  | LU parallèle = LU séquentielle, au bit près | `float/two-sum` (#123) | +472 −17 |
-| 88 | [#125](https://github.com/craff/pml/pull/125) |  | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +809 −1 |
-| 89 | [#126](https://github.com/craff/pml/pull/126) |  | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +486 −34 |
-| 90 | [#127](https://github.com/craff/pml/pull/127) |  | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +509 −0 |
-| 91 | [#132](https://github.com/craff/pml/pull/132) |  | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +308 −54 |
-| 92 | [#134](https://github.com/craff/pml/pull/134) |  | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +560 −329 |
-| 93 | [#135](https://github.com/craff/pml/pull/135) | 👀 look first | Parts of arrays for all the types of indexes, and a sound join | `lib/blit-indexes` (#134) | +409 −359 |
-| 94 | [#136](https://github.com/craff/pml/pull/136) |  | array_ops for all the types of indexes, with proofs | `lib/part-indexes` (#135) | +163 −78 |
-| 95 | [#137](https://github.com/craff/pml/pull/137) |  | Example: an error is a continuation that receives a proof | `lib/array-ops-indexes` (#136) | +73 −0 |
-| 96 | [#138](https://github.com/craff/pml/pull/138) |  | Errors by continuations: array_concat and array_sub | `examples/product` (#137) | +94 −42 |
-| 97 | [#139](https://github.com/craff/pml/pull/139) |  | save does not copy the stack when the continuation is not used after its end | `lib/errors` (#138) | +174 −16 |
-| 98 | [#141](https://github.com/craff/pml/pull/141) |  | Benchmarks with tasks that are different | `compiler/save-in-place` (#139) | +364 −8 |
-| 99 | [#142](https://github.com/craff/pml/pull/142) |  | The compiled programs on macOS and FreeBSD | `bench/mixed-tasks` (#141) | +77 −24 |
-| 100 | [#143](https://github.com/craff/pml/pull/143) |  | Compile for another system | `runtime/unix` (#142) | +94 −14 |
-| 101 | [#144](https://github.com/craff/pml/pull/144) |  | The compiled programs on Windows | `compiler/cross` (#143) | +352 −207 |
-| 102 | [#149](https://github.com/craff/pml/pull/149) |  | Parallel programs: larger minor heaps, and the time spent waiting | `runtime/windows` (#144) | +41 −20 |
-| 103 | [#150](https://github.com/craff/pml/pull/150) |  | Benchmarks in C: two mallocs for all the programs | `gc/heap-limit` (#149) | +11 −8 |
-| 104 | [#151](https://github.com/craff/pml/pull/151) |  | Option --axioms: the axioms that each value uses | `bench/two-mallocs` (#150) | +48 −1 |
-| 105 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
-| 106 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
-| 107 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
-| 108 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
-| 109 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
-| 110 | [#157](https://github.com/craff/pml/pull/157) |  | Patterns inside patterns | `fix/array-of-all-indexes` (#155) | +348 −0 |
-| 111 | [#158](https://github.com/craff/pml/pull/158) |  | try … with … | `syntax/deep-patterns` (#157) | +46 −6 |
-| 112 | [#160](https://github.com/craff/pml/pull/160) |  | An array constant needs an index for each element | `syntax/try` (#158) | +21 −0 |
-| 113 | [#161](https://github.com/craff/pml/pull/161) |  | float32 constants: the small ones in the middle of two numbers | `fix/array-constants` (#160) | +9 −3 |
+| 12 | [#162](https://github.com/craff/pml/pull/162) | 👀 look first | Recursive types which are not monotone: three proofs of false | `master` | +99 −25 |
+| 13 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
+| 14 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
+| 15 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
+| 16 | [#44](https://github.com/craff/pml/pull/44) | ✅ merge | Efface les appels sans effet dont le résultat ne sert pas | `compiler/erase` (#43) | +154 −11 |
+| 17 | [#46](https://github.com/craff/pml/pull/46) | ✅ merge | Entiers machine : uint64 dans le noyau et l'interprète | `compiler/pure-calls` (#44) | +635 −19 |
+| 18 | [#47](https://github.com/craff/pml/pull/47) | ✅ merge | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
+| 19 | [#48](https://github.com/craff/pml/pull/48) | ✅ merge | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
+| 20 | [#49](https://github.com/craff/pml/pull/49) | ✅ merge | Champs bruts pour les entiers machine | `compiler/header` (#48) | +333 −66 |
+| 21 | [#50](https://github.com/craff/pml/pull/50) |  | Arguments et résultats bruts pour les entiers machine | `compiler/raw-fields` (#49) | +260 −97 |
+| 22 | [#51](https://github.com/craff/pml/pull/51) |  | Entiers bruts dans le code polymorphe : deux registres et un masque | `compiler/raw-args` (#50) | +624 −238 |
+| 23 | [#52](https://github.com/craff/pml/pull/52) |  | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
+| 24 | [#53](https://github.com/craff/pml/pull/53) |  | Petits champs dans l'entête des blocs | `int/sizes` (#52) | +351 −71 |
+| 25 | [#54](https://github.com/craff/pml/pull/54) |  | repr dans l'entête pour les listes et les arbres polymorphes | `compiler/small-fields` (#53) | +393 −99 |
+| 26 | [#55](https://github.com/craff/pml/pull/55) | ✅ merge | Tableaux dans le noyau et l'interprète | `compiler/repr` (#54) | +442 −22 |
+| 27 | [#56](https://github.com/craff/pml/pull/56) |  | Compilation des tableaux | `int/arrays` (#55) | +929 −16 |
+| 28 | [#57](https://github.com/craff/pml/pull/57) |  | Recherche dichotomique et maximum dans les tableaux, prouvés | `compiler/arrays` (#56) | +518 −0 |
+| 29 | [#58](https://github.com/craff/pml/pull/58) |  | Type des index en paramètre des tableaux | `examples/arrays` (#57) | +711 −260 |
+| 30 | [#59](https://github.com/craff/pml/pull/59) |  | Continuation appelée par une fonction qui n'alloue pas | `int/array-index` (#58) | +8 −1 |
+| 31 | [#60](https://github.com/craff/pml/pull/60) |  | Adresses de champs gardées pendant un appel | `fix/restore-allocation` (#59) | +91 −17 |
+| 32 | [#61](https://github.com/craff/pml/pull/61) |  | Mise à jour des tableaux en place | `fix/derived-addresses` (#60) | +165 −30 |
+| 33 | [#62](https://github.com/craff/pml/pull/62) |  | Tri stable des tableaux, prouvé | `compiler/array-update` (#61) | +1531 −56 |
+| 34 | [#63](https://github.com/craff/pml/pull/63) |  | Échec d'une preuve en temps exponentiel | `examples/array-sort` (#62) | +37 −6 |
+| 35 | [#64](https://github.com/craff/pml/pull/64) |  | Charge des threads d'un programme, avec le nom des tâches | `examples/array-sort` (#62) | +169 −13 |
+| 36 | [#65](https://github.com/craff/pml/pull/65) |  | Benchmarks : fold et tri fusion parallèles | `bench/trace` (#64) | +206 −0 |
+| 37 | [#66](https://github.com/craff/pml/pull/66) |  | Les tas mineurs de tous les threads tiennent dans le cache partagé | `bench/parallel-sort` (#65) | +18 −1 |
+| 38 | [#67](https://github.com/craff/pml/pull/67) |  | Les gros tableaux sont alloués dans le tas majeur | `gc/shared-cache` (#66) | +88 −8 |
+| 39 | [#68](https://github.com/craff/pml/pull/68) |  | Retirer les copies de variables inutiles | `gc/big-arrays` (#67) | +1 −0 |
+| 40 | [#70](https://github.com/craff/pml/pull/70) |  | Littéraux pour les caractères et les chaînes | `compiler/unused-copies` (#68) | +247 −15 |
+| 41 | [#71](https://github.com/craff/pml/pull/71) |  | Tableaux remplis après leur création : concat et sub en PML | `lib/strings` (#70) | +441 −23 |
+| 42 | [#72](https://github.com/craff/pml/pull/72) |  | Écrire dans un tableau sans test à chaque tour | `lib/array-new` (#71) | +325 −22 |
+| 43 | [#73](https://github.com/craff/pml/pull/73) |  | Vectoriser les boucles sur les tableaux | `compiler/resolve` (#72) | +5 −1 |
+| 44 | [#74](https://github.com/craff/pml/pull/74) |  | Copier dans un tableau existant : array_blit | `compiler/vectorize` (#73) | +56 −32 |
+| 45 | [#75](https://github.com/craff/pml/pull/75) |  | Une case écrite plusieurs fois n'est qu'une fois dans la liste du GC mineur | `lib/array-blit` (#74) | +91 −5 |
+| 46 | [#76](https://github.com/craff/pml/pull/76) |  | Pas de recherche de cycle à l'ajout d'un tableau littéral | `gc/written-fields` (#75) | +16 −9 |
+| 47 | [#77](https://github.com/craff/pml/pull/77) |  | Fusion de deux tableaux dans un tableau non initialisé | `kernel/array-cycle` (#76) | +149 −19 |
+| 48 | [#79](https://github.com/craff/pml/pull/79) |  | Morceaux de tableaux, modifiables séparément | `bench/merge-new` (#77) | +600 −116 |
+| 49 | [#80](https://github.com/craff/pml/pull/80) |  | Mises à jour en place dans une tâche | `lib/array-split` (#79) | +133 −12 |
+| 50 | [#81](https://github.com/craff/pml/pull/81) |  | Fusion parallèle de tableaux | `compiler/task-update` (#80) | +230 −8 |
+| 51 | [#82](https://github.com/craff/pml/pull/82) |  | Ne pas passer les arguments inutilisés | `bench/parallel-merge` (#81) | +49 −5 |
+| 52 | [#85](https://github.com/craff/pml/pull/85) |  | Note sur la variance | `compiler/unused-args` (#82) | +15 −0 |
+| 53 | [#87](https://github.com/craff/pml/pull/87) |  | Découpage de compile.ml et de runtime.c | `doc/variance` (#85) | +4883 −4864 |
+| 54 | [#88](https://github.com/craff/pml/pull/88) |  | GC mineur : promouvoir tout de suite quand beaucoup de blocs survivent | `compiler/split` (#87) | +61 −12 |
+| 55 | [#89](https://github.com/craff/pml/pull/89) |  | Benchmarks : tri fusion de listes en place | `gc/promote-early` (#88) | +170 −0 |
+| 56 | [#90](https://github.com/craff/pml/pull/90) |  | Benchmarks : tri de listes comparé à OCaml | `bench/sort-in-place` (#89) | +164 −0 |
+| 57 | [#91](https://github.com/craff/pml/pull/91) |  | Mise à jour d'un bloc du tas mineur d'un autre thread | `bench/list-sort` (#90) | +10 −2 |
+| 58 | [#92](https://github.com/craff/pml/pull/92) |  | update young r t | `fix/foreign-update` (#91) | +211 −14 |
+| 59 | [#93](https://github.com/craff/pml/pull/93) |  | Appels terminaux modulo constructeur | `compiler/update-young` (#92) | +367 −37 |
+| 60 | [#94](https://github.com/craff/pml/pull/94) |  | Benchmarks en PML, OCaml et C | `compiler/tail-mod-cons` (#93) | +607 −17 |
+| 61 | [#95](https://github.com/craff/pml/pull/95) |  | Valeurs calculées à la compilation | `bench/with-c` (#94) | +498 −81 |
+| 62 | [#96](https://github.com/craff/pml/pull/96) |  | Récursion sur les entiers machine | `compiler/constants` (#95) | +133 −90 |
+| 63 | [#97](https://github.com/craff/pml/pull/97) |  | Annotations sur le code produit | `lib/sized64` (#96) | +380 −85 |
+| 64 | [#98](https://github.com/craff/pml/pull/98) |  | Parallel programs in the comparison, with OCaml 5 and C | `compiler/annotations` (#97) | +533 −47 |
+| 65 | [#99](https://github.com/craff/pml/pull/99) |  | The minor heap is doubled when the collections cost too much | `bench/compare-parallel` (#98) | +12 −33 |
+| 66 | [#100](https://github.com/craff/pml/pull/100) |  | One bounds test for each index in fannkuch | `gc/heap-growth` (#99) | +12 −4 |
+| 67 | [#101](https://github.com/craff/pml/pull/101) |  | The operations on arrays are copied at each application | `bench/fannkuch-bounds` (#100) | +98 −17 |
+| 68 | [#102](https://github.com/craff/pml/pull/102) |  | Parallel programs of Sandmark, and arrays without bounds tests | `compiler/array-copies` (#101) | +588 −1 |
+| 69 | [#103](https://github.com/craff/pml/pull/103) |  | Higher order functions are copied at each application | `bench/sandmark` (#102) | +324 −69 |
+| 70 | [#104](https://github.com/craff/pml/pull/104) |  | Matrices in a single array, which change in place | `compiler/hof-copies` (#103) | +345 −22 |
+| 71 | [#105](https://github.com/craff/pml/pull/105) |  | A function given as an argument does not read its variables after the call | `lib/matrix` (#104) | +262 −54 |
+| 72 | [#106](https://github.com/craff/pml/pull/106) |  | Pairs and constructors are returned in registers when they are only read | `compiler/local-closures` (#105) | +354 −57 |
+| 73 | [#107](https://github.com/craff/pml/pull/107) |  | update dans un arbre : quels champs du nœud sont relus | `compiler/unboxed-results` (#106) | +259 −17 |
+| 74 | [#108](https://github.com/craff/pml/pull/108) |  | Écritures en place moins chères | `compiler/nested-fields` (#107) | +8 −2 |
+| 75 | [#109](https://github.com/craff/pml/pull/109) |  | bench : arbre rouge-noir qui réutilise ses nœuds | `compiler/cheap-writes` (#108) | +113 −0 |
+| 76 | [#110](https://github.com/craff/pml/pull/110) |  | update : valeurs cachées dans un tableau ou une application partielle | `bench/rbtree-place` (#109) | +235 −21 |
+| 77 | [#112](https://github.com/craff/pml/pull/112) |  | The old record of an update is used, and captured by the closures | `compiler/hidden-aliases` (#110) | +79 −10 |
+| 78 | [#113](https://github.com/craff/pml/pull/113) |  | Eight numbers in registers instead of four | `compiler/old-record` (#112) | +7 −7 |
+| 79 | [#114](https://github.com/craff/pml/pull/114) | ✅ merge | Floating point numbers: float32 and float64 | `compiler/more-registers` (#113) | +1014 −28 |
+| 80 | [#115](https://github.com/craff/pml/pull/115) | ✅ merge | Operations on the bits of the machine integers | `float/types` (#114) | +138 −2 |
+| 81 | [#116](https://github.com/craff/pml/pull/116) |  | Floating point numbers from and to strings | `int/bits` (#115) | +1200 −0 |
+| 82 | [#117](https://github.com/craff/pml/pull/117) |  | bench: the parallel programs of Sandmark with floating point numbers | `float/strings` (#116) | +409 −24 |
+| 83 | [#118](https://github.com/craff/pml/pull/118) |  | Un fil sans tâche attend un peu avant de s'endormir | `bench/sandmark-floats` (#117) | +31 −4 |
+| 84 | [#119](https://github.com/craff/pml/pull/119) |  | par_fold : compteur entier machine | `runtime/spin` (#118) | +8 −8 |
+| 85 | [#121](https://github.com/craff/pml/pull/121) |  | Résultat faux avec un seul fil : lire l'en-tête de la dernière copie d'un bloc | `bench/par-fold-counter` (#119) | +43 −21 |
+| 86 | [#122](https://github.com/craff/pml/pull/122) | ✅ merge | Flottants : axiomes, et l'erreur d'une addition est un flottant | `fix/moved-headers` (#121) | +987 −3 |
+| 87 | [#123](https://github.com/craff/pml/pull/123) |  | Fast2Sum et 2Sum, avec leur preuve | `float/axioms` (#122) | +651 −2 |
+| 88 | [#124](https://github.com/craff/pml/pull/124) |  | LU parallèle = LU séquentielle, au bit près | `float/two-sum` (#123) | +472 −17 |
+| 89 | [#125](https://github.com/craff/pml/pull/125) |  | Sommes de flottants : somme simple et somme compensée, avec leur erreur | `proofs/matrix-change` (#124) | +809 −1 |
+| 90 | [#126](https://github.com/craff/pml/pull/126) |  | Produit scalaire et produit matrice × vecteur, avec leur erreur | `float/sums` (#125) | +486 −34 |
+| 91 | [#127](https://github.com/craff/pml/pull/127) |  | LU : ce que le programme calcule, et son erreur | `float/dot-product` (#126) | +509 −0 |
+| 92 | [#132](https://github.com/craff/pml/pull/132) |  | Benchmarks : le même travail en C, cinq programmes de plus, temps sous les barres | `float/lu-error` (#127) | +308 −54 |
+| 93 | [#134](https://github.com/craff/pml/pull/134) |  | Copie, extraction et concaténation de tableaux pour tous les types d'index | `bench/more-c` (#132) | +560 −329 |
+| 94 | [#135](https://github.com/craff/pml/pull/135) | 👀 look first | Parts of arrays for all the types of indexes, and a sound join | `lib/blit-indexes` (#134) | +409 −359 |
+| 95 | [#136](https://github.com/craff/pml/pull/136) |  | array_ops for all the types of indexes, with proofs | `lib/part-indexes` (#135) | +163 −78 |
+| 96 | [#137](https://github.com/craff/pml/pull/137) |  | Example: an error is a continuation that receives a proof | `lib/array-ops-indexes` (#136) | +73 −0 |
+| 97 | [#138](https://github.com/craff/pml/pull/138) |  | Errors by continuations: array_concat and array_sub | `examples/product` (#137) | +94 −42 |
+| 98 | [#139](https://github.com/craff/pml/pull/139) |  | save does not copy the stack when the continuation is not used after its end | `lib/errors` (#138) | +174 −16 |
+| 99 | [#141](https://github.com/craff/pml/pull/141) |  | Benchmarks with tasks that are different | `compiler/save-in-place` (#139) | +364 −8 |
+| 100 | [#142](https://github.com/craff/pml/pull/142) |  | The compiled programs on macOS and FreeBSD | `bench/mixed-tasks` (#141) | +77 −24 |
+| 101 | [#143](https://github.com/craff/pml/pull/143) |  | Compile for another system | `runtime/unix` (#142) | +94 −14 |
+| 102 | [#144](https://github.com/craff/pml/pull/144) |  | The compiled programs on Windows | `compiler/cross` (#143) | +352 −207 |
+| 103 | [#149](https://github.com/craff/pml/pull/149) |  | Parallel programs: larger minor heaps, and the time spent waiting | `runtime/windows` (#144) | +41 −20 |
+| 104 | [#150](https://github.com/craff/pml/pull/150) |  | Benchmarks in C: two mallocs for all the programs | `gc/heap-limit` (#149) | +11 −8 |
+| 105 | [#151](https://github.com/craff/pml/pull/151) |  | Option --axioms: the axioms that each value uses | `bench/two-mallocs` (#150) | +48 −1 |
+| 106 | [#153](https://github.com/craff/pml/pull/153) |  | The program does not write in a constant given to a variable | `compiler/axioms` (#151) | +13 −0 |
+| 107 | [#152](https://github.com/craff/pml/pull/152) |  | A call which reads the clock is not erased | `fix/constant-update` (#153) | +10 −5 |
+| 108 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
+| 109 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
+| 110 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
+| 111 | [#157](https://github.com/craff/pml/pull/157) |  | Patterns inside patterns | `fix/array-of-all-indexes` (#155) | +348 −0 |
+| 112 | [#158](https://github.com/craff/pml/pull/158) |  | try … with … | `syntax/deep-patterns` (#157) | +46 −6 |
+| 113 | [#160](https://github.com/craff/pml/pull/160) |  | An array constant needs an index for each element | `syntax/try` (#158) | +21 −0 |
+| 114 | [#161](https://github.com/craff/pml/pull/161) |  | float32 constants: the small ones in the middle of two numbers | `fix/array-constants` (#160) | +9 −3 |
 
 ## Reviews
 
@@ -146,6 +147,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#146** 👀 look first: touches the typing rule of `check u for t`: `u` must be total. Two lines in `typing.ml`.
 - **#147** 👀 look first: `try_eval` with the clock, and the size-change criterion (#148 is inside).
 - **#159** 👀 look first: the kernel forgot a condition on a unification variable, which proved false without any axiom. 24 lines are removed; do you remember why they were there (issue #48)?
+- **#162** 👀 look first: three more proofs of false, with recursive types at the left of an arrow. Read `eq_body` (compare.ml), the 4 `Variance.monotone` (typing.ml), then `analyse` (variance.ml).
 
 ## Branches to delete
 

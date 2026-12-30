@@ -11,10 +11,10 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 
 ### `check u for t` est `t` dans l'égalité syntaxique
 <!-- src/kernel/compare.ml | (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *) | | (_             , Repl(t2,_)    ) -> eq_expr e1 t2 -->
-[`src/kernel/compare.ml`, lines 347 to 349](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L347-L349)
+[`src/kernel/compare.ml`, lines 353 to 355](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L353-L355)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
-[`src/kernel/typing.ml`, lines 2489 to 2508](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2489-L2508)
+[`src/kernel/typing.ml`, lines 2488 to 2507](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2488-L2507)
 `u` doit être total. Relire aussi la condition de pureté de `delim`, absente de la thèse.
 
 ### `try_eval` dans le pool
@@ -25,9 +25,17 @@ d'un terme non typé.
 
 ### Variable d'unification et occur-check (#159)
 <!-- src/kernel/compare.ml | | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 -> | if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true) -->
-[`src/kernel/compare.ml`, lines 224 to 227](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L224-L227)
+[`src/kernel/compare.ml`, lines 230 to 233](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L230-L233)
 Le code qui retirait une condition contenant la variable est supprimé : il prouvait faux. Te souviens-tu du cas de
 l'issue #48 qui en avait besoin ?
+
+### Types récursifs qui ne sont pas croissants (#162)
+<!-- src/kernel/compare.ml | (* the bodies of two recursive types: an inclusion is not enough if they are not monotone *) | if Variance.monotone b2 then eq_bndr s b1 b2 else ieq_bndr b1 b2 in -->
+[`src/kernel/compare.ml`, lines 103 to 105](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L103-L105)
+De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le seul endroit où cette hypothèse était oubliée ?
+
+**Conclusion de la dernière review** (batch5) sur les doutes ci-dessous : un argument, mais pas une preuve complète, dit que
+les règles sont correctes, sauf celles qui sont corrigées par #162, et `delim` (question ouverte dans `PROJECT.md`).
 
 ## 2. Équivalence et unification
 
@@ -47,7 +55,7 @@ Thèse 6.2 et figure 6.5 : ∀ à droite, et ∃ à gauche juste après, demande
 
 ### Application forte
 <!-- src/kernel/typing.ml | (* it we are not checking for a total application, we | if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2) -->
-[`src/kernel/typing.ml`, lines 2325 to 2342](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2325-L2342)
+[`src/kernel/typing.ml`, lines 2324 to 2341](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2324-L2341)
 Thèse, lemme 5.3.8 : l'argument doit être équivalent à une valeur. Ici, l'absence de `CallCC` suffit, même si l'argument peut boucler.
 L'argument est évalué avant la fonction, donc cela me paraît correct. À confirmer, avec les flèches `lazy`.
 
@@ -96,7 +104,7 @@ L'instance de départ est exacte, donc la correction ne dépend pas de la polari
 
 ### Relations entre les ordinaux d'un schéma
 <!-- src/kernel/typing.ml | and get_relat  : ordi array -> (int * int) list = | !l -->
-[`src/kernel/typing.ml`, lines 1674 to 1691](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1674-L1691)
+[`src/kernel/typing.ml`, lines 1674 to 1690](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1674-L1690)
 Donne les o_i < o_j supposés dans la preuve du schéma ; ils ne sont pas revérifiés au premier usage.
 Le cas `Succ` donnerait la relation à l'envers (o+1 < o). Je crois qu'il n'arrive jamais : à supprimer ou à justifier.
 
@@ -130,7 +138,7 @@ Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acc
 
 ### Mot-clé `axiom`
 <!-- src/kernel/typing.ml | | Hint({elt = Axiom; _},u) -> | let (_,_,r) = type_term ctx u (strip c) in r -->
-[`src/kernel/typing.ml`, lines 2540 to 2546](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2540-L2546)
+[`src/kernel/typing.ml`, lines 2539 to 2545](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2539-L2545)
 Admet toute équation du type, y compris une hypothèse d'appartenance t∈a, qui n'est pas qu'une équation.
 Question : l’utilisateur peut-il savoir qu’un théorème dépend d’un axiome ? Je n’ai pas cherché.
 

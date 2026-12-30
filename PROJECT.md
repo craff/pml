@@ -35,6 +35,29 @@ an `option`. What `fail` receives is the proof of the reason. The example is
   after an error. Is this enough?
 - It can not leave a task of `parallel`: there, the error must be a value.
 
+## Open question of the kernel: `delim`
+
+**A proof of false remains** (30 December, found by the review). `delim { t }` is total when the type of `t` is
+pure. But its value may be a function `⇒` that keeps a continuation of the `delim`, hidden by a second `delim`
+inside of it. When this function is called, the first `delim` gives its value again, and another one:
+
+```
+type em = [ L of nat ; R of nat → ∀x:ο, x ]
+val exm : {} → em = fun u { save k { R[fun n { restore k L[n] }] } }         // the excluded middle
+val g : ∀y∈em, is_r y ≡ false = fun y { delim { case y { L[n] → {} | R[c] → c 3 } } }
+type pack = ∃a:ο, ∃h:ι, { v : a ; h : h∈(a ⇒ bool) ; p : ∀y∈a, h y ≡ false }
+val p : {} ⇒ pack = fun u { delim { let x = exm {}; { v = x, h = is_r, p = g } } }
+```
+
+`r.h r.v` is `true`, and `r.p r.v` proves that it is `false`. The three ways to correct it:
+
+1. the type of a `delim` contains no function, no `∀` or `∃` on a type, and no abstract type: only data. This is
+   simple, but `option⟨a⟩` with an unknown `a` is refused, and `tests/exception.pml` and `tests/infinite.pml` need it;
+2. the same, with a condition on the abstract types: "`a` is data", given as an argument (as `indexes⟨i⟩`), or checked where
+   `a` is chosen;
+3. refuse the second `delim`: a variable whose type is classical (`→`) is not allowed below a function `⇒` when it comes from
+   the outside. The effect is then in the closure, and not only in the calls.
+
 ## 1. Calling C
 
 The design, with examples, is in [C_INTERFACE.md](C_INTERFACE.md).

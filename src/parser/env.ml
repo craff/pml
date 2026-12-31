@@ -163,6 +163,11 @@ let mod_time : string -> float = fun fname ->
 let more_recent source target =
   mod_time source > mod_time target
 
+(** The current file depends on this test of the system. *)
+let add_test name = match !parents with
+  | []     -> ()
+  | dep::_ -> dep := System.test name :: !dep
+
 let start fn =
   parents := ref [] :: !parents
 
@@ -180,7 +185,8 @@ let find_module : string list -> string = fun ps ->
   find_file fn
 
 let check_deps deps cfn ch =
-  if List.exists (fun source ->
+  let (tests, deps) = List.partition (fun d -> d.[0] = '#') deps in
+  if List.exists System.has_changed tests || List.exists (fun source ->
          let source = find_file source in
          let dfn = Filename.chop_suffix source ".pml" ^ ".pmi" in
          more_recent source cfn ||
@@ -206,7 +212,7 @@ let load_infix : string -> unit = fun fn ->
 
 (* The flow of a file is needed even if it is not directly included. *)
 let load_flow : string -> unit = fun fn ->
-  if not (Flow_data.loaded fn) then
+  if fn.[0] <> '#' && not (Flow_data.loaded fn) then
     begin
       let ch = open_in (Filename.chop_suffix fn ".pml" ^ ".pmi") in
       let _ = input_value ch in

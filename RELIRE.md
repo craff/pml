@@ -14,7 +14,7 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 [`src/kernel/compare.ml`, lines 353 to 355](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L353-L355)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
-[`src/kernel/typing.ml`, lines 2496 to 2517](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2496-L2517)
+[`src/kernel/typing.ml`, lines 2497 to 2518](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2497-L2518)
 `u` doit être total. Relire aussi la condition de pureté de `delim`, absente de la thèse.
 
 ### `try_eval` dans le pool
@@ -44,7 +44,7 @@ Les variables libres sont les témoins qui restent dans le terme. Est-ce que tou
 
 ### L'effet non déterministe (#165)
 <!-- src/kernel/typing.ml | let strong = Effect.(not (know_present NonDet ctx_u.totality) | && absent NonDet ctx_u.totality) in -->
-[`src/kernel/typing.ml`, lines 2340 to 2342](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2340-L2342)
+[`src/kernel/typing.ml`, lines 2341 to 2343](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2341-L2343)
 L'application forte donne `a ≡ u`. Y a-t-il un autre endroit où une valeur est reliée à un terme évalué ?
 
 ## 2. Équivalence et unification
@@ -65,7 +65,7 @@ Thèse 6.2 et figure 6.5 : ∀ à droite, et ∃ à gauche juste après, demande
 
 ### Application forte
 <!-- src/kernel/typing.ml | (* it we are not checking for a total application, we | if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2) -->
-[`src/kernel/typing.ml`, lines 2330 to 2349](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2330-L2349)
+[`src/kernel/typing.ml`, lines 2331 to 2350](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2331-L2350)
 Thèse, lemme 5.3.8 : l'argument doit être équivalent à une valeur. Ici, l'absence de `CallCC` suffit, même si l'argument peut boucler.
 L'argument est évalué avant la fonction, donc cela me paraît correct. À confirmer, avec les flèches `lazy`.
 
@@ -148,7 +148,7 @@ Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acc
 
 ### Mot-clé `axiom`
 <!-- src/kernel/typing.ml | | Hint({elt = Axiom; _},u) -> | let (_,_,r) = type_term ctx u (strip c) in r -->
-[`src/kernel/typing.ml`, lines 2551 to 2557](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2551-L2557)
+[`src/kernel/typing.ml`, lines 2557 to 2563](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2557-L2563)
 Admet toute équation du type, y compris une hypothèse d'appartenance t∈a, qui n'est pas qu'une équation.
 Question : l’utilisateur peut-il savoir qu’un théorème dépend d’un axiome ? Je n’ai pas cherché.
 

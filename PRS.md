@@ -28,11 +28,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 20 | [#47](https://github.com/craff/pml/pull/47) | ✅ merge | Compiler uint64 | `int/uint64` (#46) | +236 −36 |
 | 21 | [#48](https://github.com/craff/pml/pull/48) | ✅ merge | Tailles et numéro du constructeur dans l'entête | `compiler/uint64` (#47) | +106 −126 |
 | 22 | [#49](https://github.com/craff/pml/pull/49) | ✅ merge | Champs bruts pour les entiers machine | `compiler/header` (#48) | +333 −66 |
-| 23 | [#50](https://github.com/craff/pml/pull/50) |  | Arguments et résultats bruts pour les entiers machine | `compiler/raw-fields` (#49) | +260 −97 |
-| 24 | [#51](https://github.com/craff/pml/pull/51) |  | Entiers bruts dans le code polymorphe : deux registres et un masque | `compiler/raw-args` (#50) | +624 −238 |
-| 25 | [#52](https://github.com/craff/pml/pull/52) |  | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
-| 26 | [#53](https://github.com/craff/pml/pull/53) |  | Petits champs dans l'entête des blocs | `int/sizes` (#52) | +351 −71 |
-| 27 | [#54](https://github.com/craff/pml/pull/54) |  | repr dans l'entête pour les listes et les arbres polymorphes | `compiler/small-fields` (#53) | +393 −99 |
+| 23 | [#50](https://github.com/craff/pml/pull/50) | ✅ merge | Arguments et résultats bruts pour les entiers machine | `compiler/raw-fields` (#49) | +260 −97 |
+| 24 | [#51](https://github.com/craff/pml/pull/51) | ✅ merge | Entiers bruts dans le code polymorphe : deux registres et un masque | `compiler/raw-args` (#50) | +624 −238 |
+| 25 | [#52](https://github.com/craff/pml/pull/52) | ✅ merge | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
+| 26 | [#53](https://github.com/craff/pml/pull/53) | 👀 look first | Petits champs dans l'entête des blocs | `int/sizes` (#52) | +351 −71 |
+| 27 | [#54](https://github.com/craff/pml/pull/54) | ✅ merge | repr dans l'entête pour les listes et les arbres polymorphes | `compiler/small-fields` (#53) | +393 −99 |
 | 28 | [#55](https://github.com/craff/pml/pull/55) | ✅ merge | Tableaux dans le noyau et l'interprète | `compiler/repr` (#54) | +442 −22 |
 | 29 | [#56](https://github.com/craff/pml/pull/56) |  | Compilation des tableaux | `int/arrays` (#55) | +929 −16 |
 | 30 | [#57](https://github.com/craff/pml/pull/57) |  | Recherche dichotomique et maximum dans les tableaux, prouvés | `compiler/arrays` (#56) | +518 −0 |
@@ -118,14 +118,18 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 110 | [#154](https://github.com/craff/pml/pull/154) |  | update: branches of a case analysis, and an error for a call | `fix/clock-calls` (#152) | +24 −2 |
 | 111 | [#156](https://github.com/craff/pml/pull/156) |  | CI: shorter tests | `fix/update-ignored` (#154) | +38 −26 |
 | 112 | [#155](https://github.com/craff/pml/pull/155) |  | Kernel: an array with all the indexes is not empty | `fix/update-ignored` (#154) | +13 −1 |
-| 113 | [#157](https://github.com/craff/pml/pull/157) |  | Patterns inside patterns | `fix/array-of-all-indexes` (#155) | +348 −0 |
+| 113 | [#157](https://github.com/craff/pml/pull/157) |  | Patterns inside patterns | `fix/array-of-all-indexes` (#155) | +349 −1 |
 | 114 | [#158](https://github.com/craff/pml/pull/158) |  | try … with … | `syntax/deep-patterns` (#157) | +46 −6 |
 | 115 | [#160](https://github.com/craff/pml/pull/160) |  | An array constant needs an index for each element | `syntax/try` (#158) | +21 −0 |
 | 116 | [#161](https://github.com/craff/pml/pull/161) |  | float32 constants: the small ones in the middle of two numbers | `fix/array-constants` (#160) | +9 −3 |
 | 117 | [#163](https://github.com/craff/pml/pull/163) | ✅ merge | Compiler: classes of values with the same uses (no longer quadratic) | `fix/float32-constants` (#161) | +196 −119 |
-| 118 | [#165](https://github.com/craff/pml/pull/165) | 👀 look first | Effect of the functions which are not deterministic: ⇒? and →? | `compiler/flow-classes` (#163) | +236 −126 |
+| 118 | [#165](https://github.com/craff/pml/pull/165) | 👀 look first | Effect of the functions which are not deterministic: ⇒ꜝ and →ꜝ | `compiler/flow-classes` (#163) | +240 −126 |
 | 119 | [#167](https://github.com/craff/pml/pull/167) | 👀 look first | try … with … finally … | `syntax/nondeterministic` (#165) | +114 −14 |
 | 120 | [#168](https://github.com/craff/pml/pull/168) | ✅ merge | Compare the flow graph with the evaluation in the CI | `syntax/finally` (#167) | +39 −15 |
+| 121 | [#169](https://github.com/craff/pml/pull/169) | ✅ merge | Small fields: a field of the same name in another record may be large | `compiler/check-flow` (#168) | +26 −1 |
+| 122 | [#170](https://github.com/craff/pml/pull/170) | 👀 look first | Patterns inside patterns in lib and examples | `fix/small-fields` (#169) | +446 −520 |
+| 123 | [#171](https://github.com/craff/pml/pull/171) | 👀 look first | Call functions of C: numbers | `lib/patterns` (#170) | +389 −46 |
+| 124 | [#172](https://github.com/craff/pml/pull/172) | ✅ merge | Opaque types of C, and definitions that depend on the system | `runtime/c-functions` (#171) | +213 −19 |
 
 ## Reviews
 
@@ -137,6 +141,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#47** ✅ merge: Compiles uint64; with the executable of latest, all the operations on 14x14 pairs of extreme values give the same output as the interpreter, with PML_GC=stress, also when the compiler computes no constants in advance. The code of this PR alone was read, not run.
 - **#48** ✅ merge: Puts the sizes and the constructor number in the header; more than 1023 values is refused with a message (read, not run), and 300 constructors stored in lists give the same result as the interpreter in latest.
 - **#49** ✅ merge: Machine integers raw in fields and closures; 63 raw fields work, 64 are refused with a clear message, never silently. A closure with 63 raw variables is refused too, so this limit can be met before the one of 1023 values.
+- **#50** ✅ merge: no defect found.
+- **#51** ✅ merge: no defect found. Its change in runtime.c was not read.
+- **#52** ✅ merge: the checker and the compiled code agree on everything that was tried.
+- **#53** 👀 look first: one defect, corrected by #169: merge both.
+- **#54** ✅ merge: the defect of #53 only. The encoding of the packed fields is written twice.
 - **#55** ✅ merge: Arrays in the kernel and the interpreter. The review proved false twice, with an array of 2^64 elements and with a constant whose indexes overflow: corrected in #155 and #160. The other laws were read, and no other contradiction was found.
 - **#111** ✅ merge: Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
 - **#114** ✅ merge: Types float32 and float64: about 1800 random operations at extreme values give the same result in the kernel and in the compiled code. A small float32 constant could be rounded twice: corrected in #161.
@@ -156,10 +165,14 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#162** 👀 look first: three more proofs of false, with recursive types at the left of an arrow. Read `eq_body` (compare.ml), the 4 `Variance.monotone` (typing.ml), then `analyse` (variance.ml).
 - **#163** ✅ merge: the compiler is no longer quadratic, the code is the same.
 - **#164** 👀 look first: the last known proof of false. Three lemmas of examples/cantor_diagonal.pml are removed: they need the hole.
-- **#165** 👀 look first: new syntax: the sign `?` after an arrow. Say if you like it.
+- **#165** 👀 look first: new syntax: the sign `ꜝ` after an arrow. Say if you like it.
 - **#166** ✅ merge: one character: `==` instead of `!=`, constraints between effects were forgotten.
 - **#167** 👀 look first: `try … with … finally …`: read the limits in the text of the PR.
 - **#168** ✅ merge: only a test, except one edge in the flow graph.
+- **#169** ✅ merge: wrong layout of two records with the same names, found by the review.
+- **#170** 👀 look first: only style in lib, but read `patterns.ml`: a variable could take the place of another one.
+- **#171** 👀 look first: functions of C. Read the two lines of `typing.ml`: a value is a strong argument.
+- **#172** ✅ merge: opaque types and `#if`: nothing in the kernel, except a new field in the kinds of numbers.
 
 ## Branches to delete
 

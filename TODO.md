@@ -51,9 +51,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] The other systems: the programs run on Windows (tested with Wine), macOS and FreeBSD, and can be compiled from
       Linux. To do: read the continuous integration on the real systems, then PML itself on Windows.
 - [x] An effect for the results that are unknown, for the clock and for C (#165).
-- [ ] Name a C function in a PML file and call it, without stubs. clang gives its type from the header.
+- [x] Name a C function in a PML file and call it, without stubs (#171: numbers, #172: opaque types).
+- [ ] Arrays given to C: only read, or changed in place. Then strings.
 - [ ] The first example: read a file, on Unix, then on Windows.
-- [ ] A definition that depends on the system.
+- [x] A definition that depends on the system: `#if` (#172).
 - [ ] Sockets, with one interface for Linux, macOS, FreeBSD and Windows from the beginning: `epoll`, `kqueue`,
       completion ports.
 - [ ] A scheduler in PML for the tasks that wait (`examples/scheduler.pml` is a beginning).

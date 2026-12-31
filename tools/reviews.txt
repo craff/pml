@@ -37,3 +37,5 @@
 54 | ok | the defect of #53 only. The encoding of the packed fields is written twice.
 169 | ok | wrong layout of two records with the same names, found by the review.
 170 | look | only style in lib, but read `patterns.ml`: a variable could take the place of another one.
+171 | look | functions of C. Read the two lines of `typing.ml`: a value is a strong argument.
+172 | ok | opaque types and `#if`: nothing in the kernel, except a new field in the kinds of numbers.

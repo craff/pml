@@ -2420,10 +2420,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             let time = List.fold_left (fun t v -> Timed.set t  v.value_clos b)
                          st vs;
             in
-            let equations =
-              if b then ctx.equations else reinsert_vdef vs ctx.equations
-            in
-            ({ ctx with equations = { equations with time } },
+            let equations = { ctx.equations with time } in
+            let equations = if b then equations else reinsert_vdef vs equations in
+            ({ ctx with equations },
              fun () -> Timed.Time.rollback st);
        in
        (try

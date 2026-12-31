@@ -38,9 +38,12 @@ let print_temporal info =
     Option.iter (Output.out "%s %s %s\n%!" (position_of c.node) name) msg
   in
   List.iter print results;
-  let s = Simulate.run info (reuses results) in
-  Output.out "records: %d built, %d in an old block, %d errors, analysis: %.3fs\n%!"
-    s.built s.reused s.errors time
+  match Simulate.run info (reuses results) with
+  | s                               ->
+     Output.out "records: %d built, %d in an old block, %d errors, analysis: %.3fs\n%!"
+       s.built s.reused s.errors time
+  | exception Simulate.C_function f ->
+     Output.out "analysis: %.3fs, not tested because the program calls C: %s\n%!" time f
 
 let compile : Flow_data.edges -> unit = fun edges ->
   match !output with

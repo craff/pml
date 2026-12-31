@@ -878,7 +878,7 @@ let print_llvm :
           let young = match M.find_opt young_key env with
             | Some b when f.fresh = Some x ->
                if not parallel then b else
-                 (* with several threads, [pml_plug] promotes the new block *)
+                 (* with several threads, the block may have been promoted for the other ones *)
                  let w = set "load i64, %s %s" gc (set "getelementptr i64, %s %s, i64 -1" gc v) in
                  set "and i1 %s, %s" b (set "trunc i64 %s to i1" w)
             | _                            -> is_young v

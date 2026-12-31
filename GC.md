@@ -394,6 +394,11 @@ A thread does not have to wait if it can not have seen a copy of another one: it
 find that another thread has copied one of its blocks. A flag in `W`, next to the address of the copy, says it.
 So the threads whose tasks are long do not wait for each other.
 
+**Written fields.** A list which is built from its beginning has a hole in its last block. If a collection moves this
+block to the major heap, the next one is written in it, so a block of the major heap points to a minor heap. This field
+is in a list, for the next collection. Nobody else can reach this block yet. So before a thread gives a value to the other
+ones (the result of a lazy value, a new task), `publish` promotes what these fields contain.
+
 **Updates.** `update r t` writes the record `t` in the block of `r`. The compiler checks
 that the old fields are not read any more, and that only one thread can reach the block.
 The block may have been copied with an older one that contains it, even during a collection

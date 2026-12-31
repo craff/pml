@@ -329,6 +329,22 @@ static NOINLINE val promote(val v) {
   return v;
 }
 
+/* To call before the other threads can see a new value: no block of the major heap that it contains
+   may point to the minor heaps of this thread. */
+static inline void publish(void) {
+  stack *s = &self.fields;
+  if (LIKELY(!s->nb) || world.nb == 1) return;
+  start_copies(&self);
+  /* the block may only be reached when its new field is ready: it is changed after the copies */
+  self.results.nb = 0;
+  for (size_t i = 0; i < s->nb; i += 2)
+    push(&self.results, (word)visit(&self, F(s->data[i])[s->data[i + 1]], 1));
+  visit_blocks(&self, 1);
+  end_copies();
+  for (size_t i = 0; i < s->nb; i += 2) SET(F(s->data[i]) + s->data[i + 1], (val)self.results.data[i / 2]);
+  s->nb = 0;
+}
+
 /* A thread that waits is stopped. The next functions are called with the mutex. */
 static void stop(void) {
   self.stopped = 1;

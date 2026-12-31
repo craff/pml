@@ -18,6 +18,15 @@ let headers es =
 
 let numbered l = List.mapi (fun i k -> (Printf.sprintf "x%d" i, k)) l
 
+(** The arguments of an expression, as they are declared in C. *)
+let typed e =
+  let fn name a = match a with
+    | Number k     -> Printf.sprintf "%s %s" (c_type k) name
+    | Table (k, w) ->
+       let ty = if k.bits = 8 && not k.signed then "char" else c_type k in
+       Printf.sprintf "%s%s *%s" (if w then "" else "const ") ty name in
+  if e.names = [] then [] else List.map2 fn e.names e.args
+
 let code es =
   let bits k = Printf.sprintf "union { uint%d_t n; %s x; }" k.bits (c_type k) in
   let arg (x,a) = match a with
@@ -30,6 +39,8 @@ let code es =
     let call = if e.is_call then
         Printf.sprintf "%s(%s)" e.code (String.concat ", " (List.map arg args))
       else e.code in
+    let locals = String.concat "" (List.map2 (fun d x -> Printf.sprintf "%s = %s; " d (arg x)) (typed e)
+                                     (if e.names = [] then [] else args)) in
     let (call, result) = match e.res with
       | None                 -> (call, "0")
       | Some k when k.float  ->
@@ -47,7 +58,7 @@ let code es =
     let params = if args = [] then "void" else
       String.concat ", " (List.map (fun (x,a) ->
         (match a with Number _ -> "uint64_t " | Table _ -> "void *") ^ x) args) in
-    Printf.sprintf "__attribute__((noinline)) API uint64_t %s(%s) { %s%s; %sreturn %s; }\n" (name e) params fence call fence result
+    Printf.sprintf "__attribute__((noinline)) API uint64_t %s(%s) { %s%s%s; %sreturn %s; }\n" (name e) params locals fence call fence result
   in
   headers es ^ "#ifdef _WIN32\n#define API __attribute__((sysv_abi))\n#else\n#define API\n#endif\n"
   ^ String.concat "" (List.map stub es)
@@ -66,7 +77,9 @@ let check es =
       Printf.sprintf "constexpr bool t_%s = function<%s>::check(&%s);\n" (name e)
         (String.concat ", " (res :: List.map arg e.args)) e.code
     else
-      Printf.sprintf "constexpr bool t_%s = same<%s, decltype(value(%s))>();\n" (name e) res e.code
+      let f = name e in
+      Printf.sprintf "inline auto f_%s(%s) { %s%s; }\nconstexpr bool t_%s = same_result<%s>(&f_%s);\n"
+        f (String.concat ", " (typed e)) (if e.res = None then "" else "return ") e.code f res f
   in
   headers es ^ {|
 template<int bits, bool is_signed, bool is_float> struct number { };
@@ -105,7 +118,7 @@ template<class C> struct agree<nothing, C> {
   static_assert(__is_void(C), "this function of C has a result");
 };
 template<class P, class C> constexpr bool same() { return sizeof(agree<P, C>) > 0; }
-template<class T> T value(T x);
+template<class R, class S, class... B> constexpr bool same_result(S (*)(B...)) { return same<R, S>(); }
 constexpr bool all() { return true; }
 template<class... T> constexpr bool all(bool, T... l) { return all(l...); }
 template<class R, class... A> struct function {

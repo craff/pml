@@ -29,3 +29,10 @@ val main : {} =
   test (n =? 4u64);
   test (compare_bytes t u 4u64 =?ᵢ₃₂ 0i32);
   test (length u =? 3u64)
+
+// An expression with the names of the arguments, for instance to read a part of an array.
+extern "string.h" val length_from : ∀t∈bytes, ∀p∈uint64, uint64 = "strlen(t + p)"
+extern "string.h" val fill : ∀t∈bytes, ∀p n∈uint64, ∀c∈uint8, {} ⇒ꜝ { t : bytes } = "memset(t + p, c, n)"
+val _ : {} =
+  let t = [| 72u8, 105u8, 33u8, 0u8 |]; test (length_from t 1u64 =? 2u64);
+  let r = fill t 1u64 1u64 0u8 {}; let u = r.t; test (length_from u 0u64 =? 1u64)

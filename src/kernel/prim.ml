@@ -44,9 +44,10 @@ and array_op =
 
 and extern =
   { header  : string
-  ; code    : string      (** name of the function, or expression without arguments *)
+  ; code    : string      (** name of the function, or expression *)
   ; is_call : bool
   ; args    : argument list
+  ; names   : string list (** of the arguments, for an expression *)
   ; res     : kind option (** [None] for [void]: the result is then a useless [uint64] *)
   ; nondet  : bool }
 

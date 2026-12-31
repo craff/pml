@@ -72,6 +72,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: dates, 304 and directories (#207), parts of files (#211), bodies of the requests (#212).
 - [x] PMLHttp: several threads (#213).
 - [x] PMLHttp: the requests are read in one buffer for each thread, without copies (#214, #215).
+- [x] PMLHttp: sendfile on Linux (#216).
 - [ ] PMLHttp: write the answers in this buffer too.
 - [ ] PMLHttp: stop the server, with a test of several threads; the answers that are late with wine.
 - [ ] PMLHttp: `Transfer-Encoding: chunked`, a limit for a body that comes slowly.

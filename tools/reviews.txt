@@ -80,3 +80,4 @@
 213 | look | `worker` in `lib/http_server.pml`: a scheduler inside `parallel`, under `delim`.
 214 | look | the time of a continuation in `temporal.ml`: is the body of `save` never executed again?
 215 | look | `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
+216 | look | `c_send_file`, and SIGPIPE which is ignored by a server.

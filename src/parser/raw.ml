@@ -640,7 +640,8 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
     | (ECPsi        , _        ) -> leq (none (SFun(_sv,_sv))) s
     | (EGoal(str)   , SV _     )
     | (EGoal(str)   , ST       )
-    | (EGoal(str)   , SS       ) -> ()
+    | (EGoal(str)   , SS       )
+    | (EGoal(str)   , SP       ) -> ()
     | (EGoal(str)   , SUni(r)  ) -> sort_uvar_set r _sv; infer vars e s
     | (EGoal(_)     , _        ) -> sort_clash e s
     | (EAppl(t,u,_) , ST       ) -> infer vars t s; infer vars u s
@@ -1265,6 +1266,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (EGoal(str)   , SV _     ) -> Box(V, goal e.pos V str)
     | (EGoal(str)   , ST       ) -> Box(T, to_term (Box(V, goal e.pos V str)))
     | (EGoal(str)   , SS       ) -> Box(S, goal e.pos S str)
+    | (EGoal(str)   , SP       ) -> Box(P, goal e.pos P str)
     | (_, SV store) when store <> None ->
        let v = Bindlib.new_var (mk_free V) "x" in
        let t = to_term (unsugar env vars e (in_pos s.pos ST)) in
@@ -1820,9 +1822,10 @@ let equations _loc _loc_a a eqns =
   in
   ehint _loc (none Sugar) (fn None eqns)
 
-(* "try f { t } with x { u } finally { v }" is, with the function of lib/error.pml:
+(* "try f { t } with x { u } finally { v }" is, for an unknown type a:
 
-     let fin = fun _ { v }; let r = delim { catch (fun f { t }) (fun x { u }) }; fin {}; r
+     let fin = fun _ { v };
+     let r = delim { save k { let f : a → ∀b, b = fun x { restore k { u } }; t } }; fin {}; r
 
    The function of each [try] around this one is changed: [fun e { fin {}; g e }]. The
    [delim] is only added for a function without effect, so not inside another [try]. *)
@@ -1834,7 +1837,11 @@ let try_with _loc f t (x, u) final =
     let var x = evari (Some _loc) x in
     let bind x t u = app (abs x u) t in
     inside_try (f :: List.filter (fun g -> g.elt <> f.elt) r.outer) t; inside_try r.outer u;
-    let body = app (app (var (in_pos _loc "catch")) (abs f t)) (abs x u) in
+    let k = in_pos _loc "$try" and b = none "b" in
+    let ty = none (EFunc(Effect.create ~present:[CallCC] (), none (EGoal "a"),
+                         none (EUniv((b, []), _sp, evari None b)), NoLz)) in
+    let body = in_pos _loc (EMAbs(k, app (in_pos t.pos (ELAbs(((f, Some ty), []), t, NoLz)))
+                                       (abs x (in_pos u.pos (EName(var k, u)))))) in
     let body = match final with
       | None   -> body
       | Some v ->

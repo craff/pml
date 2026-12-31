@@ -1277,6 +1277,8 @@ type toplevel =
   | Sort_def of strloc * raw_sort
   | Expr_def of strloc * raw_sort * raw_ex
   | Valu_def of strloc * check * bool option * raw_ex * raw_ex
+  | Extern_def of string * strloc * raw_ex * string * bool
+  (** header, name and type, and the function of C, or an expression ([false]) *)
   | Include  of string
   | Def_list of toplevel list
   | Glbl_set of set_param

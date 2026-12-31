@@ -2317,9 +2317,10 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
            let (p1,p2,strong) =
              (* when u is not typed and f is, typecheck f first *)
              if can_infer VoT_T f && not (can_infer VoT_T u) then
-               (* f will be of type ae => c, with ae = u∈a if we know the
-               function will be total (otherwise it is illegal) *)
-               let strong = Effect.(know_sub tot []) in
+               (* f will be of type ae => c, with ae = u∈a if we know that u
+               has no effect (otherwise it is illegal) *)
+               let is_value = match u.elt with Valu _ -> true | _ -> false in
+               let strong = is_value || Effect.(know_sub tot []) in
                (* type check f *)
                let p1 = check_f ctx strong a in
                (* check u *)
@@ -2533,6 +2534,10 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          | Prim.To_nat                        ->
             List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
             unbox clock_nat
+         | Prim.Extern e                      ->
+            if e.nondet && not Effect.(present NonDet ctx.totality) then
+              type_error (E(T,t)) c (Illegal_effect NonDet);
+            none (Mach (Prim.result k o))
          | Prim.Array _                       -> assert false
        in
        let p = subtype ctx t a c in
@@ -2545,6 +2550,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        in
        let types = match (o, vs) with
          | (Prim.(Div | Rem), [_;v]) when not k.float -> [mach; divisor v]
+         | (Prim.Extern e, _)        -> List.map (fun k -> none (Mach k)) e.args
          | _                         -> List.map (fun _ -> mach) vs
        in
        Typ_Oper(p, List.map2 (type_valu ctx) vs types)

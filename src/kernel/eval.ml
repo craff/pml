@@ -138,11 +138,15 @@ let rec to_numb v = match v with
   | VVdef(d)   -> to_numb (Lazy.force d.value_eval)
   | _          -> runtime_error "not a machine integer"
 
+(** The evaluation can not call this function of C. *)
+exception C_function of string
+
 (* Operation on machine integers. *)
 let compute k o l p =
   let rec unary n acc = if n = 0L then acc else unary (Int64.pred n) (succ acc) in
   match (o, List.map to_numb l) with
   | (Prim.To_nat, [n]) -> unary n zero
+  | (Prim.Extern e, _) -> raise (C_function e.code)
   | (_          , l  ) ->
      match Prim.eval k o l with
      | Some (Numb n) -> VNumb(Prim.result k o, n)

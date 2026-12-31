@@ -77,6 +77,16 @@ arrow. A rule for this: if `t : A` is not deterministic, but `∀x y∈A, x ≡ 
 all the evaluations, and the effect can be removed. The element chosen in `tests/ACG1.pml` is unique; its number, and
 the proof about it, are not: they must be erased from the result.
 
+**Elementary functions** (`sin`, `exp`...). The last bit depends on the library of C: on a million values, glibc and musl
+differ for 3 % of the `sin` and 10 % of the `exp`. So a function of C that gives a floating point number must have the
+sign `ꜝ`. Two steps:
+1. an axiom that is true for all the libraries: the result is at most 2 ulp from the exact one. The largest known errors are in
+   [this study](https://homepages.loria.fr/PZimmermann/papers/glibc242.pdf). It needs a definition of the exact `sin`,
+   with a series of rational numbers;
+2. the functions written in PML, with the same bits everywhere, and a proof of the error. The correct rounding is possible for
+   all the arguments since [2026](https://www.vinc17.net/research/papers/arith33.pdf) (it was the last problem left open
+   by J.-M. Muller), but it depends on a computation that cannot be done again in PML.
+
 **Open**
 - What does the PML type say more than the C type? For `read`, the size is at most the one of the
   buffer: this is a hypothesis to prove at each call. Is it written next to the name of the function?

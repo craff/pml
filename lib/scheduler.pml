@@ -101,4 +101,47 @@ val wake_other : ∀closed∈bool, ∀n m∈uint64, ∀w∈state, n =? m ≡ fal
     waiters (wake closed n w) m ≡ waiters w m = fun closed n m w h {
   let u = remove w.waiting 0u64 n; let l = resume closed (waiters w n) w.ready; use remove_other w.waiting 0u64 n m {}; qed }
 
-close add_ready wake wake_all next total given waiters
+//// Progress /////////////////////////////////////////////////////////////////
+
+// Does a task wait for one of these numbers?
+val rec is_awaited : list⟨uint64⟩ ⇒ state ⇒ bool = fun l w {
+  case l { [] → false | n :: l → case waiters w n { [] → is_awaited l w | _ :: _ → true } } }
+val no_task : list⟨task⟩ ⇒ bool = fun l { case l { [] → true | _ :: _ → false } }
+
+val rec resume_some : ∀closed∈bool, ∀l∈list⟨waiter⟩, ∀r∈list⟨task⟩, no_task r ≡ false ⇒
+    no_task (resume closed l r) ≡ false = fun closed l r h {
+  case l {
+    []     → qed
+    t :: l → let t : task = if closed { t.closed } else { t.rest }; use resume_some closed l (t :: r) {}; qed } }
+val wake_some : ∀closed∈bool, ∀n∈uint64, ∀w∈state, no_task w.ready ≡ false ⇒
+    no_task (wake closed n w).ready ≡ false = fun closed n w h {
+  let l = waiters w n; use wake_waiters closed n w; use resume_some closed l w.ready {}; qed }
+val rec wake_all_some : ∀closed∈bool, ∀l∈list⟨uint64⟩, ∀w∈state, no_task w.ready ≡ false ⇒
+    no_task (wake_all closed l w).ready ≡ false = fun closed l w h {
+  case l {
+    []     → qed
+    n :: l → let v = wake closed n w; use wake_some closed n w {}; use wake_all_some closed l v {}; qed } }
+
+val rec empty_wake : ∀closed∈bool, ∀n∈uint64, ∀w∈state, ∀l∈list⟨uint64⟩, waiters w n ≡ [] ⇒
+    is_awaited l (wake closed n w) ≡ is_awaited l w = fun closed n w l h {
+  let v = wake closed n w; use remove_find w.waiting 0u64 n;
+  case l {
+    []     → qed
+    m :: l →
+      use empty_wake closed n w l {};
+      if n =? m { use eq_equal n m {}; qed } else { use wake_other closed n m w {}; case waiters w m { [] → qed | _ :: _ → qed } } } }
+
+// If a task waits for one of these numbers, then a task is ready after they are woken up.
+val rec awaited_ready : ∀closed∈bool, ∀l∈list⟨uint64⟩, ∀w∈state, is_awaited l w ⇒
+    no_task (wake_all closed l w).ready ≡ false = fun closed l w h {
+  case l {
+    []     → ✂
+    n :: l →
+      let v = wake closed n w; use wake_waiters closed n w;
+      case waiters w n {
+        []     → use empty_wake closed n w l {}; use awaited_ready closed l v {}; qed
+        t :: r →
+          let t : task = if closed { t.closed } else { t.rest };
+          use resume_some closed r (t :: w.ready) {}; use wake_all_some closed l v {}; qed } } }
+
+close add_ready wake wake_all next total given waiters is_awaited

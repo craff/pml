@@ -63,14 +63,16 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] No task is lost: proved without axioms (`lib/buckets.pml`, `lib/scheduler.pml`, #192).
 - [x] After a wait, a task is ready (#193). Only the end of the wait, when a socket is ready, comes from the system.
 - [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
-- [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
-- [x] PMLHttp: one page from the memory (#203), about 80000 requests per second with one thread (#209, #210), nginx has
-      from 1.5 to 2 times more.
+- [ ] `attempt` is needed in a task, because the result of `try` cannot contain a continuation.
+- [x] PMLHttp: one page from the memory (#203), about 165000 requests per second with one thread (#209, #210,
+      #215), as nginx.
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
 - [x] A limit for a whole header (#208).
 - [x] PMLHttp: dates, 304 and directories (#207), parts of files (#211), bodies of the requests (#212).
 - [x] PMLHttp: several threads (#213).
+- [x] PMLHttp: the requests are read in one buffer for each thread, without copies (#214, #215).
+- [ ] PMLHttp: write the answers in this buffer too.
 - [ ] PMLHttp: stop the server, with a test of several threads; the answers that are late with wine.
 - [ ] PMLHttp: `Transfer-Encoding: chunked`, a limit for a body that comes slowly.
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.

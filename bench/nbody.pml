@@ -36,17 +36,16 @@ val rec attract : float64 ⇒ body ⇒ list⟨body⟩ ⇒ { b : body ; l : list�
       let dx = b.x -ᶠ c.x; let dy = b.y -ᶠ c.y; let dz = b.z -ᶠ c.z;
       let d = dx *ᶠ dx +ᶠ dy *ᶠ dy +ᶠ dz *ᶠ dz;
       let mag = dt /ᶠ (d *ᶠ f64_sqrt d);
-      let b1 : body = { x = b.x, y = b.y, z = b.z, m = b.m, vx = b.vx -ᶠ dx *ᶠ c.m *ᶠ mag,
+      let b1 : body = { b with vx = b.vx -ᶠ dx *ᶠ c.m *ᶠ mag,
                         vy = b.vy -ᶠ dy *ᶠ c.m *ᶠ mag, vz = b.vz -ᶠ dz *ᶠ c.m *ᶠ mag };
-      let c1 : body = { x = c.x, y = c.y, z = c.z, m = c.m, vx = c.vx +ᶠ dx *ᶠ b.m *ᶠ mag,
+      let c1 : body = { c with vx = c.vx +ᶠ dx *ᶠ b.m *ᶠ mag,
                         vy = c.vy +ᶠ dy *ᶠ b.m *ᶠ mag, vz = c.vz +ᶠ dz *ᶠ b.m *ᶠ mag };
       let r = attract dt b1 l;
       { b = r.b, l = c1 :: r.l }
   }
 }
 val move : float64 ⇒ body ⇒ body = fun dt b {
-  { x = b.x +ᶠ dt *ᶠ b.vx, y = b.y +ᶠ dt *ᶠ b.vy, z = b.z +ᶠ dt *ᶠ b.vz,
-    vx = b.vx, vy = b.vy, vz = b.vz, m = b.m }
+  { b with x = b.x +ᶠ dt *ᶠ b.vx, y = b.y +ᶠ dt *ᶠ b.vy, z = b.z +ᶠ dt *ᶠ b.vz }
 }
 val rec advance : nat ⇒ float64 ⇒ list⟨body⟩ ⇒ list⟨body⟩ = fun n dt l {
   case n {
@@ -84,7 +83,7 @@ val start : list⟨body⟩ ⇒ list⟨body⟩ = fun l {
   case l {
     []      → []
     b :: l1 →
-      { x = b.x, y = b.y, z = b.z, m = b.m,
+      { b with
         vx = f64_opp (sum (fun b { b.vx }) l 0f64) /ᶠ mass,
         vy = f64_opp (sum (fun b { b.vy }) l 0f64) /ᶠ mass,
         vz = f64_opp (sum (fun b { b.vz }) l 0f64) /ᶠ mass } :: l1

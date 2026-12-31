@@ -17,8 +17,8 @@ type rec search = [ Empty ; Key of { less : search ; key : uint64 ; more : searc
 val rec insert : search ⇒ uint64 ⇒ search = fun t k {
   case t {
     Empty  → Key[{ less = Empty, key = k, more = Empty }]
-    Key[n] → if k < n.key { Key[{ less = insert n.less k, key = n.key, more = n.more }] } else {
-             if n.key < k { Key[{ less = n.less, key = n.key, more = insert n.more k }] } else { t } }
+    Key[n] → if k < n.key { Key[{ n with less = insert n.less k }] } else {
+             if n.key < k { Key[{ n with more = insert n.more k }] } else { t } }
   } }
 val rec #loop fill : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ search ⇒ search = fun n x t {
   case n { 0u64 → t | p + 1u64 → fill p (u64_and (x * 1103515245u64 + 12345u64) 2147483647u64) (insert t x) } }

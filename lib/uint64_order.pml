@@ -31,15 +31,15 @@ val compare64_nat : ∀x y∈uint64, compare64 x y ≡ compare (to_nat x) (to_na
 
 val rec compare_trans : ∀x y z∈nat, agree (compare x z) (compose (compare x y) (compare y z)) =
   fun x y z {
-    case x {
-      Zero → case y {
-        Zero → case z { Zero → qed | S[_] → qed }
-        S[y] → case z { Zero → qed
-                      | S[z] → case compare y z { Ls → qed | Eq → qed | Gr → qed } } }
-      S[x] → case y {
-        Zero → case z { Zero → qed | S[z] → case compare x z { Ls → qed | Eq → qed | Gr → qed } }
-        S[y] → case z { Zero → case compare x y { Ls → qed | Eq → qed | Gr → qed }
-                      | S[z] → compare_trans x y z } }
+    case (x, y, z) {
+      (Zero, Zero, Zero) → qed
+      (Zero, Zero, S[_]) → qed
+      (Zero, S[y], Zero) → qed
+      (Zero, S[y], S[z]) → case compare y z { Ls → qed | Eq → qed | Gr → qed }
+      (S[x], Zero, Zero) → qed
+      (S[x], Zero, S[z]) → case compare x z { Ls → qed | Eq → qed | Gr → qed }
+      (S[x], S[y], Zero) → case compare x y { Ls → qed | Eq → qed | Gr → qed }
+      (S[x], S[y], S[z]) → compare_trans x y z
     }
   }
 
@@ -78,9 +78,11 @@ val leq_refl64 : ∀x∈uint64, x ≤ x =
 
 val rec not_leq_succ : ∀m n∈nat, (m ≤ₙ n) ≡ false ⇒ S[n] ≤ₙ m =
   fun m n h {
-    case m {
-      Zero → case n { Zero → ✂ | S[_] → ✂ }
-      S[m] → case n { Zero → use zero_leq m; qed | S[n] → use not_leq_succ m n {}; qed }
+    case (m, n) {
+      (Zero, Zero) → ✂
+      (Zero, S[_]) → ✂
+      (S[m], Zero) → use zero_leq m; qed
+      (S[m], S[n]) → use not_leq_succ m n {}; qed
     }
   }
 
@@ -118,9 +120,10 @@ val leq_not_lt : ∀x y∈uint64, x ≤ y ⇒ (x < y) ≡ false ⇒ x ≡ y =
 val rec add_minus_same : ∀a n∈nat, (a +ₙ n) -ₙ n ≡ a =
   fun a n {
     use add_n_zero a;
-    case n {
-      Zero → case a { Zero → qed | S[_] → qed }
-      S[n] → use add_n_succ a n; use add_minus_same a n; qed
+    case (n, a) {
+      (Zero, Zero) → qed
+      (Zero, S[_]) → qed
+      (S[n], _)    → use add_n_succ a n; use add_minus_same a n; qed
     }
   }
 
@@ -325,12 +328,20 @@ val dec64 : ∀n∈uint64, (n =? 0u64) ≡ false ⇒ to_nat n ≡ S[to_nat (n - 
 //// From a natural number ///////////////////////////////////////////////////
 
 val rec nat_eq_same : ∀m n∈nat, nat_eq m n ⇒ m ≡ n = fun m n h {
-  case m { Zero → case n { Zero → qed | S[_] → ✂ }
-         | S[p] → case n { Zero → ✂ | S[q] → use nat_eq_same p q {}; qed } } }
+  case (m, n) {
+    (Zero, Zero) → qed
+    (Zero, S[_]) → ✂
+    (S[p], Zero) → ✂
+    (S[p], S[q]) → use nat_eq_same p q {}; qed
+  } }
 val rec nat_leq_pred : ∀n l∈nat, n ≤ₙ S[l] ⇒ nat_eq n S[l] ≡ false ⇒ n ≤ₙ l = fun n l h e {
-  case n { Zero → case l { Zero → qed | S[_] → qed }
-         | S[p] → case l { Zero → case p { Zero → ✂ | S[_] → ✂ }
-                         | S[q] → use nat_leq_pred p q {} {}; qed } } }
+  case (n, l) {
+    (Zero, Zero)    → qed
+    (Zero, S[_])    → qed
+    (S[Zero], Zero) → ✂
+    (S[S[_]], Zero) → ✂
+    (S[p], S[q])    → use nat_leq_pred p q {} {}; qed
+  } }
 
 // The machine integer which has this value.
 type machine⟨n⟩ = ∃x, x∈(uint64 | to_nat x ≡ n)
@@ -338,14 +349,14 @@ type machine⟨n⟩ = ∃x, x∈(uint64 | to_nat x ≡ n)
 val rec machine_below : ∀k∈nat, ∀u∈uint64, to_nat u ≡ k ⇒ ∀n∈nat, n ≤ₙ k ⇒ machine⟨n⟩ =
   fun k u e n h {
     if nat_eq n k { nat_eq_same n k {}; u } else {
-      case k {
-        Zero → case n { Zero → ✂ | S[_] → ✂ }
-        S[l] →
-          use to_nat_zero; use eq_nat u 0u64;
-          if u =? 0u64 { ✂ } else {
-            use dec64 u {}; use nat_leq_pred n l {} {};
-            machine_below l (u - 1u64) {} n {}
-          }
+      case (k, n) {
+        (Zero, Zero) → ✂
+        (Zero, S[_]) → ✂
+        (S[l], _)    → use to_nat_zero; use eq_nat u 0u64;
+                       if u =? 0u64 { ✂ } else {
+                         use dec64 u {}; use nat_leq_pred n l {} {};
+                         machine_below l (u - 1u64) {} n {}
+                       }
       }
     }
   }

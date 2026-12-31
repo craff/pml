@@ -56,8 +56,10 @@ val abs_mul : ∀m n∈int, abs (m * n) ≡ abs m *ₙ abs n = fun m n {
 val abs_suc : ∀n∈int, abs (suc n) ≤ₙ S[abs n] = fun n {
   let a = abs n; leq_refl a; succ_leq a a {}; leq_refl S[a];
   case n {
-    Zero → qed | S[_] → qed
-    P[q] → case q { Zero → qed | P[r] → let c = of_neg r; leq_refl c; succ_leq c c {}; succ_leq c S[c] {}; qed }
+    Zero    → qed
+    S[_]    → qed
+    P[Zero] → qed
+    P[P[r]] → let c = of_neg r; leq_refl c; succ_leq c c {}; succ_leq c S[c] {}; qed
   }
 }
 val abs_pre : ∀n∈int, abs (pre n) ≤ₙ S[abs n] = fun n {

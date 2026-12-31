@@ -232,17 +232,11 @@ val rec shift : nat ⇒ man ⇒ man = fun n x {
 // the difference
 val rec nat_cmp : ∀n m ∈ nat, [ Eq of n ≡ m; Left of nat; Right of nat ] =
   fun n m {
-    case n {
-      Zero →
-        case m {
-          Zero → Eq
-          S[m] → Right[S[m]]
-        }
-      S[n] →
-        case m {
-          Zero → Left[S[n]]
-          S[m] → nat_cmp n m
-        }
+    case (n, m) {
+      (Zero, Zero) → Eq
+      (Zero, S[m]) → Right[S[m]]
+      (S[n], Zero) → Left[S[n]]
+      (S[n], S[m]) → nat_cmp n m
     }
   }
 
@@ -272,17 +266,11 @@ val opp_cmp : cmp ⇒ cmp =
 
 val rec nat_cmp_comm : ∀n m∈nat, nat_cmp m n ≡ opp_cmp(nat_cmp n m) =
   fun n m {
-    case n {
-      Zero →
-        case m {
-          Zero → {}
-          S[_] → {}
-        }
-      S[n] →
-        case m {
-          Zero → {}
-          S[m] → nat_cmp_comm n m
-        }
+    case (n, m) {
+      (Zero, Zero) → {}
+      (Zero, S[_]) → {}
+      (S[n], Zero) → {}
+      (S[n], S[m]) → nat_cmp_comm n m
     }
   }
 

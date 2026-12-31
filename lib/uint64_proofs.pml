@@ -13,17 +13,14 @@ val to_nat_two : to_nat 2u64 ≡ S[S[Zero]] =
 // Integers smaller than [n], with their size: this justifies recursive calls.
 val rec lt_size : ∀o, ∀n∈nat^(o+ₒ1), ∀m∈nat, m <ₙ n ⇒ m∈nat^o =
   fun n m h {
-    case n {
-      Zero → case m { Zero → ✂ | S[_] → ✂ }
-      S[n] →
-        case m {
-          Zero → case n { Zero → Zero | S[_] → Zero }
-          S[m] →
-            case n {
-              Zero  → case m { Zero → ✂ | S[_] → ✂ }
-              S[n'] → S[lt_size S[n'] m {}]
-            }
-        }
+    case (n, m) {
+      (Zero, Zero)       → ✂
+      (Zero, S[_])       → ✂
+      (S[Zero], Zero)    → Zero
+      (S[S[_]], Zero)    → Zero
+      (S[Zero], S[Zero]) → ✂
+      (S[Zero], S[S[_]]) → ✂
+      (S[S[n']], S[m])   → S[lt_size S[n'] m {}]
     }
   }
 
@@ -35,45 +32,39 @@ val size : ∀o, ∀n∈nat^(o+ₒ1), ∀x∈uint64, to_nat x <ₙ n ⇒ size64�
 // These lemmas are about the unary integers.
 val rec leq_lt_succ : ∀m n∈nat, m ≤ₙ n ⇒ m <ₙ S[n] =
   fun m n h {
-    case m {
-      Zero → qed
-      S[m] → case n {
-        Zero → ✂
-        S[n] → use leq_lt_succ m n {}; qed
-      }
+    case (m, n) {
+      (Zero, _)    → qed
+      (S[m], Zero) → ✂
+      (S[m], S[n]) → use leq_lt_succ m n {}; qed
     }
   }
 
 val rec minus_leq : ∀m n∈nat, m -ₙ n ≤ₙ m =
   fun m n {
-    case m {
-      Zero → case n { Zero → qed | S[_] → qed }
-      S[m] → case n {
-        Zero → use leq_refl m; qed
-        S[n] → use minus_leq m n; use succ_leq (m -ₙ n) m {}; qed
-      }
+    case (m, n) {
+      (Zero, Zero) → qed
+      (Zero, S[_]) → qed
+      (S[m], Zero) → use leq_refl m; qed
+      (S[m], S[n]) → use minus_leq m n; use succ_leq (m -ₙ n) m {}; qed
     }
   }
 
 val minus_lt : ∀m n∈nat, Zero <ₙ n ⇒ n ≤ₙ m ⇒ m -ₙ n <ₙ m =
   fun m n h1 h2 {
-    case n {
-      Zero → ✂
-      S[n] → case m {
-        Zero → ✂
-        S[m] → use minus_leq m n; use leq_lt_succ (m -ₙ n) m {}; qed
-      }
+    case (n, m) {
+      (Zero, _)    → ✂
+      (S[n], Zero) → ✂
+      (S[n], S[m]) → use minus_leq m n; use leq_lt_succ (m -ₙ n) m {}; qed
     }
   }
 
 val rec minus_pos : ∀m n∈nat, n <ₙ m ⇒ Zero <ₙ m -ₙ n =
   fun m n h {
-    case m {
-      Zero → case n { Zero → ✂ | S[_] → ✂ }
-      S[m] → case n {
-        Zero → qed
-        S[n] → use minus_pos m n {}; qed
-      }
+    case (m, n) {
+      (Zero, Zero) → ✂
+      (Zero, S[_]) → ✂
+      (S[m], Zero) → qed
+      (S[m], S[n]) → use minus_pos m n {}; qed
     }
   }
 
@@ -87,12 +78,12 @@ val rec leq_double : ∀q r∈nat, q ≤ₙ q *ₙ 2 +ₙ r =
 
 val half_pos : ∀q r∈nat, r <ₙ 2 ⇒ 1 <ₙ q *ₙ 2 +ₙ r ⇒ Zero <ₙ q =
   fun q r h1 h2 {
-    case q {
-      Zero → case r {
-        Zero → ✂
-        S[r] → case r { Zero → ✂ | S[r] → case r { Zero → ✂ | S[_] → ✂ } }
-      }
-      S[_] → qed
+    case (q, r) {
+      (Zero, Zero)       → ✂
+      (Zero, S[Zero])    → ✂
+      (Zero, S[S[Zero]]) → ✂
+      (Zero, S[S[S[_]]]) → ✂
+      (S[_], _)          → qed
     }
   }
 
@@ -158,10 +149,8 @@ val is_one : ∀x∈uint64, 0u64 < x ⇒ (1u64 < x) ≡ false ⇒ x ≡ 1u64 =
     use lt_nat 0u64 x; use lt_nat 1u64 x;
     let n = to_nat x;
     case n {
-      Zero → ✂
-      S[p] → case p {
-        Zero → use to_nat_inj x 1u64 {}; qed
-        S[_] → ✂
-      }
+      Zero    → ✂
+      S[Zero] → use to_nat_inj x 1u64 {}; qed
+      S[S[_]] → ✂
     }
   }

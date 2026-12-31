@@ -449,11 +449,14 @@ val index_middle_pos : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, o.leq x y ⇒ 1u
 // The distances from an index are ordered like the indexes.
 val rec minus_mono : ∀m n k∈nat, m ≤ₙ n ⇒ (m -ₙ k) ≤ₙ (n -ₙ k) =
   fun m n k h {
-    case k {
-      Zero → case m { Zero → case n { Zero → qed | S[_] → qed }
-                    | S[_] → case n { Zero → ✂ | S[_] → qed } }
-      S[k] → case m { Zero → let l = n -ₙ S[k]; use zero_leq l; qed
-                    | S[m] → case n { Zero → ✂ | S[n] → use minus_mono m n k {}; qed } }
+    case (k, m, n) {
+      (Zero, Zero, Zero) → qed
+      (Zero, Zero, S[_]) → qed
+      (Zero, S[_], Zero) → ✂
+      (Zero, S[_], S[_]) → qed
+      (S[k], Zero, _)    → let l = n -ₙ S[k]; use zero_leq l; qed
+      (S[k], S[m], Zero) → ✂
+      (S[k], S[m], S[n]) → use minus_mono m n k {}; qed
     }
   }
 val sub_mono : ∀a x y∈uint64, a ≤ x ⇒ x ≤ y ⇒ x - a ≤ y - a =
@@ -469,11 +472,16 @@ val dist_leq : ∀i, ∀ix∈indexes⟨i⟩, ∀x y k∈i, ix.leq x k ⇒ ix.leq
     sub_mono (ix.code x) (ix.code k) (ix.code y) {} {} }
 
 val rec minus_anti : ∀a b c∈nat, a ≤ₙ b ⇒ (c -ₙ b) ≤ₙ (c -ₙ a) = fun a b c h {
-  case c { Zero → case a { Zero → case b { Zero → qed | S[_] → qed }
-                         | S[_] → case b { Zero → ✂ | S[_] → qed } }
-         | S[c] → case b { Zero → case a { Zero → use leq_refl S[c]; qed | S[_] → ✂ }
-                         | S[b] → case a { Zero → let l = S[b]; use minus_leq S[c] l; qed
-                                         | S[a] → use minus_anti a b c {}; qed } } } }
+  case (c, a, b) {
+    (Zero, Zero, Zero) → qed
+    (Zero, Zero, S[_]) → qed
+    (Zero, S[_], Zero) → ✂
+    (Zero, S[_], S[_]) → qed
+    (S[c], Zero, Zero) → use leq_refl S[c]; qed
+    (S[c], S[_], Zero) → ✂
+    (S[c], Zero, S[b]) → let l = S[b]; use minus_leq S[c] l; qed
+    (S[c], S[a], S[b]) → use minus_anti a b c {}; qed
+  } }
 // A smaller interval.
 val dist_inside : ∀i, ∀ix∈indexes⟨i⟩, ∀x y lo hi∈i, ix.leq x lo ⇒ ix.leq lo hi ⇒ ix.leq hi y ⇒
     ix.dist lo hi ≤ ix.dist x y = fun ix x y lo hi h1 h2 h3 {

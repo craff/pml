@@ -112,15 +112,11 @@ val sgn : int ⇒ [P;Z;S] = fun n {
 }
 val rec even : int ⇒ bool = fun n {
   case n {
-    Zero → true
-    S[n] → case n {
-      Zero → false
-      S[n] → even n
-    }
-    P[n] → case n {
-      Zero → false
-      P[n] → even n
-    }
+    Zero    → true
+    S[Zero] → false
+    S[S[n]] → even n
+    P[Zero] → false
+    P[P[n]] → even n
   }
 }
 

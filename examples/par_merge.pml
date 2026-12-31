@@ -79,9 +79,12 @@ val good_cut : uint64 ⇒ uint64 ⇒ uint64 ⇒ bool = fun lo m hi {
 
 type cut_facts⟨lo:τ,m:τ,hi:τ⟩ = cuts⟨index_u64,lo,m - 1u64,m,hi⟩ | ((m - lo) % 8u64 =? 0u64) ≡ true
 val rec lt_succ_leq : ∀m n∈nat, m <ₙ S[n] ⇒ m ≤ₙ n = fun m n h {
-  case m { Zero → use zero_leq n; qed
-         | S[p] → case n { Zero → case p { Zero → ✂ | S[_] → ✂ }
-                         | S[q] → use lt_succ_leq p q {}; qed } }
+  case (m, n) {
+    (Zero, _)       → use zero_leq n; qed
+    (S[Zero], Zero) → ✂
+    (S[S[_]], Zero) → ✂
+    (S[p], S[q])    → use lt_succ_leq p q {}; qed
+  }
 }
 val lt_leq_pred : ∀lo m∈uint64, lo < m ⇒ lo ≤ m - 1u64 =
   fun lo m h {

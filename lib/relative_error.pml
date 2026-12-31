@@ -174,9 +174,9 @@ val addition_error : ∀f∈format, ∀s t∈int, rounding⟨f,s,t⟩ ⇒ S[f.b]
   let b = f.b; mul_n_one (limit f); let one = 1; leq_refl one; use h.bound; let near = h.near;
   let c = find_precise f { t = t, d = one }; let vz = value c.z; mul_one_right vz; near c.z;
   let r = abs (s - t); let e = small_less b r (abs (vz - t)) t one {} c.error;
-  case e {
-    Relative → qed
-    Small    → case r { Zero → mul_n_zero S[b]; zero_leq (abs t); qed
-                      | S[p] → add_n_succ p p; let q = p +ₙ p; ✂ }
+  case (e, r) {
+    (Relative, _) → qed
+    (Small, Zero) → mul_n_zero S[b]; zero_leq (abs t); qed
+    (Small, S[p]) → add_n_succ p p; let q = p +ₙ p; ✂
   }
 }

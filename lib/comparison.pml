@@ -13,41 +13,31 @@ val is_Gr : cmp ⇒ bool =
   fun x { case x { Ls → false | Eq → false | Gr → true  } }
 
 val compose : cmp ⇒ cmp ⇒ cmp' = fun c1 c2 {
-  case c1 {
-    Ls → case c2 {
-      Ls → Ls
-      Eq → Ls
-      Gr → Bot
-    }
-    Eq → c2
-    Gr → case c2 {
-      Ls → Bot
-      Eq → Gr
-      Gr → Gr
-    }
+  case (c1, c2) {
+    (Ls, Ls) → Ls
+    (Ls, Eq) → Ls
+    (Ls, Gr) → Bot
+    (Eq, _)  → c2
+    (Gr, Ls) → Bot
+    (Gr, Eq) → Gr
+    (Gr, Gr) → Gr
   }
 }
 
 val agree : cmp ⇒ cmp' ⇒ bool = fun c1 c2 {
-  case c1 {
-    Ls → case c2 {
-      Ls → true
-      Eq → false
-      Gr → false
-      Bot → true
-    }
-    Eq → case c2 {
-      Ls → false
-      Eq → true
-      Gr → false
-      Bot → true
-    }
-    Gr → case c2 {
-      Ls → false
-      Eq → false
-      Gr → true
-      Bot → true
-    }
+  case (c1, c2) {
+    (Ls, Ls)  → true
+    (Ls, Eq)  → false
+    (Ls, Gr)  → false
+    (Ls, Bot) → true
+    (Eq, Ls)  → false
+    (Eq, Eq)  → true
+    (Eq, Gr)  → false
+    (Eq, Bot) → true
+    (Gr, Ls)  → false
+    (Gr, Eq)  → false
+    (Gr, Gr)  → true
+    (Gr, Bot) → true
   }
 }
 

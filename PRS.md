@@ -144,6 +144,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 136 | [#197](https://github.com/craff/pml/pull/197) | ✅ merge | Syntaxe : entiers machine dans les motifs | `syntax/conditions` (#196) | +82 −34 |
 | 137 | [#198](https://github.com/craff/pml/pull/198) | ✅ merge | Syntaxe : moins de mots réservés | `syntax/number-patterns` (#197) | +54 −17 |
 | 138 | [#199](https://github.com/craff/pml/pull/199) | ✅ merge | Livre : les motifs imbriqués | `syntax/fewer-keywords` (#198) | +38 −0 |
+| 139 | [#200](https://github.com/craff/pml/pull/200) | ✅ merge | Test du GC : lib compilée une seule fois | `doc/patterns` (#199) | +4 −0 |
 
 ## Reviews
 
@@ -200,6 +201,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#197** ✅ merge: a translation in the parser: a number becomes a test.
 - **#198** ✅ merge: names and commands are told apart by what follows: see `is_command` in `parser.ml`.
 - **#199** ✅ merge: the book only.
+- **#200** ✅ merge: only the script of the stress test: `lib` is compiled once before the parallel tests.
 
 ## Branches to delete
 

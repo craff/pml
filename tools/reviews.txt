@@ -64,3 +64,4 @@
 197 | ok | a translation in the parser: a number becomes a test.
 198 | ok | names and commands are told apart by what follows: see `is_command` in `parser.ml`.
 199 | ok | the book only.
+200 | ok | only the script of the stress test: `lib` is compiled once before the parallel tests.

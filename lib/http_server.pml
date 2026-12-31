@@ -19,6 +19,8 @@ include lib.poll
 include lib.scheduler
 include lib.tasks
 include lib.http
+include lib.time
+include lib.date
 
 // The bytes of [text] from [first] to [last - 1] are received, and not used yet.
 type input = { text : str ; first : uint64 ; last : uint64 }
@@ -48,7 +50,9 @@ val rec read_header : ∀o, sized64⟨o⟩ ⇒ out → connection → input → 
                     { text = concat (text i.text i.first i.last :: text r.buffer 0u64 r.count :: []), first = 0u64, last = n + r.count } };
                 read_header k r.out c all (if n < 3u64 { 0u64 } else { n - 3u64 }) fail } } } } }
 
+val date_line : {} ⇒ꜝ str = fun _ { let n = seconds {}; concat ("\r\nDate: " :: date_text n :: []) }
 val send_page : out → connection → bool → bool → response → fails⟨task_error⟩ →ꜝ out = fun out c only keep r fail {
+  let d = date_line {}; let r = { r with more = concat (d :: r.more :: []) };
   let s = write_response only keep r; let n = length s; use leq_refl64 n; send_all out c s n {} fail }
 
 // Send [n] bytes of a file. If it has less of them, the connection must be closed: the client waits for the others.
@@ -65,24 +69,33 @@ val rec send_file : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint6
           if m ≤ length u { let out = send_all out c u m {} fail; send_file k out c f (n - m) fail }
           else { fail { error = stop, out = out } } } } } }
 
+// There is no file [name]. The address of a directory needs a '/' at the end, for the links in its page.
+val no_file : request ⇒ str →ꜝ response = fun q name {
+  let slash : bool = at q.path (length q.path - 1u64) =?₈ '/';
+  if slash { error_page 404u64 } else {
+  if is_directory name {
+    redirect (concat (q.target :: "/" :: (if length q.query =? 0u64 { "" } else { "?" }) :: q.query :: []))
+  } else { error_page 404u64 } } }
+
+// Send a file of [n] bytes, except if the client already has it.
+val send_whole : out → connection → request → str → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c q name f n fail {
+  let d = date_line {}; let changed = file_date f; let date = date_text changed; let same = str_equal q.since date;
+  let more = concat (d :: "\r\nLast-Modified: " :: date :: []);
+  let h = write_header q.keep (if same { 304u64 } else { 200u64 }) (kind_of name) n more; let l = length h; use leq_refl64 l;
+  let out = send_all out c h l {} fail;
+  if same { out } else { if q.only_header { out } else { send_file (sized 18446744073709551615u64) out c f n fail } } }
+
 val respond : out → connection → request → answer → fails⟨task_error⟩ →ꜝ out = fun out c q a fail {
   case a {
     Page[r] → send_page out c q.only_header q.keep r fail
     File[a] →
-      let opened = catch_io (fun fail { some (open_read (concat (a.root :: a.path :: [])) fail) }) (fun e { None });
-      case opened {
-        None    → send_page out c q.only_header q.keep (error_page 404u64) fail
+      let name = concat (a.root :: a.path :: []);
+      case catch_io (fun fail { some (open_read name fail) }) (fun e { None }) {
+        None    → send_page out c q.only_header q.keep (no_file q name) fail
         Some[f] →
-          let close_and_fail : fails⟨task_error⟩ = fun e { close_file f; fail e };
-          let size = catch_io (fun fail { some (file_size f fail) }) (fun e { None });
-          let out =
-            case size {
-              None    → send_page out c q.only_header q.keep (error_page 404u64) close_and_fail
-              Some[n] →
-                let h = write_header q.keep 200u64 (kind_of a.path) n; let l = length h; use leq_refl64 l;
-                let out = send_all out c h l {} close_and_fail;
-                if q.only_header { out } else { send_file (sized 18446744073709551615u64) out c f n close_and_fail } };
-          close_file f; out } } }
+          case catch_io (fun fail { some (file_size f fail) }) (fun e { None }) {
+            None    → close_file f; send_page out c q.only_header q.keep (no_file q name) fail
+            Some[n] → let out = send_whole out c q name f n (fun e { close_file f; fail e }); close_file f; out } } } }
 
 // The requests of a client, until it closes the connection.
 val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → (request ⇒ answer) → input → fails⟨task_error⟩ →ꜝ out =

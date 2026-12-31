@@ -34,6 +34,17 @@ val rec receive_all : ∀o, sized64⟨o⟩ ⇒ out → connection → str → fa
         if r.count =? 0u64 { { all = s, out = r.out } }
         else { receive_all k r.out c (concat (s :: text r.buffer 0u64 r.count :: [])) fail } } }
 
+// A response without the lines [Date] and [Last-Modified], which change.
+val rec kept : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ chars = fun k t i {
+  case k {
+    0u64     → []
+    k + 1u64 →
+      let n : uint64 = if at t i =?₈ '\r' {
+                if same_word t (i + 2u64) (i + 7u64) "date:" { 37u64 } else {
+                if same_word t (i + 2u64) (i + 16u64) "last-modified:" { 46u64 } else { 0u64 } } } else { 0u64 };
+      if n =? 0u64 { if i < length t { at t i :: kept k t (i + 1u64) } else { [] } } else { kept k t (i + n) } } }
+val no_date : str ⇒ str = fun t { of_chars (kept (sized (length t)) t 0u64) }
+
 val client : out → poll → uint16 → uint64 → str → str → str → fails⟨task_error⟩ →ꜝ out =
   fun out p port who first second expected fail {
     let io : fails⟨io_error⟩ = fun e { fail { error = e, out = out } };
@@ -41,7 +52,7 @@ val client : out → poll → uint16 → uint64 → str → str → str → fail
     let out = ready out c Send fail; connected s (fun e { fail { error = e, out = out } });
     let out = say out c first fail; let out = say out c second fail;
     let r = receive_all (sized 100u64) out c "" fail;
-    test (str_equal r.all expected); close_connection r.out c }
+    test (str_equal (no_date r.all) expected); close_connection r.out c }
 
 val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else { file_in "." q } }
 val not_found : str = write_response false false (error_page 404u64)
@@ -61,7 +72,7 @@ val main : {} =
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found stop;
         let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found stop;
-        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) :: content :: [])) stop;
+        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "" :: content :: [])) stop;
         let out = close_connection out l; out Done });
       let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 200u64 hello fail }) (fun e { e.out });
       print "ok\n"; out Done }) fail;

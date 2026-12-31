@@ -73,6 +73,10 @@ extern "fcntl.h io.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600); r < 0 ? -errno : r; })"
 extern "sys/types.h sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
   "({ struct _stat64 s; _fstat64(f, &s) ? -errno : (s.st_mode & _S_IFMT) == _S_IFREG ? s.st_size : -EINVAL; })"
+extern "sys/types.h sys/stat.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
+  "({ struct _stat64 s; _fstat64(f, &s) || s.st_mtime < 0 ? 0 : (unsigned long long)s.st_mtime; })"
+extern "sys/types.h sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ int32 =
+  "({ struct _stat64 d; !_stat64(s, &d) && (d.st_mode & _S_IFMT) == _S_IFDIR ? 1 : 0; })"
 #else
 extern "fcntl.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_RDONLY | O_CLOEXEC); r < 0 ? -errno : r; })"
@@ -80,6 +84,9 @@ extern "fcntl.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
 extern "sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
   "({ struct stat s; fstat(f, &s) ? -errno : S_ISREG(s.st_mode) ? (int64_t)s.st_size : S_ISDIR(s.st_mode) ? -EISDIR : -EINVAL; })"
+extern "sys/stat.h stdint.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
+  "({ struct stat s; fstat(f, &s) || s.st_mtime < 0 ? 0 : (uint64_t)s.st_mtime; })"
+extern "sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ int32 = "({ struct stat d; !stat(s, &d) && S_ISDIR(d.st_mode) ? 1 : 0; })"
 #endif
 
 //// Files ///////////////////////////////////////////////////////////////////
@@ -98,6 +105,10 @@ val close_file : fd ⇒ꜝ {} = fun f { let _ = c_close f; {} }
 // The number of bytes. It is an error if this is not a file, but for instance a directory.
 val file_size : fd ⇒ fails⟨io_error⟩ →ꜝ uint64 = fun f fail {
   let n = c_file_size f {}; if n <ᵢ₆₄ 0i64 { fail (error_of n) } else { i64_to_u64 n } }
+
+// The number of seconds from 1970 to the last change, or 0 if it is unknown.
+val file_date : fd ⇒ꜝ uint64 = fun f { c_file_date f {} }
+val is_directory : str ⇒ꜝ bool = fun name { let r = c_is_directory (to_c name) {}; if r =?ᵢ₃₂ 0i32 { false } else { true } }
 
 type at_most⟨n⟩ = ∃c, c∈(uint64 | c ≤ n)
 

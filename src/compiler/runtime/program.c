@@ -77,6 +77,7 @@ static inline val result(val v) {
 /* The result is in the major heap, or in a minor heap of the thread that writes it in
    its own block or in a block of the major heap. */
 static void set_lazy(val v, val r) {
+  publish();
   for (;;) {
     val u = resolve(v), x = r;
     int minor = in_minor(u), young = !IS_ATOMIC(r) && r && in_minor(r);
@@ -104,10 +105,10 @@ static inline int is_young(val v) { return !IS_ATOMIC(v) && v && in_minor(v); }
 
 /* The program does not use the field [i] of [u] any more, and only this thread can reach
    [u]. The blocks of the major heap do not point to minor heaps, except when they are in
-   [fields], which is only used with one thread. */
+   [fields]: the other threads can not see them before [publish]. */
 static void write_field(val u, int64_t i, val r) {
   if (is_young(r) && (!in_minor(u) || foreign(r))) {
-    if (world.nb > 1) r = promote(r);
+    if (foreign(r)) r = promote(r);
     else if (!is_young(LOAD(F(u) + i))) {  /* otherwise it is already in the list */
       push(&self.fields, (word)u);
       push(&self.fields, i);
@@ -122,7 +123,9 @@ static void write_field(val u, int64_t i, val r) {
 
 /* The global variables are only written once, and any thread can read them. */
 static val global(val v) {
-  return world.nb > 1 && !IS_ATOMIC(v) && v ? promote(v) : v;
+  if (world.nb == 1 || IS_ATOMIC(v) || !v) return v;
+  publish();
+  return promote(v);
 }
 
 /* The functions that the program calls. The ones that may do a GC have the allocation

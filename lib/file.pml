@@ -36,6 +36,8 @@ val to_c : str ⇒ c_string = fun s {
 type same_length⟨t:τ⟩ = ∃b, b∈(str | length b ≡ length t)
 // Are there [n] bytes from the position [p] ?
 val room : str ⇒ uint64 ⇒ uint64 ⇒ bool = fun t p n { let l = length t; p ≤ l && n ≤ l - p }
+val whole_room : ∀t∈str, room t 0u64 (length t) = fun t {
+  let l = length t; use zero_leq64 l; use leq_refl64 l; use sub_zero64 l; qed }
 // Number of bytes, or for an error the opposite of its number.
 type count⟨n⟩ = ∃r, r∈(int64 | r <ᵢ₆₄ 0i64 || i64_to_u64 r ≤ n)
 

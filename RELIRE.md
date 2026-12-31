@@ -38,9 +38,10 @@ De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le 
 les règles sont correctes, sauf celles qui sont corrigées par #162, et `delim` (question ouverte dans `PROJECT.md`).
 
 ### Le contexte de `delim` (#164)
-<!-- src/kernel/pure.ml | let pure : type a. ?vars:bool -> a ex loc -> bool = | try iter e; true with Exit -> false -->
-**Position lost**: `src/kernel/pure.ml`
-Les variables libres sont les témoins qui restent dans le terme. Est-ce que toutes les variables du contexte y sont ?
+<!-- src/kernel/typing.ml | (* What was introduced since the last [delim]. The rest may only be used if its type is pure: | ; fixs   : fix_schema list } -->
+[`src/kernel/typing.ml`, lines 176 to 181](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L176-L181)
+Dans un `delim`, une variable, une pile ou une fonction récursive de l'extérieur ne peut être utilisée que si son type est pur (une pile : jamais). Le test est fait quand elle est typée : cherche `ctx.delim` (4 endroits).
+À vérifier : est-ce que tout passage de l'extérieur vers l'intérieur utilise le cas `VWit` de `type_valu`, `SWit` de `type_stac`, ou `check_fix` ? Les sous-typages `Manual` sont oubliés, mais pas les schémas `Generic` et `Specific`.
 
 ### L'effet non déterministe (#165)
 <!-- src/kernel/typing.ml | let strong = Effect.(not (know_present NonDet ctx_u.totality) | && absent NonDet ctx_u.totality) in -->

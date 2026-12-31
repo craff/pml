@@ -128,8 +128,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `par_sort`: with 8 threads, half of the time is the last merges, `split` and `hash`, by one thread.
 - [ ] `check u for t`: the purity asks for `t` and `u` (#146). Once the term is typed, `u` is enough: mark the node (timed).
 - [ ] `try` in a function `→`, without a `try` or a `save` around: "Useless delim".
-- [ ] Small syntax: `5` for `5u64`.
-- [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?
+- [ ] `5` for `5u64` when the type is known: with the overloaded infix symbols, because `x + 5` has the same question.
+- [x] Fewer reserved words (#198). The ones that have an argument, such as `save` or `show`, stay reserved.
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.

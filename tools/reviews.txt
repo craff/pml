@@ -63,3 +63,4 @@
 196 | ok | a translation in the parser; the statements of `lib` are the same, with `¬`.
 197 | ok | a translation in the parser: a number becomes a test.
 198 | ok | names and commands are told apart by what follows: see `is_command` in `parser.ml`.
+199 | ok | the book only.

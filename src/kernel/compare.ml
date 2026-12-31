@@ -14,11 +14,9 @@ open Mapper
 let log_equ = Log.register 'c' (Some "cmp") "comparing informations"
 let log_equ = Log.(log_equ.p)
 
-(* The definition of a value is copied in all the files that use it: the copies have the same name and
-   the same position. *)
+(* There is one record for each file that uses the value, but they share their fields. *)
 let same_value : value -> value -> bool = fun d1 d2 ->
-  d1 == d2 || (d1.value_name.elt = d2.value_name.elt
-               && Flow.loc d1.value_name.pos = Flow.loc d2.value_name.pos)
+  d1.value_clos == d2.value_clos
 
 (* Setting a unification variable. (not in uvars.ml: needs print) *)
 let uvar_set : type a. a uvar -> a ex loc -> unit = fun u e ->

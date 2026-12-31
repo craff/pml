@@ -222,6 +222,7 @@ and raw_ex' =
   | EProj of raw_ex * flag * strloc
   | ECase of raw_ex * flag * patt_ex list
   | EPatt of raw_ex Lazy.t (** see [Patterns] *)
+  | ETry of trial * raw_ex Lazy.t (** see [try_with] *)
   | EFixY of strloc * raw_ex
   | EPrnt of string
   | ERepl of raw_ex * raw_ex * raw_ex option
@@ -247,6 +248,11 @@ and raw_ex' =
   | EGoal of string
 
 and patt_ex = (strloc * (strloc * raw_ex option) option) * raw_ex
+
+(** Where is a [try]? *)
+and trial =
+  { mutable inside : bool         (** in the same function as another [try], [save] or [delim] *)
+  ; mutable outer  : strloc list  (** the functions of the [try] around it *) }
 
 let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
   let rec print ch e =
@@ -291,7 +297,8 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EMAbs(arg,t)  -> fprintf ch "EMAbs(%a,%a)" aux_var arg print t
     | EName(s,t)    -> fprintf ch "EName(%a,%a)" print s print t
     | EProj(v,_,l)  -> fprintf ch "EProj(%a,%S)" print v l.elt
-    | EPatt(t)      -> print ch (Lazy.force t)
+    | EPatt(t)
+    | ETry(_,t)     -> print ch (Lazy.force t)
     | ECase(v,_,l)  -> fprintf ch "ECase(%a,[%a])" print v
                          (print_list aux_patt "; ") l
     | EFixY(a,t)    -> fprintf ch "EFixY(%a,%a)" aux_var a print t
@@ -380,6 +387,24 @@ let rec leq_sort : ?evar:bool -> raw_sort -> raw_sort -> bool =
 
 let is_upper x =
   let c = x.elt.[0] in Char.uppercase_ascii c = c
+
+(** Mark the [try] which are in [t], and in the same function: they can use the functions
+    [outer] of the [try] around them, and they have no [delim]. *)
+let rec inside_try : strloc list -> raw_ex -> unit = fun outer t ->
+  let fn = inside_try outer in
+  match t.elt with
+  | ETry(r,_)                              ->
+     r.inside <- true; if r.outer = [] then r.outer <- outer
+  | EPatt(t)                               -> fn (Lazy.force t)
+  | EAppl({elt = ELAbs(_,t,NoLz); _}, u,_) -> fn t; fn u
+  | EAppl(t,u,_) | ESequ(t,u)              -> fn t; fn u
+  | EHOAp(_,_,l)                           -> List.iter fn l
+  | ECase(t,_,l)                           -> fn t; List.iter (fun (_,t) -> fn t) l
+  | ECons(_,Some(t,_))                     -> fn t
+  | EReco(l)                               -> List.iter (fun (_,t,_) -> fn t) l
+  | EMAbs(_,t)  | EName(_,t)     | EProj(t,_,_) | EHint(_,t)     | EAnno(_,_,t)
+  | EInfx(t,_)  | ECoer(_,t,_)   | EChck(_,_,_,t) | ESuch(_,_,_,t) | ERepl(t,_,_) -> fn t
+  | _                                      -> ()
 
 let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
   let open Timed in
@@ -625,7 +650,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
     | (ESequ(_,_)   , _        ) -> sort_clash e s
     | (EMAbs(arg,t) , ST       ) ->
         let vars = M.add arg.elt (arg.pos, none SS) vars in
-        infer vars t _st
+        inside_try [] t; infer vars t _st
     | (EMAbs(_,_)   , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
     | (EMAbs(_,_)   , _        ) -> sort_clash e s
     | (EName(s,t)   , ST       ) -> infer vars s _ss; infer vars t _st
@@ -639,7 +664,8 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
         end
     | (EProj(_,_,_) , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
     | (EProj(_,_,_) , _        ) -> sort_clash e s
-    | (EPatt(t)     , _        ) -> infer vars (Lazy.force t) s
+    | (EPatt(t)     , _        )
+    | (ETry(_,t)    , _        ) -> infer vars (Lazy.force t) s
     | (ECase(v,r,l) , ST       ) ->
         begin
           let fn ((_, argo), t) =
@@ -682,7 +708,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
                                       | Some p ->  infer vars p _st;
                                     end
     | (ERepl(_,_,_) , _        ) -> sort_clash e s
-    | (EDelm(u)     , ST       ) -> infer vars u _st;
+    | (EDelm(u)     , ST       ) -> inside_try [] u; infer vars u _st;
     | (EDelm(u)     , SUni(r)  ) -> sort_uvar_set r _st;
                                     infer vars u _st;
     | (EDelm(_)     , _        ) -> sort_clash e s
@@ -1089,7 +1115,8 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
               Box(T, t_proj e.pos t ls)
          in
          fn [] e
-    | (EPatt(t)     , _        ) -> unsugar env vars (Lazy.force t) s
+    | (EPatt(t)     , _        )
+    | (ETry(_,t)    , _        ) -> unsugar env vars (Lazy.force t) s
     | (ECase(v,r,l) , ST       ) ->
         begin
           let fn ((c, argo), t) =
@@ -1365,7 +1392,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
          if arg.elt <> id then fn t stack (arg.elt::bounded)
       | EName(s,t) -> fn s stack bounded; fn t stack bounded
       | EProj(v,r,_) -> fn v stack bounded
-      | EPatt(t) -> fn (Lazy.force t) stack bounded
+      | EPatt(t) | ETry(_,t) -> fn (Lazy.force t) stack bounded
       | ECase(v,r,l) ->
          begin
            fn v stack bounded;
@@ -1785,6 +1812,40 @@ let equations _loc _loc_a a eqns =
        fn t l
   in
   ehint _loc (none Sugar) (fn None eqns)
+
+(* "try f { t } with x { u } finally { v }" is, with the function of lib/error.pml:
+
+     let fin = fun _ { v }; let r = delim { catch (fun f { t }) (fun x { u }) }; fin {}; r
+
+   The function of each [try] around this one is changed: [fun e { fin {}; g e }]. The
+   [delim] is only added for a function without effect, so not inside another [try]. *)
+let try_with _loc f t (x, u) final =
+  let r = { inside = false; outer = [] } in
+  let code = lazy (
+    let app t u = in_pos _loc (EAppl(t, u, NoLz)) in
+    let abs x t = in_pos t.pos (ELAbs(((x, None), []), t, NoLz)) in
+    let var x = evari (Some _loc) x in
+    let bind x t u = app (abs x u) t in
+    inside_try (f :: List.filter (fun g -> g.elt <> f.elt) r.outer) t; inside_try r.outer u;
+    let body = app (app (var (in_pos _loc "catch")) (abs f t)) (abs x u) in
+    let body = match final with
+      | None   -> body
+      | Some v ->
+         inside_try r.outer v;
+         (* the flow graph needs distinct positions *)
+         let name i x = in_pos { v.pos with offset_start = v.pos.offset_start + i } x in
+         let (fin, res) = (name 0 "$finally", name 1 "$result") in
+         let last t = in_pos v.pos (ESequ(app (var fin) (none (EReco [])), t)) in
+         let change (i, body) g =
+           let e = name i "$reason" in
+           (i+1, bind g (abs e (last (app (var g) (var e)))) body)
+         in
+         let (_, body) = List.fold_left change (2, body) r.outer in
+         bind fin (abs (none "_") v) (bind res body (last (var res)))
+    in
+    if r.inside then body else in_pos _loc (EDelm(body)))
+  in
+  in_pos _loc (ETry(r, code))
 
 (* "from a; p" := "let _ = p : a in {}" *)
 let showing _loc a q p =

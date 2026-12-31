@@ -114,6 +114,7 @@ let _rec_     = Keyword.create "rec"
 let _restore_ = Keyword.create "restore"
 let _save_    = Keyword.create "save"
 let _try_     = Keyword.create "try"
+let _finally_ = Keyword.create "finally"
 let _with_    = Keyword.create "with"
 let _set_     = Keyword.create "set"
 let _show_    = Keyword.create "show"
@@ -562,12 +563,8 @@ and [@cache] term_atom  =
        in_pos _pos (ELAbs (((in_pos _pos "x",None), []),
                            clk _pos, NoLz)))
   (* Term (errors, with the function of lib/error.pml) *)
-  ; _try_ (f::lid) '{' (t::term) '}' _with_ (h::handler)
-      => (let abs x t = in_pos t.pos (ELAbs(((x, None), []), t, NoLz)) in
-          let (x, u) = h in
-          let t = in_pos _pos (EAppl(in_pos _pos (EAppl(evari (Some _pos) (in_pos _pos "catch"), abs f t, NoLz)),
-                                     abs x u, NoLz)) in
-          in_pos _pos (EDelm t))
+  ; _try_ (f::lid) '{' (t::term) '}' _with_ (h::handler) (v::~? (_finally_ '{' (v::term) '}' => v))
+      => try_with _pos f t h v
   (* Term (mu abstraction) *)
   ; _save_ (arg::lid) '{' (t::term) '}'
       => in_pos _pos (EMAbs(arg,t))

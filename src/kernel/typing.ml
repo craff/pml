@@ -93,6 +93,15 @@ let rec qed_failed = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
   | _ -> false
 
+(* Is the origin of the error a relation without unification variables, that is not
+   about the term [u]? *)
+let rec other_relation_failed u = function
+  | Failed_to_prove(Equiv(t,_,v),_)            ->
+     uvars t = [] && uvars v = []
+     && not (eq_expr ~strict:true t u || eq_expr ~strict:true v u)
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> other_relation_failed u e
+  | _                                          -> false
+
 (* Log functions registration. *)
 let log_sub = Log.register 's' (Some "sub") "subtyping informations"
 let log_sub = Log.(log_sub.p)
@@ -1444,6 +1453,8 @@ and is_instance : ctxt -> bool -> prop -> prop
     let (b1, po) = leq_expr ctx.equations ctx.positives b0 b in
     b1 && fst (leq_expr po ctx.positives a a0) && same_sizes k spe = same
   in
+  (* [leq_expr] goes back to this time: we must not save a later one. *)
+  Timed.Time.rollback ctx.equations.time;
   UTimed.pure_apply test ()
 
 and check_sub : ctxt -> term -> prop -> prop -> check_sub = fun ctx t a b ->
@@ -2154,6 +2165,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;
+                     (* less is known: [auto] would fail again, and the time would
+                        be exponential in the number of arguments *)
+                     let ctx = if other_relation_failed u e then
+                                 { ctx with auto = { ctx.auto with auto = false } }
+                               else ctx in
                      try check_f ctx false a0 with
                      | Contradiction as e                      -> raise e
                      | e' when not (chk_exc e' || is_break e') ->

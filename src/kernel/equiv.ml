@@ -643,9 +643,9 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
            | (Ptr.V_ptr pf, Ptr.V_ptr pv) ->
               begin
                 match find_v_node pf po, get_bs pv po with
-                | VN_LAbs(b,l'), true        ->
+                (* [lazy⟨a⟩ ⊂ {} ⇒ a], so [force t] is the same as [t {}] *)
+                | VN_LAbs(b,_), true         ->
                    begin
-                     assert (l = l');
                      let b = subst_closure b in
                      let t = bndr_subst b (VPtr pv) in
                      let po = set_ns po in

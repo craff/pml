@@ -251,9 +251,11 @@ let print_numb ch k n =
     where the second rounding may be wrong. *)
 let float_numb k s =
   let x = float_of_string s in
-  let middle = Int64.logand (Int64.bits_of_float x) 0x1FFFFFFFL = 0x10000000L in
-  if k.bits = 32 && middle then failwith "in the middle of two numbers";
-  if abs_float (to_float k (of_float k x)) = infinity then failwith "number too big";
+  let round x = to_float k (of_float k x) in
+  (* [x] is as far from another number as from the one that is chosen *)
+  let d = x -. round x in
+  if d <> 0. && round (x +. d) = x +. d then failwith "in the middle of two numbers";
+  if abs_float (round x) = infinity then failwith "number too big";
   (k, of_float k x)
 
 (** Read a constant, for instance [255u8], [-1i64], [1.5e3f32] or [0x1.8p-3f64]. *)

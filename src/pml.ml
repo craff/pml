@@ -85,6 +85,10 @@ let files =
       , " Set the default level for automatic theorem proving. Two naturals: \
           maximum number of nested case analysis and number of let statement \
           for totality.")
+    ; ( "--auto-time"
+      , Arg.Set_float Typing.auto_time
+      , Printf.sprintf "s Warning for the automatic proofs that take more than s seconds \
+                        (default %.1f)." !Typing.auto_time)
     ; ( "--keep-intermediate"
       , Arg.Set Equiv.keep_intermediate
       , " Keep intermediate terms in normalisation in the pool \

@@ -6,9 +6,8 @@ open Llvm
 
 let clang = ref "clang"
 
-(** Another system, with the names of zig, such as [aarch64-macos]. Its headers and its libraries are
-    the ones of zig, which also links the program. *)
-let target = ref ""
+(** For another system, the headers and the libraries are the ones of zig, which also links the
+    program. *)
 let zig = ref "zig"
 
 let contains l s =
@@ -260,8 +259,8 @@ let lines cmd =
 
 (** The commands to compile and to link for the target. *)
 let commands () =
-  if !target = "" then (!clang, !clang) else
-    let zig = Printf.sprintf "%s cc -target %s" !zig (Filename.quote !target) in
+  if !System.target = "" then (!clang, !clang) else
+    let zig = Printf.sprintf "%s cc -target %s" !zig (Filename.quote !System.target) in
     let search re = lines (Printf.sprintf "%s -E -v -xc /dev/null 2>&1 | sed -n '%s'" zig re) in
     let headers = search "s,^ \\(/[^\"]*/libc/include/.*\\),\\1,p" in
     match search "s/^Target: //p" with
@@ -270,7 +269,7 @@ let commands () =
         (Printf.sprintf "%s -target %s -nostdlibinc%s" !clang full
            (String.concat "" (List.map fn headers)), zig)
     | _                          ->
-        Output.err_msg "zig is missing (option --zig), or it does not know the target %s." !target;
+        Output.err_msg "zig is missing (option --zig), or it does not know the target %s." !System.target;
         exit 1
 
 (** Compile and link the program [src]. *)

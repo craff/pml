@@ -1,7 +1,11 @@
 (** Machine integers and floating point numbers: they are values of the language, and
     their operations are computed by the evaluation and by the equivalence. *)
 
-type kind = { signed : bool; bits : int; float : bool }
+type kind = { signed : bool; bits : int; float : bool; opaque : opaque option }
+
+(** A type of C which is not known: its values are only given by C, and given to C. They are
+    kept in 64 bits. *)
+and opaque = { name : string; header : string; c_type : string }
 
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | And | Or | Xor (** on the bits of integers *)
@@ -52,12 +56,14 @@ type result =
   | Numb of int64
   | Bool of bool
 
-let u64 = { signed = false; bits = 64; float = false }
+let u64 = { signed = false; bits = 64; float = false; opaque = None }
 let u8 = { u64 with bits = 8 }
 let f64 = { u64 with float = true }
 let f32 = { f64 with bits = 32 }
 
-let kind_name k =
+let kind_name k = match k.opaque with
+  | Some o -> o.name
+  | None   ->
   if k.float then Printf.sprintf "float%d" k.bits else
     Printf.sprintf "%sint%d" (if k.signed then "" else "u") k.bits
 
@@ -85,7 +91,7 @@ let shape_name s = fst (List.find (fun (_,s') -> s = s') shapes)
 let bit_ops = [ ("and", And) ; ("or", Or) ; ("xor", Xor) ; ("shl", Shl) ; ("shr", Shr) ]
 let float_ops = [ ("sqrt", Sqrt) ; ("fma", Fma) ; ("as_int", Bits) ]
 
-let ops_of k =
+let ops_of k = if k.opaque <> None then [] else
   (if k = u64 then [("to_nat", To_nat)] else [])
   @ List.filter_map (fun (s,k') ->
       if k = k' then None else Some ("to_" ^ s, Cast k')) kinds

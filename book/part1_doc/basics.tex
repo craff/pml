@@ -673,6 +673,44 @@ to do both!
   intermediate lists.
 \end{exercise}
 
+\subsection{Patterns inside patterns}
+
+A pattern may contain other ones, and a \dupml{case} may read several values:
+
+\begin{pmlcode}
+  val rec half : nat ⇒ nat = fun n {
+    case n { 0 → 0 | S[0] → 0 | S[S[p]] → S[half p] }
+  }
+
+  val rec same_length : ∀a b, list⟨a⟩ ⇒ list⟨b⟩ ⇒ bool = fun l1 l2 {
+    case (l1, l2) {
+      ([], [])         → true
+      (_ :: l1, _ :: l2) → same_length l1 l2
+      _                → false
+    }
+  }
+\end{pmlcode}
+
+The lines are tried from the first one to the last one. The name \dupml{_}, or any variable, accepts all the
+other values. PML finds the other constructors from the definitions of the types: if two types have the
+constructors that are written, all the lines must be written.
+
+These patterns are translated before typing to the simple \dupml{case} that we have already seen. So a proof about
+such a function has the same cases as the function itself, and nothing new has to be learned:
+
+\begin{pmlcode}
+  val rec same_refl : ∀a, ∀l∈list⟨a⟩, same_length l l ≡ true = fun l {
+    case l {
+      []     → qed
+      _ :: l → use same_refl l; qed
+    }
+  }
+\end{pmlcode}
+
+A machine integer is also a pattern, for example in
+\dupml{case n { 0u64 → 1u64 | 5u64 → 2u64 | m → m }}. It becomes a test: in the first line, a proof
+knows \dupml{n =? 0u64}, and in the next ones \dupml{¬ n =? 0u64}. A line for the other numbers is needed.
+
 \section{Totality issues}\label{sect-totality}
 
 PML, as already mentionned, uses a call-by-value evaluation strategy and

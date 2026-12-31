@@ -59,6 +59,9 @@ val rec has : uint64 ⇒ side ⇒ list⟨event⟩ ⇒ bool = fun k side l {
                Receive → case side { Receive → true | Send → false }
                Send    → case side { Receive → false | Send → true } };
              if same { if e.who =? k { true } else { has k side l } } else { has k side l } } }
+// Wait for this event. The other ones are forgotten. A connection that is refused takes more than 2 seconds on Windows.
+val rec wait_for : nat ⇒ poll ⇒ uint64 ⇒ side ⇒ fails⟨io_error⟩ →ꜝ {} = fun n p k side fail {
+  case n { 0 → {} | S[n] → let es = wait p 1000i32 fail; if has k side es { {} } else { wait_for n p k side fail } } }
 val awake : progress ⇒ bool ⇒ progress = fun r b {
   let wait : bool = if b { false } else { r.wait }; { done = r.done, wait = wait, sum = r.sum } }
 
@@ -83,7 +86,7 @@ val main : {} =
   try fail {
     let p = new_poll fail; let l = listen { ip = localhost, port = 0u16 } fail; let port = port_of l fail;
     let c = connect { ip = localhost, port = port } fail; watch p l 0u64 fail; watch p c 1u64 fail;
-    expect p l 0u64 Receive fail; let _ = wait p 5000i32 fail;
+    expect p l 0u64 Receive fail; wait_for 10 p 0u64 Receive fail;
     case accept l fail {
       Later   → test false
       Done[s] →

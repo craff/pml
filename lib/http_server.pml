@@ -173,8 +173,9 @@ val whole_request : out → connection → request → uint64 → uint64 → fai
     { request = { (q : request) with body = r.body }, rest = "", out = r.out } } }
 
 // A client that sends or receives nothing for [patience] milliseconds is forgotten, and one that takes more time to send a
-// whole header too. The body of a request has at most [max_body] bytes.
-type limits = { patience : uint64 ; max_body : uint64 }
+// whole header too. The body of a request has at most [max_body] bytes. A thread stops when no client comes
+// for [idle] milliseconds, and when the ones that it has are gone: with [never], it does not stop.
+type limits = { patience : uint64 ; max_body : uint64 ; idle : uint64 }
 
 // The requests of a client, until it closes the connection. The bytes of [old] are already received.
 val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → str → fails⟨task_error⟩ →ꜝ out =
@@ -224,9 +225,11 @@ val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → 
 // One thread: it has its own scheduler. The result is the error that stops it, if there is one.
 val worker : socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun s clients limits handler {
   delim { catch_io (fun fail {
-    let p = new_poll fail; let l = new_connection p s 0u64 fail;
+    let p = new_poll fail; let l = new_connection p s 0u64 fail; let l = { (l : connection) with patience = limits.idle };
     run p (buffer_size - 1u64) (fun out {
-      let out = serve_from (sized clients) out l 1u64 limits handler (fun e { fail e.error }); finish out }) fail;
+      let out = attempt out (fun out fail { serve_from (sized clients) out l 1u64 limits handler fail })
+                  (fun e { if e.error.code =?ᵢ₃₂ late_error.code { e.out } else { fail e.error } });
+      finish out }) fail;
     close_poll p; None }) (fun e { some e }) } }
 val rec workers : nat ⇒ socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun n s clients limits handler {
   case n {

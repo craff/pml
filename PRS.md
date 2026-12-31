@@ -43,7 +43,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 35 | [#72](https://github.com/craff/pml/pull/72) |  | Écrire dans un tableau sans test à chaque tour | `lib/array-new` (#71) | +325 −22 |
 | 36 | [#73](https://github.com/craff/pml/pull/73) |  | Vectoriser les boucles sur les tableaux | `compiler/resolve` (#72) | +5 −1 |
 | 37 | [#74](https://github.com/craff/pml/pull/74) |  | Copier dans un tableau existant : array_blit | `compiler/vectorize` (#73) | +56 −32 |
-| 38 | [#75](https://github.com/craff/pml/pull/75) |  | Une case écrite plusieurs fois n'est qu'une fois dans la liste du GC mineur | `lib/array-blit` (#74) | +91 −5 |
+| 38 | [#75](https://github.com/craff/pml/pull/75) |  | Une case écrite plusieurs fois n'est qu'une fois dans la liste du GC mineur | `lib/array-blit` (#74) | +93 −6 |
 | 39 | [#76](https://github.com/craff/pml/pull/76) |  | Pas de recherche de cycle à l'ajout d'un tableau littéral | `gc/written-fields` (#75) | +16 −9 |
 | 40 | [#77](https://github.com/craff/pml/pull/77) |  | Fusion de deux tableaux dans un tableau non initialisé | `kernel/array-cycle` (#76) | +149 −19 |
 | 41 | [#79](https://github.com/craff/pml/pull/79) |  | Morceaux de tableaux, modifiables séparément | `bench/merge-new` (#77) | +600 −116 |
@@ -129,14 +129,15 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 121 | [#178](https://github.com/craff/pml/pull/178) | ✅ merge | Compilateur : les bornes d'un tableau ne dépendent pas de ses éléments | `lib/files` (#177) | +39 −14 |
 | 122 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
 | 123 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
-| 124 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
+| 124 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +97 −67 |
 | 125 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
 | 126 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +219 −0 |
 | 127 | [#187](https://github.com/craff/pml/pull/187) | ✅ merge | Benchmarks : par_sort par étages, en PML, OCaml et C | `lib/tasks` (#185) | +421 −3 |
 | 128 | [#188](https://github.com/craff/pml/pull/188) | 👀 look first | Attendre dans une fonction C sans arrêter le GC | `bench/par-sort-stages` (#187) | +107 −16 |
 | 129 | [#190](https://github.com/craff/pml/pull/190) | ✅ merge | Benchmarks : quatre programmes de plus en C | `runtime/wait-in-c` (#188) | +216 −27 |
 | 130 | [#191](https://github.com/craff/pml/pull/191) | 👀 look first | Tâches : plusieurs attentes par socket, fermeture, erreurs | `bench/c-versions` (#190) | +143 −57 |
-| 131 | [#192](https://github.com/craff/pml/pull/192) | 👀 look first | Le scheduler ne perd aucune tâche (preuve) | `lib/tasks-close` (#191) | +347 −88 |
+| 131 | [#192](https://github.com/craff/pml/pull/192) | 👀 look first | Le scheduler ne perd aucune tâche (preuve) | `lib/tasks-close` (#191) | +350 −89 |
+| 132 | [#193](https://github.com/craff/pml/pull/193) | 👀 look first | Scheduler : après une attente, une tâche est prête (preuve) | `lib/tasks-proof` (#192) | +55 −2 |
 
 ## Reviews
 
@@ -186,6 +187,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#190** ✅ merge: benchmarks only.
 - **#191** 👀 look first: the scheduler: read `next`, and `c_expect` in `lib/poll.pml`.
 - **#192** 👀 look first: the proof of the scheduler: read the statements of `lib/scheduler.pml`, and the loop `run_from`.
+- **#193** 👀 look first: `wait_for` in `lib/tasks.pml`, and the statement of `awaited_ready`.
 
 ## Branches to delete
 

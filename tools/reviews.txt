@@ -57,3 +57,4 @@
 190 | ok | benchmarks only.
 191 | look | the scheduler: read `next`, and `c_expect` in `lib/poll.pml`.
 192 | look | the proof of the scheduler: read the statements of `lib/scheduler.pml`, and the loop `run_from`.
+193 | look | `wait_for` in `lib/tasks.pml`, and the statement of `awaited_ready`.

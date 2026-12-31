@@ -60,7 +60,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] IPv6, and the names of machines.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
 - [x] No task is lost: proved without axioms (`lib/buckets.pml`, `lib/scheduler.pml`, #192).
-- [ ] A task that waits is woken up if its socket is ready: from a contract for `wait` as the one of `poll(2)` (decided).
+- [x] After a wait, a task is ready (#193). Only the end of the wait, when a socket is ready, comes from the system.
 - [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
 - [ ] PMLHttp: one static page.

@@ -7,7 +7,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | | PR | Review | Title | Base | Lines |
 |---|---|---|---|---|---|
 | 1 | [#162](https://github.com/craff/pml/pull/162) | 👀 look first | Recursive types which are not monotone: three proofs of false | `master` | +142 −34 |
-| 2 | [#164](https://github.com/craff/pml/pull/164) | 👀 look first | delim: the free variables must have a pure type (proof of false) | `master` | +248 −50 |
+| 2 | [#164](https://github.com/craff/pml/pull/164) | 👀 look first | delim : ce qui vient de l'extérieur doit avoir un type pur (preuve de faux) | `master` | +400 −36 |
 | 3 | [#181](https://github.com/craff/pml/pull/181) |  | CI : seulement le dernier commit de chaque branche | `master` | +5 −0 |
 | 4 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
 | 5 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
@@ -153,7 +153,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#135** 👀 look first: Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
 - **#162** 👀 look first: reviewed twice: a fourth proof of false was found and is corrected here. No legitimate program is refused. Read `eq_body`, then `align`.
 - **#163** ✅ merge: the compiler is no longer quadratic, the code is the same.
-- **#164** 👀 look first: the review found 7 ways around the rule: all refused now. To merge soon, it goes with #146.
+- **#164** 👀 look first: two reviews found 11 ways around the first rule. The test is now made when a variable is typed, and all of them are refused. A third review is running.
 - **#165** 👀 look first: new syntax: the sign `ꜝ` after an arrow. Say if you like it.
 - **#167** 👀 look first: `try … with … finally …`: read the limits in the text of the PR.
 - **#168** ✅ merge: only a test, except one edge in the flow graph.

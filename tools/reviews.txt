@@ -24,7 +24,7 @@
 135 | look | Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
 159 | look | the kernel forgot a condition on a unification variable, which proved false without any axiom. 24 lines are removed; do you remember why they were there (issue #48)?
 162 | look | reviewed twice: a fourth proof of false was found and is corrected here. No legitimate program is refused. Read `eq_body`, then `align`.
-164 | look | the review found 7 ways around the rule: all refused now. To merge soon, it goes with #146.
+164 | look | two reviews found 11 ways around the first rule. The test is now made when a variable is typed, and all of them are refused. A third review is running.
 166 | ok | one character: `==` instead of `!=`, constraints between effects were forgotten.
 165 | look | new syntax: the sign `ꜝ` after an arrow. Say if you like it.
 167 | look | `try … with … finally …`: read the limits in the text of the PR.

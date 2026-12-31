@@ -10,6 +10,7 @@ include lib.int32
 include lib.list
 include lib.string
 include lib.string_print
+include lib.error
 include lib.file
 include lib.socket
 include lib.poll

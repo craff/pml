@@ -123,8 +123,6 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       did it before #159, which proved false. No known program needs it.
 - [ ] A field of a record that is computed (`{ a = if … }`) does not know the type of the record: a `let` with its type is
       needed. The numbers such as `1000000` use the variables `zero`, `succ` and `dble` of the program, if there are some.
-- [ ] `bench/par_sort_stages`, in PML, OCaml and C: each level of the merges starts before the end of the one below, with pieces of
-      lists. `par_sort` stays as it is.
 - [ ] `par_sort`: with 8 threads, half of the time is the last merges, `split` and `hash`, by one thread.
 - [ ] `check u for t`: the purity asks for `t` and `u` (#146). Once the term is typed, `u` is enough: mark the node (timed).
 - [ ] `try` in a function `→`, without a `try` or a `save` around: "Useless delim".

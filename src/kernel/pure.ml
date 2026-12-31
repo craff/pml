@@ -9,14 +9,9 @@ open Pos
 type b = A : 'a ex -> b
 
 (** Iterator testing purity of an expression, that is the fact that
-    it uses only total (a.k.a. intuitionnistic) arrows (=>). For the term of a
-    [delim], the types of its free variables are also tested, and the terms in
-    these types, except for the variables of [inside]: it can not call a
-    continuation that comes from its context. *)
-let pure : type a. ?inside:(vwit, string) eps list -> a ex loc -> bool =
-  fun ?inside e ->
-  let vars = inside <> None in
-  let is_inside w = List.memq w (Stdlib.Option.value inside ~default:[]) in
+    it uses only total (a.k.a. intuitionnistic) arrows (=>) *)
+let pure : type a. a ex loc -> bool =
+  fun e ->
   let adone = Ahash.create 67 in
   (** test if epsilon are already done *)
   let todo : type a . a ex loc -> bool =
@@ -41,11 +36,6 @@ let pure : type a. ?inside:(vwit, string) eps list -> a ex loc -> bool =
       | Nil -> ()
       | Cns(a,l) -> iter a; fiter l
     in
-    let term t = if vars then iter t in
-    let condition c = match c with
-      | Equiv(t,_,u) -> term t; term u
-      | NoBox v      -> if vars then iter v
-    in
     let e = Norm.whnf e in
     match e.elt with
     | Vari(_)     -> ()
@@ -63,9 +53,9 @@ let pure : type a. ?inside:(vwit, string) eps list -> a ex loc -> bool =
                   -> iter o; biter s b; fiter l
     | FixN(s,o,b,l)
                   -> iter o; biter s b; fiter l
-    | Memb(t,a)   -> term t; iter a
-    | Rest(a,c)   -> condition c; iter a
-    | Impl(c,a)   -> condition c; iter a
+    | Memb(t,a)   -> iter a
+    | Rest(a,c)   -> iter a
+    | Impl(c,a)   -> iter a
     (* NOTE type annotation ignored. *)
     | LAbs(_,b,_) -> biter V b
     | Cons(_,v)   -> iter v
@@ -92,17 +82,13 @@ let pure : type a. ?inside:(vwit, string) eps list -> a ex loc -> bool =
     | Succ(o)     -> iter o
     (* NOTE type annotations ignored. *)
     | Coer(_,e,_) -> iter e
-    | Such(_,_,r) -> (match r.opt_var with
-                      | SV_Valu v when vars -> iter v
-                      | SV_Stac s when vars -> iter s
-                      | _                   -> ());
-                     iter (bseq_open r.binder)
-    | Chck(_,v,a,e)-> if vars then (iter v; iter a); iter e
+    | Such(_,_,r) -> iter (bseq_open r.binder)
+    | Chck(_,_,_,e)-> iter e
     | ITag(_)     -> ()
     | Goal(_)     -> ()
     | VPtr(_)     -> ()
     | TPtr(_)     -> ()
-    | VWit(w)     -> if vars && not (is_inside w) && todo e then (let (_,a,_) = !(w.valu) in iter a)
+    | VWit(w)     -> ()
     | SWit(w)     -> raise Exit
     | UWit(w)     -> if todo e then liter w
     | EWit(w)     -> if todo e then liter w

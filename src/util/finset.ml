@@ -172,7 +172,7 @@ module Make(T:Timed)(E:Elt) = struct
   let subset s1 s2 = List.for_all (fun x -> List.mem x s2) s1
   let inter  s1 s2 = List.filter (fun x -> List.mem x s1) s2
 
-  let remassq x l = List.filter (fun (y,_) -> y == x) l
+  let remassq x l = List.filter (fun (y,_) -> y != x) l
 
   let rec sub_cts except v w =
     let open T in

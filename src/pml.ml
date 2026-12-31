@@ -6,6 +6,8 @@ open Output
 let _ = Printexc.record_backtrace true
 let _ = Sys.catch_break true
 
+let jobs = ref 1
+
 (* Command line argument parsing. *)
 let files =
   let files = ref [] in
@@ -57,6 +59,9 @@ let files =
     ; ( "--always-colors"
       , Arg.Set Output.always_colors
       , " Always use colors.")
+    ; ( "-j"
+      , Arg.Set_int jobs
+      , "n Compile at most n files at the same time.")
     ; ( "--timed"
       , Arg.Tuple [Arg.Set timed]
       , " Display a timing report after the execution.")
@@ -80,6 +85,10 @@ let files =
       , " Set the default level for automatic theorem proving. Two naturals: \
           maximum number of nested case analysis and number of let statement \
           for totality.")
+    ; ( "--auto-time"
+      , Arg.Set_float Typing.auto_time
+      , Printf.sprintf "s Warning for the automatic proofs that take more than s seconds \
+                        (default %.1f)." !Typing.auto_time)
     ; ( "--keep-intermediate"
       , Arg.Set Equiv.keep_intermediate
       , " Keep intermediate terms in normalisation in the pool \
@@ -188,12 +197,21 @@ let _ =
       err_msg "Unexpected exception [%s]." (Printexc.to_string e);
       err_msg "%s" (Printexc.get_backtrace ());
   in
-  try List.iter (handle_file true) files with
+  let compile () =
+    if !jobs <= 1 || !Compile.output <> None then List.iter (handle_file true) files else
+      let options = List.filter (fun o -> not (List.mem o files)) (List.tl (Array.to_list Sys.argv)) in
+      let colors = if Unix.isatty Unix.stdout then ["--always-colors"] else [] in
+      Parallel.compile !jobs (options @ ["-j"; "1"] @ colors) files
+  in
+  try compile () with
   | e -> print_exn Pos.phantom_pos e; exit 1
 
 
 let _ =
   let total = ref 0.0 in
+  match Sys.getenv_opt Parallel.times with
+  | Some file -> Chrono.save file
+  | None      ->
   if !timed then
     begin
       Printf.eprintf   "%10s   %8s  %8s %8s\n" "name" "self" "cumul" "count";

@@ -14,6 +14,10 @@ open Mapper
 let log_equ = Log.register 'c' (Some "cmp") "comparing informations"
 let log_equ = Log.(log_equ.p)
 
+(* There is one record for each file that uses the value, but they share their fields. *)
+let same_value : value -> value -> bool = fun d1 d2 ->
+  d1.value_clos == d2.value_clos
+
 (* Setting a unification variable. (not in uvars.ml: needs print) *)
 let uvar_set : type a. a uvar -> a ex loc -> unit = fun u e ->
   log_uni "?%i ← %a" u.uvar_key Print.ex e;
@@ -337,7 +341,7 @@ let {eq_expr; eq_bndr } =
     | (Reco(m1)      , Reco(m2)      ) ->
         A.equal (fun (_,v1) (_,v2) -> eq_expr v1 v2) m1 m2
     | (Scis          , Scis          ) -> true
-    | (VDef(d1)      , VDef(d2)      ) when d1 == d2
+    | (VDef(d1)      , VDef(d2)      ) when same_value d1 d2
                                        -> true
     | (VDef(d1)      , _             ) -> eq_expr (Lazy.force d1.value_eras) e2
     | (_             , VDef(d2)      ) -> eq_expr e1 (Lazy.force d2.value_eras)

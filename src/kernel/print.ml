@@ -216,9 +216,10 @@ let is_def : type a. a ex loc -> a sugar = fun e ->
       fun test key e' s' ->
       match eq_sort s s' with
       | Eq.Eq  ->
-         (* a definition that gives its argument is equal to everything *)
-         let is_argument = match (Norm.whnf e').elt with UVar _ -> true | _ -> false in
-         if not is_argument && feq_expr.eq e e' && test () then Def e' else NoSugar
+         (* [e'] is a definition applied to unknown arguments. With [def id⟨x⟩ = x], this is only [?x], which
+            can be equal to any [e]: [e] would be printed [id⟨e⟩], then [id⟨id⟨e⟩⟩] and so on. *)
+         let is_uvar = match (Norm.whnf e').elt with UVar _ -> true | _ -> false in
+         if not is_uvar && feq_expr.eq e e' && test () then Def e' else NoSugar
       | Eq.NEq -> match s' with
                   | F(sa,s') -> let u = { uvar_key = key
                                         ; uvar_val = ref (Unset [])

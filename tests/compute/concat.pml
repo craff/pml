@@ -17,9 +17,9 @@ include tests.compute.print
 
 // If there are not enough indexes, the first array, or an empty one.
 val concat : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,a⟩ = fun ix t u {
-  delim { catch (fun fail { array_concat ix t u fail }) (fun _ { t }) } }
+  try fail { array_concat ix t u fail } with _ { t } }
 val sub : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ i ⇒ i ⇒ i ⇒ array⟨i,a⟩ = fun ix t x y q {
-  delim { catch (fun fail { array_sub ix t x y q fail }) (fun _ { array_empty ix }) } }
+  try fail { array_sub ix t x y q fail } with _ { array_empty ix } }
 
 val ix64 : indexes⟨uint64⟩ = index_u64
 val show_char : char ⇒ {} = fun c {

@@ -51,9 +51,7 @@ val rec #loop fast : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, �
 val array_product : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, ∀h∈fits⟨ix,t,p,k.int⟩,
     (∃r, r∈(uint64 | r ≡ product ix t k p h)) = fun ix t k p h {
   let r = product ix t k p h; use mul_comm 1u64 r; use mul_one r; show 1u64 * r ≡ r;
-  let run : (neg⟨1u64 * product ix t k p h ≡ 0u64⟩ → (∃r, r∈(uint64 | r ≡ product ix t k p h))) =
-    fun fail { let r = fast ix t k p h 1u64 fail; r };
-  delim { catch run (fun z { 0u64 }) } }
+  try fail { fast ix t k p h 1u64 fail } with z { 0u64 } }
 
 // So the equality is known by all the programs that use this function.
 val product_law : ∀i, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,uint64⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, ∀h∈fits⟨ix,t,p,k.int⟩,

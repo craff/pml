@@ -145,6 +145,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 137 | [#198](https://github.com/craff/pml/pull/198) | ✅ merge | Syntaxe : moins de mots réservés | `syntax/number-patterns` (#197) | +54 −17 |
 | 138 | [#199](https://github.com/craff/pml/pull/199) | ✅ merge | Livre : les motifs imbriqués | `syntax/fewer-keywords` (#198) | +38 −0 |
 | 139 | [#200](https://github.com/craff/pml/pull/200) | ✅ merge | Test du GC : lib compilée une seule fois | `doc/patterns` (#199) | +4 −0 |
+| 140 | [#201](https://github.com/craff/pml/pull/201) | 👀 look first | Sockets : version 6 de IP et noms de machines | `fix/stress-start` (#200) | +169 −47 |
+| 141 | [#202](https://github.com/craff/pml/pull/202) | ✅ merge | « if a || b » accepté sans annotation | `lib/ipv6` (#201) | +8 −1 |
+| 142 | [#203](https://github.com/craff/pml/pull/203) | 👀 look first | PMLHttp : la première page | `lib/or-in-if` (#202) | +445 −49 |
 
 ## Reviews
 
@@ -202,6 +205,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#198** ✅ merge: names and commands are told apart by what follows: see `is_command` in `parser.ml`.
 - **#199** ✅ merge: the book only.
 - **#200** ✅ merge: only the script of the stress test: `lib` is compiled once before the parallel tests.
+- **#201** 👀 look first: the C code of `c_start` and `c_ask`: this is what is not proved. One type of address, of 128 bits.
+- **#202** ✅ merge: one line of `lib/bool.pml`. A question on typing in the PR.
+- **#203** 👀 look first: the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
 
 ## Branches to delete
 

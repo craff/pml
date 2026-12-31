@@ -57,13 +57,19 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A definition that depends on the system: `#if` (#172).
 - [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
 - [x] A thread that waits in C is known by the collector (#188).
-- [ ] IPv6, and the names of machines.
+- [x] IPv6, and the names of machines (#201).
+- [ ] The names of machines in PML, above UDP: `getaddrinfo` stops the other tasks of the thread.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
 - [x] No task is lost: proved without axioms (`lib/buckets.pml`, `lib/scheduler.pml`, #192).
 - [x] After a wait, a task is ready (#193). Only the end of the wait, when a socket is ready, comes from the system.
 - [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
-- [ ] PMLHttp: one static page.
+- [x] PMLHttp: one page from the memory (#203), 50000 requests per second with one thread, nginx has about 3 times more.
+- [ ] PMLHttp: files, the body of requests, a time limit for a client that sends nothing, the date, several threads.
+- [ ] PMLHttp: prove that the parser accepts exactly the grammar.
+- [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte.
+- [ ] A warning for `a; b` when the result of `a` is not `{}`? (question in #203)
+- [ ] `case` and `let` with an unknown type: it is fixed by the first branch (question in #202).
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
 
 ## 4. Integers

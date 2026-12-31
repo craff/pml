@@ -65,3 +65,6 @@
 198 | ok | names and commands are told apart by what follows: see `is_command` in `parser.ml`.
 199 | ok | the book only.
 200 | ok | only the script of the stress test: `lib` is compiled once before the parallel tests.
+201 | look | the C code of `c_start` and `c_ask`: this is what is not proved. One type of address, of 128 bits.
+202 | ok | one line of `lib/bool.pml`. A question on typing in the PR.
+203 | look | the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.

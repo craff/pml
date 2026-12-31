@@ -30,3 +30,10 @@
 167 | look | `try … with … finally …`: read the limits in the text of the PR.
 163 | ok | the compiler is no longer quadratic, the code is the same.
 168 | ok | only a test, except one edge in the flow graph.
+50 | ok | no defect found.
+51 | ok | no defect found. Its change in runtime.c was not read.
+52 | ok | the checker and the compiled code agree on everything that was tried.
+53 | look | one defect, corrected by #169: merge both.
+54 | ok | the defect of #53 only. The encoding of the packed fields is written twice.
+169 | ok | wrong layout of two records with the same names, found by the review.
+170 | look | only style in lib, but read `patterns.ml`: a variable could take the place of another one.

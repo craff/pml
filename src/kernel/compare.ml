@@ -95,6 +95,12 @@ let {eq_expr; eq_bndr } =
     in
     let eq_expr  e1 e2 = eq_expr oracle strict e1 e2 in
     let eq_bndr  b1 b2 = eq_bndr oracle strict b1 b2 in
+    let ieq_bndr : type a b. (a,b) bndr -> (a,b) bndr -> bool = fun (_,b1) (_,b2) ->
+      b1 == b2 || eq_binder (fun e1 e2 -> ieq_expr e1 e2) b1 b2
+    in
+    (* the bodies of two recursive types: an inclusion is not enough if they are not monotone *)
+    let eq_body : type a. a sort -> (a,a) bndr -> (a,a) bndr -> bool = fun s b1 b2 ->
+      if Variance.monotone b2 then eq_bndr s b1 b2 else ieq_bndr b1 b2 in
     let link : type a. a sort -> (a,p) bndr -> (a,p) bndr -> unit =
       fun s b1 b2 -> if is_type_sort s then Flow.link (fst b1) (fst b2)
     in
@@ -116,7 +122,7 @@ let {eq_expr; eq_bndr } =
       | (SubSch s1, SubSch s2) -> eq_sub_schema s1 s2
       | _ -> false
     in
-    let variances b = lazy (List.rev (Variance.fix b)) in
+    let variances b l = lazy (Variance.args b l) in
     let rec eq_args
             : type a b c. Variance.t list Lazy.t -> (a, b) fix_args -> (a, c) fix_args -> (b,c) Eq.t
       = fun vs l1 l2 ->
@@ -277,14 +283,14 @@ let {eq_expr; eq_bndr } =
        begin
          (try oracle.leq_ord o1 o2 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b2) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (FixN(s1,o1,b1,l1), FixN(s2,o2,b2,l2)) ->
        begin
          (try oracle.leq_ord o2 o1 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b2) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (Memb(t1,a1)   , Memb(t2,a2)   ) -> ieq_expr t1 t2 && eq_expr a1 a2
@@ -346,20 +352,21 @@ let {eq_expr; eq_bndr } =
     | (_             , Coer(_,e2,_)  ) -> eq_expr e1 e2
     | (Such(_,_,r)   , _             ) -> eq_expr (bseq_open r.binder) e2
     | (_             , Such(_,_,r)   ) -> eq_expr e1 (bseq_open r.binder)
+    (* the witnesses are chosen from their types: an inclusion is not enough *)
     | (VWit(w1)      , VWit(w2)      ) ->
        w1.valu == w2.valu ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (f1,a1,b1) = !(w1.valu) in
                let (f2,a2,b2) = !(w2.valu) in
-               eq_bndr V f1 f2 && eq_expr a1 a2 && eq_expr b1 b2)
+               ieq_bndr f1 f2 && ieq_expr a1 a2 && ieq_expr b1 b2)
     | (SWit(w1)      , SWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (f1,a1) = !(w1.valu) in
                let (f2,a2) = !(w2.valu) in
-               eq_bndr S f1 f2 && eq_expr a1 a2)
+               ieq_bndr f1 f2 && ieq_expr a1 a2)
     | (UWit(w1)      , UWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
@@ -367,7 +374,7 @@ let {eq_expr; eq_bndr } =
          else (let (s1,t1,b1) = !(w1.valu) in
                let (s2,t2,b2) = !(w2.valu) in
                match eq_sort s1 s2 with
-               | Eq.Eq -> eq_expr t1 t2 && eq_bndr s1 b1 b2
+               | Eq.Eq -> ieq_expr t1 t2 && ieq_bndr b1 b2
                | _     -> false)
     | (EWit(w1)      , EWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
@@ -376,7 +383,7 @@ let {eq_expr; eq_bndr } =
          else (let (s1,t1,b1) = !(w1.valu) in
                let (s2,t2,b2) = !(w2.valu) in
                match eq_sort s1 s2 with
-               | Eq.Eq -> eq_expr t1 t2 && eq_bndr s1 b1 b2
+               | Eq.Eq -> ieq_expr t1 t2 && ieq_bndr b1 b2
                | _     -> false)
     | (OWMu(w1)      , OWMu(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
@@ -384,15 +391,14 @@ let {eq_expr; eq_bndr } =
          then false
          else (let (o1,t1,b1) = !(w1.valu) in
                let (o2,t2,b2) = !(w2.valu) in
-               eq_expr o1 o2 && eq_expr t1 t2
-               && eq_bndr O b1 b2)
+               ieq_expr o1 o2 && ieq_expr t1 t2 && ieq_bndr b1 b2)
     | (OWNu(w1)      , OWNu(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (o1,t1,b1) = !(w1.valu) in
                let (o2,t2,b2) = !(w2.valu) in
-               eq_expr o1 o2 && eq_expr t1 t2 && eq_bndr O b1 b2)
+               ieq_expr o1 o2 && ieq_expr t1 t2 && ieq_bndr b1 b2)
     | (OSch(i1,o1,w1), OSch(i2,o2,w2)) ->
        i1 = i2
        && eq_opt_expr o1 o2

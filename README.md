@@ -91,10 +91,10 @@ The arrow of a function says what a call may do:
 | `→`   |       | yes                |
 | `↛`   | yes   | yes                |
 
-With the sign `?`, for example `nat ⇒? nat`, the function is also not deterministic: two calls with the
+With the sign `ꜝ` (or `!`), for example `nat ⇒ꜝ nat`, the function is also not deterministic: two calls with the
 same argument may give two results. This is for the axiom of choice (`χ`), and later for files or random
 numbers. Such a function `f` proves nothing on `f x`: after `let a = f x;`, only the type of `a` is known.
-There are also `lazy?⟨a⟩` and `parallel?⟨a⟩`. At toplevel, only a value of type `{}` may use these
+There are also `lazyꜝ⟨a⟩` and `parallelꜝ⟨a⟩`. At toplevel, only a value of type `{}` may use these
 functions. `delim` removes the effect of the continuations, but not this one.
 
 Organization of the repository

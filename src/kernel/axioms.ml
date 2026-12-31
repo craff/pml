@@ -16,7 +16,7 @@ let axioms : value -> string list =
       let set = ref SSet.empty in
       let iterator : type a. Iter.recall -> a ex loc -> unit = fun {recall; default} e ->
         match e.elt with
-        | Hint({elt = Axiom; _}, _) -> set := SSet.add v.value_name.elt !set
+        | Hint({elt = Axiom | Trust _; _}, _) -> set := SSet.add v.value_name.elt !set
         | VDef(d)                   -> set := SSet.union (fn d) !set
         | HDef(_,d)                 -> recall d.expr_def
         | _                         -> default e

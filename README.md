@@ -115,6 +115,15 @@ extern "stdio.h"  val close_file : file ⇒ꜝ int32 = fclose
 - The program knows nothing on the values of a type of C, such as `file`: they are only given by C, and given to C.
 - With `⇒`, the function always gives the same result for the same arguments: this is an axiom, listed by `--axioms`. It
   is refused for the floating point results, whose last bits depend on the library.
+- An array is given to C as the address of its first element: `array⟨uint64,uint8⟩` for `const char *`. If C may change
+  it, it must be in the result, in a field with the name of the argument. This is an update in place: the program is
+  refused if the old array is read after the call.
+
+  ```
+  extern "stdio.h" val c_read : ∀t∈array⟨uint64,uint8⟩, uint64 ⇒ uint64 ⇒ file ⇒ꜝ
+      { t : array⟨uint64,uint8⟩ ; result : uint64 } = fread
+  ```
+- The type may say more than the one of C, for example that a result is not larger than an argument. All of it is an axiom.
 - `pml file.pml` checks such a program, but does not evaluate it: it must be compiled.
 
 Definitions may depend on the system (`linux`, `macos`, `freebsd`, `windows`, `unix`) and on the processor (`x86_64`,

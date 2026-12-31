@@ -40,14 +40,19 @@ and array_op =
   | Join         (** two parts that meet, the first index of each of them, and the last index of
                      the second one *)
   | Whole        (** array, from a part and its bounds *)
+  | Modify       (** the same array, but its elements are not known: C is going to change them *)
 
 and extern =
   { header  : string
   ; code    : string      (** name of the function, or expression without arguments *)
   ; is_call : bool
-  ; args    : kind list
+  ; args    : argument list
   ; res     : kind option (** [None] for [void]: the result is then a useless [uint64] *)
   ; nondet  : bool }
+
+and argument =
+  | Number of kind
+  | Table  of kind * bool (** The elements of an array. May C change them ? *)
 
 (** An array, or a part of an array. *)
 type shape = Array_ | Part
@@ -83,7 +88,7 @@ let array_ops =
   ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map)
   ; ("part_set", Array Set_part) ; ("part_left", Array Left) ; ("part_right", Array Right)
   ; ("part_meets", Array Meets) ; ("part_join", Array Join)
-  ; ("part_array", Array Whole) ]
+  ; ("part_array", Array Whole) ; ("array_modify", Array Modify) ]
 
 let shapes = [ ("array", Array_) ; ("part", Part) ]
 let shape_name s = fst (List.find (fun (_,s') -> s = s') shapes)
@@ -112,7 +117,7 @@ let find_op : string -> kind * op = fun s ->
   List.find (fun (k,o) -> op_name k o = s) all
 
 let arity = function
-  | To_nat | Cast _ | Bits | Sqrt | Array(Min | Max) -> 1
+  | To_nat | Cast _ | Bits | Sqrt | Array(Min | Max | Modify) -> 1
   | Fma
   | Array(Make | Init | New | Set | Set_part | Whole) -> 3
   | Array Join                                        -> 5

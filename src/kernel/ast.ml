@@ -29,6 +29,7 @@ type 'a hint_elt =
           | Sugar (** indicate terms of the form "use t" or "show t"
                       where the term can be replaced by unit *)
           | Axiom (** the equations in the type of the term are not proved *)
+          | Trust of bool (** The type of a function of C. Is it deterministic ? *)
           | Close of bool * 'a list (** close or open a definition locally *)
           | LSet of set_param (** local setting of a parameter *)
 

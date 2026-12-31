@@ -109,7 +109,7 @@ let evaluate : info -> t -> term -> const option = fun info data ->
        (* the last argument is the first one to be evaluated, as in the program *)
        let args = List.fold_right (fun (_,u) l -> term (depth + 1) env u :: l) args [] in
        List.fold_left (apply depth) (term (depth + 1) env t) args
-    | Nat _ | Fix _ | Save _ | Rest _ | Delm _ | Prnt _ | Clock _ | Arr _ | Fail _ ->
+    | Nat _ | Fix _ | Save _ | Rest _ | Delm _ | Prnt _ | Clock _ | Arr _ | Ext _ | Fail _ ->
        raise Stop
 
   and apply depth f v =
@@ -174,6 +174,7 @@ let find : info -> t -> glob list -> ((unit -> unit) * (unit -> unit)) list = fu
     | Rest(_,t)      -> term t
     | Case(_,v,l)    -> valu v; List.iter (fun (_,_,t) -> term t) l
     | Arr(_,_,_,l,_) -> List.iter valu l
+    | Ext(_,l)       -> List.iter (fun (_,v) -> valu v) l
     | Oper _ | Nat _ | Prnt _ | Clock _ | Fail _ -> ()
   and valu v = match v with
     | Lam l           -> term l.body

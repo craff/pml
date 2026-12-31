@@ -203,6 +203,7 @@ let allocating : low_fun list -> string -> bool = fun funs ->
         | Box _     -> true
         | Write _   -> true   (* the old fields must be read before *)
         | Call(_,c) -> call c
+        | Call_c(_,e,_) -> Prim.may_wait e   (* the others may collect the heaps of this thread *)
         | _         -> false) || code c
     | Tail c      -> call c
     | Join(_,c,d) -> code c || code d
@@ -338,6 +339,7 @@ let rec run c = match c with
   | Seq(Alloc(_,(n,m),_,_),c)             -> n + m + 1 + run c
   | Seq((Call _ | Lazy _ | Print _ | Tick _ | Write _
         | New_array _ | Copy_array _ | Fit _),_) -> 0
+  | Seq(Call_c(_,e,_),_) when Prim.may_wait e -> 0
   | Seq(_,c)                              -> run c
   | _                                     -> 0
 

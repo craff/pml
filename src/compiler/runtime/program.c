@@ -146,6 +146,22 @@ API NOINLINE __attribute__((cold)) char *pml_collect(char *hp, size_t need) {
   return self.hp;
 }
 
+/* Call a function of C that may wait: this thread is stopped, so the others do not wait for it. */
+typedef struct { char *hp; uint64_t n; } result_c;
+typedef API uint64_t (*function_c)(uint64_t, uint64_t, uint64_t, uint64_t);
+API NOINLINE result_c pml_call_c(char *hp, function_c f, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+  ENTER(hp);
+  if (world.nb == 1) return (result_c){ hp, f(a, b, c, d) };
+  lock();
+  stop();
+  unlock();
+  uint64_t n = f(a, b, c, d);
+  lock();
+  restart();
+  unlock();
+  return (result_c){ self.hp, n };
+}
+
 API int pml_full(char *hp, size_t n) {
   return __builtin_expect(hp + n > __atomic_load_n(&self.limit, __ATOMIC_RELAXED), 0);
 }

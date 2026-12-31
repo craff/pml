@@ -369,6 +369,7 @@ still be read, and the next collection of `A` finds the new address in `W`.
 So a thread that shares nothing never prevents the others from using their heaps
 again. If a thread has more than two retired heaps, it asks the threads with a horizon
 to do a collection. If one of them sleeps, the collection is done for it.
+A thread also counts as stopped during a function of C that may wait: one with the sign `ꜝ` and no array.
 
 To read the result of a lazy value which is in another minor heap, `B` reads it, changes
 its horizon, and reads it again. If it has not changed, the heap was not free, because

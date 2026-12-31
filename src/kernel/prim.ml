@@ -55,6 +55,11 @@ and argument =
   | Number of kind
   | Table  of kind * bool (** The elements of an array. May C change them ? *)
 
+(** May this function wait? The other threads then collect the heaps without this one. An array may move
+    during this time, so a function with an array never waits. *)
+let may_wait e =
+  e.nondet && List.length e.args <= 4 && List.for_all (function Number _ -> true | Table _ -> false) e.args
+
 (** An array, or a part of an array. *)
 type shape = Array_ | Part
 

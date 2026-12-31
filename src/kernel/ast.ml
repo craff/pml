@@ -224,19 +224,21 @@ and (_,_) bseq =
   | BLast : 'a sort * ('a ex, 'r          ) binder -> ('a     , 'r) bseq
   | BMore : 'a sort * ('a ex, ('b,'r) bseq) binder -> ('a * 'b, 'r) bseq
 
+(* The contents of the definitions of the other files are not in a ".pmi": they are put back when
+   it is read. *)
 and 'a expr =
   { expr_name : strloc
-  ; expr_def  : 'a ex loc
+  ; mutable expr_def : 'a ex loc
   ; expr_hash : int }
 
 and value =
   { value_name : strloc
-  ; value_orig : t ex loc
-  ; value_type : p ex loc
-  ; value_eval : e_valu Lazy.t
-  ; value_eras : v ex loc Lazy.t
-  ; value_clos : bool Timed.tref
-  ; value_hash : int Lazy.t }
+  ; mutable value_orig : t ex loc
+  ; mutable value_type : p ex loc
+  ; mutable value_eval : e_valu Lazy.t
+  ; mutable value_eras : v ex loc Lazy.t
+  ; mutable value_clos : bool Timed.tref
+  ; mutable value_hash : int Lazy.t }
 
 and fix_schema =
   { fsch_index : Scp.index (** index of the schema in the call graph *)

@@ -16,6 +16,9 @@ exception Missing_warning of strloc
 let timed     = ref false
 let recompile = ref false
 
+(* Time to compile the files that are finished. *)
+let compile_time = ref 0.0
+
 let parsing_chrono = Chrono.create "parsing"
 
 (* String litteral. *)
@@ -892,7 +895,9 @@ and load_infix : string -> unit = fun fn ->
      with Env.Compile -> failwith "source changed during compilation")
 
 and compile_file : bool -> string -> unit = fun nodep fn ->
-  if !verbose > Silent then out "[%s]\n%!" fn;
+  let show = !verbose > Silent in
+  if show && Unix.isatty Unix.stdout then out "[%s]\r%!" fn;
+  let start = Sys.time () and included = !compile_time in
   reset_constructors ();
   let flow = Flow_data.start (!Env.parents = []) in
   Env.start fn;
@@ -915,7 +920,11 @@ and compile_file : bool -> string -> unit = fun nodep fn ->
   Flow_data.finish fn flow;
   Env.env := save;
   Log.set_enabled save_log;
-  set_settings save_settings
+  set_settings save_settings;
+  (* without the time of the included files *)
+  let time = Sys.time () -. start -. (!compile_time -. included) in
+  compile_time := !compile_time +. time;
+  if show then out "[%s] %.1fs\n%!" fn time
 
 (* Handling the files. *)
 and handle_file : bool -> string -> unit = fun nodep fn ->

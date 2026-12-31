@@ -220,7 +220,10 @@ API val pml_last(val v) {
   if (IS_ATOMIC(v) || !v) return v;
   word w = LOAD(&W(v));
   /* a branch: the processor reads the fields without waiting for the header */
-  if (__builtin_expect(!(w & 1), 0)) v = (val)w;
+  if (__builtin_expect(!(w & 1), 0)) {
+    v = NEW(w);
+    if (w & BY_OTHER) wait_copies();
+  }
   return foreign(v) ? promote(v) : v;
 }
 /* Can any block of a minor heap of this thread point to this value? */

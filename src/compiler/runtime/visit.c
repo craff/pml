@@ -52,8 +52,9 @@ static NOINLINE val visit_block(thread *t, val v, int deep) {
   word w = LOAD(&W(v));
   for (;;) {
     if (!(w & 1)) {
-      if (gc.snapshot) mark((val)w);
-      return (val)w;
+      if (w & BY_OTHER || heap_of(v) / SLOTS != self.id) self.must_wait = 1;
+      if (gc.snapshot) mark(NEW(w));
+      return NEW(w);
     }
     if (!deep && t->keep && heap_of(v) == t->active) {
       if (w & MARK) return v;
@@ -72,7 +73,8 @@ static NOINLINE val visit_block(thread *t, val v, int deep) {
     } else copy_words(c, v, n);
     if (self.alone) W(v) = (word)c;
     else {
-      if (!CAS(&W(v), &w, (word)c)) { major_free(c, n); continue; }
+      word by = heap_of(v) / SLOTS == self.id ? 0 : BY_OTHER;
+      if (!CAS(&W(v), &w, (word)c | by)) { major_free(c, n); continue; }
       if (KIND(w) == LAZY) { FENCE(); transfer(v, c); }
     }
     self.promoted += n + 1;
@@ -295,7 +297,10 @@ static void visit_blocks(thread *t, int deep) {
   while (self.todo.nb) {
     val v = (val)self.todo.data[--self.todo.nb];
     word w = LOAD(&W(v));
-    if (!(w & 1)) w = LOAD(&W(w)); /* another thread has copied it */
+    if (!(w & 1)) {           /* another thread has copied it */
+      self.must_wait = 1;
+      w = LOAD(&W(NEW(w)));
+    }
     int minor = in_minor(v);
     self.seen += WSIZE(w) + 1;
     if (KIND(w) == VALUES && !MASK(w)) {  /* most of the blocks */

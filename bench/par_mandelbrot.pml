@@ -8,7 +8,7 @@ include lib.uint64_rec
 include lib.vector
 include lib.list
 include lib.float64
-include lib.float_string
+include lib.chars
 include lib.string_print
 
 val last : uint64 = 1999u64
@@ -32,11 +32,9 @@ val row : uint64 ⇒ uint64 = fun y {
   down last (fun x acc {
     acc + escape (sized 50u64) (f64_of_u64 x /ᶠ half -ᶠ 1.5f64) ci 0f64 0f64 0f64 }) (sized last) {} 0u64
 }
-val print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {
-  print_str (of_chars (decimal_from k n [])) }
 val total : vector⟨uint64,last⟩ ⇒ uint64 = fun t {
   use leq_refl64 last; down last (fun i acc { acc + vector_get last t i }) (sized last) {} 0u64 }
 close last escape row total print_digits sized
 val main : {} =
-  print_digits (sized 20u64) (total (par_init last 10u64 row));
+  print_str (decimal (total (par_init last 10u64 row)));
   print "\n"

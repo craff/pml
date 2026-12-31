@@ -71,11 +71,15 @@ extern "fcntl.h io.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_RDONLY | _O_BINARY); r < 0 ? -errno : r; })"
 extern "fcntl.h io.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600); r < 0 ? -errno : r; })"
+extern "sys/types.h sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
+  "({ struct _stat64 s; _fstat64(f, &s) ? -errno : (s.st_mode & _S_IFMT) == _S_IFREG ? s.st_size : -EINVAL; })"
 #else
 extern "fcntl.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_RDONLY | O_CLOEXEC); r < 0 ? -errno : r; })"
 extern "fcntl.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
+extern "sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
+  "({ struct stat s; fstat(f, &s) ? -errno : S_ISREG(s.st_mode) ? (int64_t)s.st_size : S_ISDIR(s.st_mode) ? -EISDIR : -EINVAL; })"
 #endif
 
 //// Files ///////////////////////////////////////////////////////////////////
@@ -90,6 +94,10 @@ val open_read : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = 
 // A new file, or an empty one if it exists.
 val create : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_create (to_c name) {}; opened f fail }
 val close_file : fd ⇒ꜝ {} = fun f { let _ = c_close f; {} }
+
+// The number of bytes. It is an error if this is not a file, but for instance a directory.
+val file_size : fd ⇒ fails⟨io_error⟩ →ꜝ uint64 = fun f fail {
+  let n = c_file_size f {}; if n <ᵢ₆₄ 0i64 { fail (error_of n) } else { i64_to_u64 n } }
 
 type at_most⟨n⟩ = ∃c, c∈(uint64 | c ≤ n)
 

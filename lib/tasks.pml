@@ -55,87 +55,127 @@ val rec extract : ∀a, ∀o, sized64⟨o⟩ ⇒ table⟨a⟩ ⇒ uint64 ⇒ uin
 
 //// Tasks ////////////////////////////////////////////////////////////////////
 
-// What a task says to the scheduler: it is finished, here is another task, or it waits. [rest] is the end of
-// the task, which gets the scheduler.
+// What a task says to the scheduler. [rest] is the end of the task, which gets the scheduler. For a task that waits,
+// [closed] is the same end when the connection is closed by another task.
 type rec step = [ Done
                 ; Fork of { task : (step →ꜝ {}) →ꜝ {} ; rest : (step →ꜝ {}) →ꜝ {} }
-                ; Wait of { number : uint64 ; rest : (step →ꜝ {}) →ꜝ {} } ]
+                ; Wait of { number : uint64 ; waiter : { rest : (step →ꜝ {}) →ꜝ {} ; closed : (step →ꜝ {}) →ꜝ {} } }
+                ; Close of { who : uint64 ; rest : (step →ꜝ {}) →ꜝ {} } ]
 type out = step →ꜝ {}
 type task = out →ꜝ {}
+type waiter = { rest : task ; closed : task }
 
 val number_of : uint64 ⇒ side ⇒ uint64 = fun who side {
   case side { Receive → 2u64 * who | Send → 2u64 * who + 1u64 } }
 
-// The two functions that stop a task. The result is the new scheduler.
-val await : out → uint64 → side →ꜝ out = fun out who side {
-  save k { out Wait[{ number = number_of who side, rest = fun o { restore k o } }]; out } }
+// The functions that stop a task. The result contains the new scheduler.
+type awaited = { out : out ; closed : bool }
+val await : out → uint64 → side →ꜝ awaited = fun out who side {
+  save k {
+    let rest : task = fun o { restore k { out = o, closed = false } };
+    let closed : task = fun o { restore k { out = o, closed = true } };
+    out Wait[{ number = number_of who side, waiter = { rest = rest, closed = closed } }];
+    { out = out, closed = true } } }
 val fork : out → task →ꜝ out = fun out t {
   save k { out Fork[{ task = t, rest = fun o { restore k o } }]; out } }
+val wake_closed : out → uint64 →ꜝ out = fun out who {
+  save k { out Close[{ who = who, rest = fun o { restore k o } }]; out } }
 
 val start : task →ꜝ step = fun t { save k { t (fun s { restore k s }); Done } }
 
-// The tasks that these events wake up. Nobody waits for the other ones.
-type woken = { ready : list⟨task⟩ ; waiting : table⟨task⟩ ; nb : uint64 }
-val rec wake_up : list⟨event⟩ ⇒ woken ⇒ woken = fun es w {
-  case es {
-    []      → w
-    e :: es →
-      let r = extract (sized 64u64) w.waiting 0u64 (number_of e.who e.side);
-      case r.value {
-        None    → wake_up es w
-        Some[t] →
-          wake_up es { ready = t :: w.ready, waiting = r.rest, nb = w.nb - 1u64 } } } }
+//// Scheduler ////////////////////////////////////////////////////////////////
+
+// Several tasks may wait for the same number. [nb] is the number of tasks that wait.
+type state = { ready : list⟨task⟩ ; waiting : table⟨list⟨waiter⟩⟩ ; nb : uint64 }
+
+val add_ready : task ⇒ state ⇒ state = fun t w { { ready = t :: w.ready, waiting = w.waiting, nb = w.nb } }
+val rec resume : bool ⇒ list⟨waiter⟩ ⇒ state ⇒ state = fun closed l w {
+  case l {
+    []     → w
+    t :: l →
+      let t : task = if closed { t.closed } else { t.rest };
+      let ready : list⟨task⟩ = t :: w.ready;
+      resume closed l { ready = ready, waiting = w.waiting, nb = w.nb - 1u64 } } }
+
+// The tasks that wait for this number are ready.
+val wake : bool ⇒ uint64 ⇒ state ⇒ state = fun closed n w {
+  let r = extract (sized 64u64) w.waiting 0u64 n;
+  case r.value { None → w | Some[l] → resume closed l { ready = w.ready, waiting = r.rest, nb = w.nb } } }
+val rec wake_all : list⟨event⟩ ⇒ state ⇒ state = fun es w {
+  case es { [] → w | e :: es → let w = wake false (number_of e.who e.side) w; wake_all es w } }
+
+val add_waiter : uint64 ⇒ waiter ⇒ state ⇒ state = fun n t w {
+  let r = extract (sized 64u64) w.waiting 0u64 n;
+  let l : list⟨waiter⟩ = case r.value { None → [] | Some[l] → l };
+  { ready = w.ready, waiting = put (sized 64u64) r.rest 0u64 n (t :: l), nb = w.nb + 1u64 } }
+
+// The state after a step of a task.
+val next : step ⇒ state ⇒ state = fun s w {
+  case s {
+    Done     → w
+    Fork[f]  → add_ready f.task (add_ready f.rest w)
+    Wait[r]  → add_waiter r.number r.waiter w
+    Close[c] → add_ready c.rest (wake true (number_of c.who Receive) (wake true (number_of c.who Send) w)) } }
 
 // Execute all the tasks until they are finished, with at most [k] steps.
-val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ woken → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
+val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
   case k {
     0u64     → {}
     k + 1u64 →
       case w.ready {
         t :: ready →
-          case start t {
-            Done    → run_from k p { ready = ready, waiting = w.waiting, nb = w.nb } fail
-            Fork[f] → run_from k p { ready = f.task :: f.rest :: ready, waiting = w.waiting, nb = w.nb } fail
-            Wait[r] → run_from k p { ready = ready, waiting = put (sized 64u64) w.waiting 0u64 r.number r.rest
-                                   , nb = w.nb + 1u64 } fail }
+          let s = start t; let w = next s { ready = ready, waiting = w.waiting, nb = w.nb }; run_from k p w fail
         [] →
-          if w.nb =? 0u64 { {} } else { let es = wait p -1i32 fail; run_from k p (wake_up es w) fail } } } }
+          if w.nb =? 0u64 { {} } else { let es = wait p -1i32 fail; let w = wake_all es w; run_from k p w fail } } } }
 val run : poll ⇒ task → fails⟨io_error⟩ →ꜝ {} = fun p t fail {
   run_from (sized 18446744073709551615u64) p { ready = t :: [], waiting = Empty, nb = 0u64 } fail }
 
 //// Input and output /////////////////////////////////////////////////////////
+
+// An error in a task gives the current scheduler too: the task can end with [out Done], and the other ones go on.
+type task_error = { error : io_error ; out : out }
+#if windows
+val closed_error : io_error = { code = 10038i32 }
+#else
+val closed_error : io_error = { code = 9i32 }
+#endif
 
 type connection = { poll : poll ; socket : socket ; who : uint64 }
 val new_connection : poll ⇒ socket ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ connection = fun p s who fail {
   watch p s who fail; { poll = p, socket = s, who = who } }
 
 // Wait until this side of the socket is ready.
-val ready : out → connection → side → fails⟨io_error⟩ →ꜝ out = fun out c side fail {
-  expect c.poll c.socket c.who side fail; await out c.who side }
+val ready : out → connection → side → fails⟨task_error⟩ →ꜝ out = fun out c side fail {
+  expect c.poll c.socket c.who side (fun e { fail { error = e, out = out } });
+  let r = await out c.who side;
+  if r.closed { fail { error = closed_error, out = r.out } } else { r.out } }
+
+// The tasks that wait for this connection get an error.
+val close_connection : out → connection →ꜝ out = fun out c { close_socket c.socket; wake_closed out c.who }
 
 // Read at most [size] bytes: there are [count] of them, and 0 at the end of the stream. The array is new each
 // time: the continuation that is saved to wait must not contain an array that C changes later.
 type bytes = { buffer : str ; count : uint64 ; out : out }
-val rec read_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → fails⟨io_error⟩ →ꜝ bytes = fun k out c size fail {
+val rec read_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → fails⟨task_error⟩ →ꜝ bytes = fun k out c size fail {
   let t : str = array_make 0u64 (if size =? 0u64 { 0u64 } else { size - 1u64 }) 0u8;
-  let n = length t; use whole_room t; let r = receive c.socket t 0u64 n {} fail;
+  let n = length t; use whole_room t; let r = receive c.socket t 0u64 n {} (fun e { fail { error = e, out = out } });
   case r.count {
     Done[n] → { buffer = r.buffer, count = n, out = out }
     Later   →
       let out = ready out c Receive fail;
-      case k { 0u64 → fail { code = 0i32 } | k + 1u64 → read_from k out c size fail } } }
-val read_some : out → connection → uint64 → fails⟨io_error⟩ →ꜝ bytes = fun out c size fail {
+      case k { 0u64 → fail { error = { code = 0i32 }, out = out } | k + 1u64 → read_from k out c size fail } } }
+val read_some : out → connection → uint64 → fails⟨task_error⟩ →ꜝ bytes = fun out c size fail {
   read_from (sized 18446744073709551615u64) out c size fail }
 
 // Send [n] bytes of [t] from the position [p].
-val rec send_from : ∀o, sized64⟨o⟩ ⇒ out → connection → ∀t∈str, ∀p n∈uint64, room t p n ⇒ fails⟨io_error⟩ →ꜝ out =
+val rec send_from : ∀o, sized64⟨o⟩ ⇒ out → connection → ∀t∈str, ∀p n∈uint64, room t p n ⇒ fails⟨task_error⟩ →ꜝ out =
   fun k out c t p n h fail {
     if n =? 0u64 { out } else {
-      case send c.socket t p n {} fail {
-        Done[m] → case k { 0u64 → fail { code = 0i32 }
+      case send c.socket t p n {} (fun e { fail { error = e, out = out } }) {
+        Done[m] → case k { 0u64 → fail { error = { code = 0i32 }, out = out }
                          | k + 1u64 → use next_room t p n m {} {}; send_from k out c t (p + m) (n - m) {} fail }
         Later   →
           let out = ready out c Send fail;
-          case k { 0u64 → fail { code = 0i32 } | k + 1u64 → send_from k out c t p n {} fail } } } }
-val send_all : out → connection → ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ fails⟨io_error⟩ →ꜝ out = fun out c t n h fail {
+          case k { 0u64 → fail { error = { code = 0i32 }, out = out } | k + 1u64 → send_from k out c t p n {} fail } } } }
+val send_all : out → connection → ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ fails⟨task_error⟩ →ꜝ out = fun out c t n h fail {
   use first_room t n {}; send_from (sized 18446744073709551615u64) out c t 0u64 n {} fail }

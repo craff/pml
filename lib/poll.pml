@@ -35,6 +35,12 @@ extern "sys/epoll.h errno.h" val c_watch : ∀p∈poll, ∀s∈socket, ∀k∈ui
   "({ struct epoll_event e;
       e.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET; e.data.u64 = k;
       epoll_ctl(p, EPOLL_CTL_ADD, s, &e) ? -errno : 0; })"
+// The same registration again: if the socket is already ready, there is a new event. So no event can be lost
+// between the operation that gives [Later] and [wait].
+extern "sys/epoll.h errno.h" val c_expect : ∀p∈poll, ∀s∈socket, ∀k∈uint64, {} ⇒ꜝ int32 =
+  "({ struct epoll_event e;
+      e.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET; e.data.u64 = k / 2;
+      epoll_ctl(p, EPOLL_CTL_MOD, s, &e) ? -errno : 0; })"
 extern "poll.h errno.h" val c_wait : ∀p∈poll, ∀ms∈int32, {} ⇒ꜝ int32 =
   "({ struct pollfd f = { p, POLLIN, 0 }; poll(&f, 1, ms) < 0 && errno != EINTR ? -errno : 0; })"
 extern "sys/epoll.h errno.h" val c_events :
@@ -51,11 +57,12 @@ extern "sys/event.h" val poll_number : ∀p∈poll, int32 = "p"
 extern "sys/event.h errno.h fcntl.h" val c_new_poll : {} ⇒ꜝ poll =
   "({ int p = kqueue(); p < 0 || fcntl(p, F_SETFD, FD_CLOEXEC) ? -errno : p; })"
 extern "unistd.h" val c_close_poll : ∀p∈poll, {} ⇒ꜝ int32 = "close(p)"
-extern "sys/types.h sys/event.h errno.h" val c_watch : ∀p∈poll, ∀s∈socket, ∀k∈uint64, {} ⇒ꜝ int32 =
-  "({ struct kevent e[2];
-      EV_SET(&e[0], (uintptr_t)s, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, (void *)(2 * k));
-      EV_SET(&e[1], (uintptr_t)s, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, (void *)(2 * k + 1));
-      kevent(p, e, 2, 0, 0, 0) ? -errno : 0; })"
+// If the socket is already ready, there is an event: none can be lost between the operation that gives [Later]
+// and [wait].
+extern "sys/types.h sys/event.h errno.h" val c_expect : ∀p∈poll, ∀s∈socket, ∀k∈uint64, {} ⇒ꜝ int32 =
+  "({ struct kevent e;
+      EV_SET(&e, (uintptr_t)s, k % 2 ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)k);
+      kevent(p, &e, 1, 0, 0, 0) ? -errno : 0; })"
 extern "poll.h errno.h" val c_wait : ∀p∈poll, ∀ms∈int32, {} ⇒ꜝ int32 =
   "({ struct pollfd f = { p, POLLIN, 0 }; poll(&f, 1, ms) < 0 && errno != EINTR ? -errno : 0; })"
 extern "sys/types.h sys/event.h errno.h" val c_events :
@@ -119,11 +126,9 @@ extern "winsock2.h winternl.h stdlib.h" val c_events :
       k; })"
 #endif
 
-// Linux, macOS and FreeBSD are told once for each socket, and Windows for each wait.
-#if windows
+// Only Linux needs to know a socket before the first wait.
+#if macos || freebsd || windows
 val c_watch : poll ⇒ socket ⇒ uint64 ⇒ {} ⇒ꜝ int32 = fun p s k u { 0i32 }
-#else
-val c_expect : poll ⇒ socket ⇒ uint64 ⇒ {} ⇒ꜝ int32 = fun p s k u { 0i32 }
 #endif
 
 //// Events //////////////////////////////////////////////////////////////////
@@ -154,8 +159,15 @@ val rec events_from : ∀o, sized64⟨o⟩ ⇒ numbers ⇒ uint64 ⇒ list⟨eve
     k + 1u64 → if inside t i { event_of (array_get t i) :: events_from k t (i + 1u64) } else { [] } } }
 
 // Wait for at least one event, or for [ms] milliseconds: for ever if it is negative.
-val wait : poll ⇒ int32 ⇒ fails⟨io_error⟩ →ꜝ list⟨event⟩ = fun p ms fail {
+val rec wait_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ int32 ⇒ fails⟨io_error⟩ →ꜝ list⟨event⟩ = fun k p ms fail {
   let e = c_wait p ms {}; checked e fail;
   let t : numbers = array_make 0u64 127u64 0u64; let n = size_of t; use leq_refl64 n;
   let r = c_events p t n {}; let c = r.result;
-  if c <ᵢ₆₄ 0i64 { fail (error_of c) } else { let k = i64_to_u64 c; events_from (sized k) r.t 0u64 } }
+  if c <ᵢ₆₄ 0i64 { fail (error_of c) } else {
+    let m = i64_to_u64 c;
+    // nothing after a signal, or for a socket that is closed
+    if m =? 0u64 {
+      case k { 0u64 → [] | k + 1u64 → if ms <ᵢ₃₂ 0i32 { wait_from k p ms fail } else { [] } } }
+    else { events_from (sized m) r.t 0u64 } } }
+val wait : poll ⇒ int32 ⇒ fails⟨io_error⟩ →ꜝ list⟨event⟩ = fun p ms fail {
+  wait_from (sized 18446744073709551615u64) p ms fail }

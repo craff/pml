@@ -173,7 +173,8 @@ val rec leaf_insert_size : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n∈uint64, 
     case l {
       []     → qed
       b :: l →
-        if b.key =? n { qed } else { use leaf_insert_size l n x; use add_n_succ (length b.data) (leaf_size l); qed } } }
+        let s = length b.data; let r = leaf_size l;
+        if b.key =? n { qed } else { use leaf_insert_size l n x; use add_n_succ s r; qed } } }
 val rec split_size : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, ∀d n∈uint64, ∀x∈a,
     size (split k b d n x) ≡ S[length b.data] = fun k b d n x {
   use leaf_insert_size (b :: []) n x; use leaf_insert_size [] n x;

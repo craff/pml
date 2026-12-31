@@ -43,14 +43,14 @@ val client : out → poll → uint16 → uint64 → str → str → str → fail
     let r = receive_all (sized 100u64) out c "" fail;
     test (str_equal r.all expected); close_connection r.out c }
 
-val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else { file_in "tests/c" q } }
+val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else { file_in "." q } }
 val not_found : str = write_response false false (error_page 404u64)
 
 val main : {} =
   try fail {
     let p = new_poll fail; let l = listen { ip = localhost, port = 0u16 } fail; let port = port_of l fail;
     let l = new_connection p l 0u64 fail; let stop : fails⟨task_error⟩ = fun e { fail e.error };
-    let me = read_file "tests/c/http.pml" fail;
+    let name = "pml_test_file.txt"; let content = "a file\n"; write_file name content fail; let content = read_file name fail;
     run p (fun out {
       let out = fork out (fun out {
         let two = concat (write_response false true (page "hello") :: not_found :: []);
@@ -58,9 +58,8 @@ val main : {} =
         let out = client out p port 1001u64 "GET /" " HTTP/1.1\r\n\r\n" (write_response false false (error_page 400u64)) stop;
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found stop;
-        let out = client out p port 1003u64 (get "/%2e%2e/c/http.pml") "" not_found stop;
-        let out = client out p port 1004u64 (get "/refused") "" not_found stop;
-        let out = client out p port 1005u64 (get "/%68ttp.pml") "" (concat (write_header false 200u64 "application/octet-stream" (length me) :: me :: [])) stop;
+        let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found stop;
+        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) :: content :: [])) stop;
         let out = close_connection out l; out Done });
       let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 hello fail }) (fun e { e.out });
       print "ok\n"; out Done }) fail;

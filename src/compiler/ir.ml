@@ -146,6 +146,7 @@ type info =
   ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
   ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
   ; updates : (valu * var) list ref (** records with the old one, given by the user *)
+  ; externs : Prim.extern list ref (** functions of C *)
   ; not_built : Flow.t list ref (** updates where the new value is the result of a call *)
   ; youngs : valu list ref (** those of [update young] *)
   ; values : (Flow.t, valu * const) Hashtbl.t
@@ -356,6 +357,9 @@ and term info env t : term = match t with
        | (Prim.To_nat, [v])          ->
           Nat(v, valu info env zero, valu info env (succ zero))
        | (Prim.(Lt | Leq | Eq), _)   -> Oper(kd, o, vs, Some (bool "true", bool "false"))
+       | (Prim.Extern e, _)          ->
+          if not (List.mem e !(info.externs)) then info.externs := e :: !(info.externs);
+          Oper(kd, o, vs, None)
        | _                           -> Oper(kd, o, vs, None)
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))

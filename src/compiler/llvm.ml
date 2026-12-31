@@ -365,6 +365,11 @@ let float_functions =
 (** Print an operation with [set], which gives the name of the result. The numbers are in
     64 bits, like in {!Prim.wrap}. *)
 let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
+  match o with
+  | Extern e ->
+     set (Printf.sprintf "call i64 @%s(%s) #1" (C_stubs.name e)
+            (String.concat ", " (List.map ((^) "i64 ") args)))
+  | _        ->
   let float = k.float || o = Bits || (match o with Cast k -> k.float | _ -> false) in
   if float then llvm_float set k o args else
   let wrap (k : Prim.kind) v =
@@ -1157,7 +1162,7 @@ let print_llvm :
 
 (** Print the whole program: functions, and definitions of the global variables in their
     order. *)
-let llvm_program allocates has_hp is_used parallel index_bits nums statics funs main ch =
+let llvm_program allocates has_hp is_used parallel index_bits nums externs statics funs main ch =
   let b = Buffer.create 100000 in
   let data = Buffer.create 10000 in
   let pr fmt = Printf.bprintf b fmt in
@@ -1260,5 +1265,9 @@ let llvm_program allocates has_hp is_used parallel index_bits nums statics funs 
   Printf.fprintf ch "; %s\n" (if parallel then "PARALLEL" else "");
   output_string ch prelude;
   output_string ch float_functions;
+  let declare (e : Prim.extern) =
+    Printf.fprintf ch "declare i64 @%s(%s)\n" (C_stubs.name e)
+      (String.concat ", " (List.map (fun _ -> "i64") e.args)) in
+  List.iter declare externs;
   Buffer.output_buffer ch data; output_char ch '\n';
   Buffer.output_buffer ch b

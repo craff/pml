@@ -274,7 +274,7 @@ let commands () =
         exit 1
 
 (** Compile and link the program [src]. *)
-let link src exe =
+let link externs src exe =
   let (clang, linker) = commands () in
   let tmp = Filename.temp_file "pml" "" in
   let q = Filename.quote in
@@ -292,14 +292,29 @@ let link src exe =
   run "%s %s -Xclang -disable-llvm-passes -fno-strict-aliasing -fno-pic -pthread -mno-red-zone -fms-extensions \
        -emit-llvm -S %s -o %s" clang !level (q (file ".c")) (q (file "0.ll"));
   (* otherwise they cannot be inlined in the functions of the program *)
-  run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
-    (q (file "0.ll")) (q (file ".ll"));
+  let without_target src dst =
+    run "sed -E 's/ \"(target-cpu|target-features|tune-cpu)\"=\"[^\"]*\"//g' %s > %s"
+      (q (file src)) (q (file dst)) in
+  without_target "0.ll" ".ll";
   let triple = lines ("grep '^target triple' " ^ q (file "0.ll")) in
   let is s = List.exists (fun l -> contains l s) triple in
   let src = if not (is "windows") then src else
     (run "sed -E '%s' %s > %s" for_windows (q src) (q (file "")); file "") in
-  run "llvm-link -suppress-warnings %s %s -o %s"
-    (q (file ".ll")) (q src) (q (file "1.bc"));
+  let stubs = if externs = [] then "" else
+    begin
+      let write name code = let ch = open_out (file name) in output_string ch code; close_out ch in
+      write "c.cpp" (C_stubs.check externs);
+      if Sys.command (Printf.sprintf "%s -std=c++14 -nostdinc++ -fsyntax-only %s" clang (q (file "c.cpp"))) <> 0 then
+        (Output.err_msg "The types of these functions of C are not the ones of the program."; exit 1);
+      write "c.c" (C_stubs.code externs);
+      run "%s %s -Xclang -disable-llvm-passes -fno-pic -emit-llvm -S %s -o %s" clang !level
+        (q (file "c.c")) (q (file "c0.ll"));
+      without_target "c0.ll" "c.ll"; Sys.remove (file "c.cpp"); Sys.remove (file "c.c"); Sys.remove (file "c0.ll");
+      q (file "c.ll")
+    end in
+  run "llvm-link -suppress-warnings %s %s %s -o %s"
+    (q (file ".ll")) stubs (q src) (q (file "1.bc"));
+  if stubs <> "" then Sys.remove (file "c.ll");
   (* This pass removes unused results from functions which end with [musttail], and the
      code is not valid any more. *)
   let passes = String.concat "" (lines (Printf.sprintf

@@ -1125,4 +1125,4 @@ let print : info -> out_channel -> unit = fun info ch ->
     | CNum(_,n) when not (List.mem n l) -> n::l
     | _                                 -> l) closures [] in
   let funs = add_last is_used funs in
-  llvm_program allocates has_hp is_used parallel (index_bits info) nums !statics funs (List.rev !main) ch
+  llvm_program allocates has_hp is_used parallel (index_bits info) nums !(info.externs) !statics funs (List.rev !main) ch

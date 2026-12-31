@@ -268,7 +268,8 @@ static void collect(thread *t, size_t need) {
   for (size_t i = 0; i < t->fields.nb; i += 2) {
     val *u = (val *)t->fields.data[i];
     size_t j = t->fields.data[i + 1];
-    u[j] = visit(t, u[j], 0);
+    /* the major GC may read this field: the copy must be written before */
+    SET(u + j, visit(t, u[j], 0));
   }
   /* the other threads can see these results: they are changed at the end */
   size_t nb = t->grey.nb;

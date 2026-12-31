@@ -45,13 +45,16 @@ val rec kept : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ chars = fun k t i {
       if n =? 0u64 { if i < length t { at t i :: kept k t (i + 1u64) } else { [] } } else { kept k t (i + n) } } }
 val no_date : str ⇒ str = fun t { of_chars (kept (sized (length t)) t 0u64) }
 
-val client : out → poll → uint16 → uint64 → str → str → str → fails⟨io_error⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun out p port who first second expected io fail {
+// [between] is called when the first part is sent.
+val client_with : (out → fails⟨task_error⟩ →ꜝ out) → out → poll → uint16 → uint64 → str → str → str → fails⟨io_error⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun between out p port who first second expected io fail {
     let s = connect { ip = localhost, port = port } io; let c = new_connection p s who io;
     let out = ready out c Send fail; connected s io;
-    let out = say out c first fail; let out = say out c second fail;
+    let out = say out c first fail; let out = between out fail; let out = say out c second fail;
     let r = receive_all (sized 100u64) out c "" fail;
     test (str_equal (no_date r.all) expected); close_connection r.out c }
+val client : out → poll → uint16 → uint64 → str → str → str → fails⟨io_error⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun out p port who first second expected io fail { client_with (fun out fail { out }) out p port who first second expected io fail }
 
 val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else {
   if str_equal q.method "POST" { Page[page q.body] } else { file_in "." q } } }
@@ -83,6 +86,22 @@ val main : {} =
         let out = client out p port 1007u64 first next two fail stop;
         let big = "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 1001\r\n\r\n";
         let out = client out p port 1008u64 big "" (write_response false false (error_page 413u64)) fail stop;
+        // a body in pieces, then one that is too long, and one that is wrong
+        let first = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n0123";
+        let next = "4\r\nA;x=y\r\n56789abcde\r\n0\r\nMore: 1\r\n\r\nPOST /p HTTP/1.0\r\nContent-Length: 3\r\n\r\nend";
+        let two = concat (write_response false true (page "0123456789abcde") :: write_response false false (page "end") :: []);
+        let out = client out p port 1010u64 first next two fail stop;
+        let big = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n3e8\r\n";
+        let out = client out p port 1011u64 big "" (write_response false false (error_page 413u64)) fail stop;
+        let bad = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcd\r\n0\r\n\r\n";
+        let out = client out p port 1012u64 bad "" (write_response false false (error_page 400u64)) fail stop;
+        // the lines after the body are fields
+        let bad = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nGET / HTTP/1.1\r\n\r\n";
+        let out = client out p port 1013u64 bad "" (write_response false false (error_page 400u64)) fail stop;
+        // another client uses the buffer in the middle of a line
+        let first = "POST /p HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n003";
+        let other = fun out error { client out p port 1015u64 (get "/no_file") "" not_found fail error };
+        let out = client_with other out p port 1014u64 first "\r\nabc\r\n0\r\n\r\n" (write_response false false (page "abc")) fail stop;
         let wrong = "PUT /p HTTP/1.0\r\nContent-Length: 0\r\n\r\n";
         let no = { error_page 405u64 with more = "\r\nAllow: GET, HEAD" };
         let out = client out p port 1009u64 wrong "" (write_response false false no) fail stop;

@@ -343,11 +343,11 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        share p "recursive value";
        valu fn (I.add x.id p env) branch loc (tick ()) dest v
     | Save l       ->
-       (* a continuation that only leaves [save] does not execute anything again *)
-       if not (!(info.here) l) then
-         fn.events <- { time = tick (); path = branch; stop; what = `Save } :: fn.events;
        Hashtbl.add conts l.arg.id ();
-       term fn (I.add l.arg.id dest env) branch stop loc dest l.body
+       term fn (I.add l.arg.id dest env) branch stop loc dest l.body;
+       (* the continuation only executes again what follows, and nothing if it only leaves [save] *)
+       if not (!(info.here) l) then
+         fn.events <- { time = tick (); path = branch; stop; what = `Save } :: fn.events
     | Delm l       ->
        let stop = ref max_int in
        term fn env branch stop loc dest l.body;

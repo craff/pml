@@ -87,7 +87,7 @@ val main : {} =
         let no = { error_page 405u64 with more = "\r\nAllow: GET, HEAD" };
         let out = client out p port 1009u64 wrong "" (write_response false false no) fail stop;
         let out = close_connection out l; finish out });
-      let out = attempt out (fun out fail { serve_from (sized 1000u64) out l 1u64 { patience = 200u64, max_body = 1000u64 } hello fail }) (fun e { e.out });
+      let out = attempt out (fun out fail { serve_from (sized 1000u64) out l 1u64 { patience = 200u64, max_body = 1000u64, idle = never } hello fail }) (fun e { e.out });
       print "ok\n"; finish out }) fail;
     close_poll p }
   with e { print_str (error_name e) }

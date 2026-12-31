@@ -38,13 +38,13 @@ De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le 
 les règles sont correctes, sauf celles qui sont corrigées par #162, et `delim` (question ouverte dans `PROJECT.md`).
 
 ### Le contexte de `delim` (#164)
-<!-- src/kernel/pure.ml |     | VWit(w)     -> if vars && todo e then (let (_,a,_) = !(w.valu) in iter a) |     | SWit(w)     -> raise Exit -->
-**Position lost**: `src/kernel/pure.ml`
+<!-- src/kernel/pure.ml | | VWit(w)     -> if vars && todo e then (let (_,a,_) = !(w.valu) in iter a) | | SWit(w)     -> raise Exit -->
+[`src/kernel/pure.ml`, lines 98 to 99](https://github.com/craff/pml/blob/latest/src/kernel/pure.ml#L98-L99)
 Les variables libres sont les témoins qui restent dans le terme. Est-ce que toutes les variables du contexte y sont ?
 
 ### L'effet non déterministe (#165)
-<!-- src/kernel/typing.ml |                let strong = Effect.(not (know_present NonDet ctx_u.totality) |                                     && absent NonDet ctx_u.totality) in -->
-**Position lost**: `src/kernel/typing.ml`
+<!-- src/kernel/typing.ml | let strong = Effect.(not (know_present NonDet ctx_u.totality) | && absent NonDet ctx_u.totality) in -->
+[`src/kernel/typing.ml`, lines 2340 to 2342](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2340-L2342)
 L'application forte donne `a ≡ u`. Y a-t-il un autre endroit où une valeur est reliée à un terme évalué ?
 
 ## 2. Équivalence et unification
@@ -90,8 +90,8 @@ La règle « restriction à droite » demande la preuve de la condition. Ici ell
 ## 4. Ordinaux et preuves circulaires
 
 ### Ordre des ordinaux
-<!-- src/kernel/ordinal.ml | let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool = | || (i > 0 && eq_expr ~strict:false (oadd o1 i) o2) -->
-[`src/kernel/ordinal.ml`, lines 38 to 65](https://github.com/craff/pml/blob/latest/src/kernel/ordinal.ml#L38-L65)
+<!-- src/kernel/ordinal.ml | let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool = | | | (i > 0 && eq_expr ~strict:false (oadd o1 i) o2) -->
+**Position lost**: `src/kernel/ordinal.ml`
 TOPLAS, figure 1 et lemme 2.12. Le code admet ∞ < ∞ (`Conv` à droite), et un témoin est inférieur strict seulement si sa borne est positive.
 À vérifier : `eq_expr ~strict:false` peut instancier une variable d'ordinal pendant le test.
 

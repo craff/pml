@@ -59,3 +59,4 @@
 192 | look | the proof of the scheduler: read the statements of `lib/scheduler.pml`, and the loop `run_from`.
 193 | look | `wait_for` in `lib/tasks.pml`, and the statement of `awaited_ready`.
 194 | ok | a translation in the parser: the kernel does not change.
+195 | look | the compiler: read `split_choices` in `link.ml`. An important bug.

@@ -69,7 +69,7 @@ macOS) and on Windows.
   given to LLVM with the program. The constants and `errno` are read in the same way.
 
 **Decided** (30 December, #165): a third effect, "not deterministic", for `χ`, the functions of C, the files and the
-random numbers. It is the sign `?` after an arrow: `nat ⇒? nat`. After `let a = f x`, only the type of `a` is known.
+random numbers. It is the sign `ꜝ` after an arrow: `nat ⇒ꜝ nat`. After `let a = f x`, only the type of `a` is known.
 `delim` does not remove this effect. At toplevel, only a value of type `{}` may have it.
 
 **Open**

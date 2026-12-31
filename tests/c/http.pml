@@ -83,6 +83,15 @@ val main : {} =
         let out = client out p port 1007u64 first next two fail stop;
         let big = "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 1001\r\n\r\n";
         let out = client out p port 1008u64 big "" (write_response false false (error_page 413u64)) fail stop;
+        // a body in pieces, then one that is too long, and one that is wrong
+        let first = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n0123";
+        let next = "4\r\nA;x=y\r\n56789abcde\r\n0\r\nMore: 1\r\n\r\nPOST /p HTTP/1.0\r\nContent-Length: 3\r\n\r\nend";
+        let two = concat (write_response false true (page "0123456789abcde") :: write_response false false (page "end") :: []);
+        let out = client out p port 1010u64 first next two fail stop;
+        let big = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n3e8\r\n";
+        let out = client out p port 1011u64 big "" (write_response false false (error_page 413u64)) fail stop;
+        let bad = "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcd\r\n0\r\n\r\n";
+        let out = client out p port 1012u64 bad "" (write_response false false (error_page 400u64)) fail stop;
         let wrong = "PUT /p HTTP/1.0\r\nContent-Length: 0\r\n\r\n";
         let no = { error_page 405u64 with more = "\r\nAllow: GET, HEAD" };
         let out = client out p port 1009u64 wrong "" (write_response false false no) fail stop;

@@ -55,11 +55,11 @@ val rec #loop has_word : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ 
 
 //// Requests ////////////////////////////////////////////////////////////////
 
-// [only_header] for the method HEAD. The body has [size] bytes, and [body] is empty until it is read. The client waits for
+// [only_header] for the method HEAD. The body has [size] bytes, or is cut in pieces if [chunked], and [body] is empty until it is read. The client waits for
 // an agreement before it sends the body if [ask]. The connection is closed after the answer if [keep] is false. [target] is the path
 // as it was received, and [since] the date of the copy that the client has. [range] is the part of the file that it wants,
 // if the date of the file is still [same_date], or with any date if this is empty.
-type request = { method : str ; size : uint64 ; body : str ; ask : bool ; only_header : bool ; path : str ; target : str ; query : str ; keep : bool ; since : str
+type request = { method : str ; size : uint64 ; chunked : bool ; body : str ; ask : bool ; only_header : bool ; path : str ; target : str ; query : str ; keep : bool ; since : str
                ; range : str ; same_date : str }
 // The number is the status of the answer.
 type parsed = [ Request of request ; Refused of uint64 ]
@@ -77,7 +77,7 @@ val rec decoded : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ option�
             case decoded k t (i + 3u64) j { None → None | Some[l] → some (u8_of_u64 (16u64 * a + b) :: l) } }
         } else { case decoded k t (i + 1u64) j { None → None | Some[l] → some (c :: l) } } } } }
 
-type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; bytes : option⟨uint64⟩ ; bad_size : bool ; expects : bool ; coded : bool ; date : str
+type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; bytes : option⟨uint64⟩ ; bad_size : bool ; expects : bool ; coded : bool ; chunked : bool ; date : str
               ; part : str ; if_range : str }
 type read_fields = [ Fields of fields ; Wrong ]
 
@@ -109,7 +109,9 @@ val add_field : str ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ f
       None    → case number t b e { None → { f with bad_size = true } | Some[n] → { f with bytes = some n } } }
   } else {
   if same_word t i n "expect" { let expects = same_word t b e "100-continue"; { f with expects } } else {
-  if same_word t i n "transfer-encoding" { { f with coded = true } } else {
+  if same_word t i n "transfer-encoding" {
+    let chunked : bool = not f.coded && same_word t b e "chunked"; { f with coded = true, chunked }
+  } else {
   if same_word t i n "if-modified-since" { { f with date = text t b e } } else {
   if same_word t i n "range" { { f with part = text t b e } } else {
   if same_word t i n "if-range" { { f with if_range = text t b e } } else { f } } } } } } } } }
@@ -127,7 +129,7 @@ val rec #loop fields_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 �
             let q = if b < e { trim_from (sized (e - b)) t e } else { e };
             fields_from k t (e + 2u64) j (add_field t i n b q f) } else { Wrong } } } else { Wrong } } }
 
-val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, bytes = None, bad_size = false, expects = false, coded = false, date = ""
+val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, bytes = None, bad_size = false, expects = false, coded = false, chunked = false, date = ""
                         , part = "", if_range = "" }
 
 // The method, which is empty if it is unknown.
@@ -137,8 +139,9 @@ val method_of : str ⇒ uint64 ⇒ uint64 ⇒ str = fun t i j {
 
 // [recent] for HTTP/1.1, and not for HTTP/1.0.
 val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parsed = fun method recent t p q f {
-  if f.coded { Refused[501u64] } else {
-  if f.bad_size { Refused[400u64] } else {
+  if f.coded && not f.chunked { Refused[501u64] } else {
+  let no_size : bool = case f.bytes { None → true | Some[_] → false };
+  if f.bad_size || (f.coded && not (recent && no_size)) { Refused[400u64] } else {
   let good_host : bool = if f.hosts =? 0u64 { not recent } else { f.hosts =? 1u64 };
   if not good_host { Refused[400u64] } else {
     let m = find (is '?') t p q;
@@ -146,7 +149,7 @@ val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parse
     let target = text t p m; let coded = find (is '%') t p m < m;
     case (if coded { decoded (sized (m - p)) t p m } else { some [] }) {
       None    → Refused[400u64]
-      Some[l] → Request[{ method = method, size = (case f.bytes { None → 0u64 | Some[n] → n }), body = "", ask = recent && f.expects,
+      Some[l] → Request[{ method = method, size = (case f.bytes { None → 0u64 | Some[n] → n }), chunked = f.chunked, body = "", ask = recent && f.expects,
                           only_header = str_equal method "HEAD", path = (if coded { of_chars l } else { target }), target = target, query = text t (m + 1u64) q,
                           keep = keep, since = f.date, range = f.part, same_date = f.if_range }] } } } } }
 
@@ -189,6 +192,37 @@ val rec #loop header_end : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ option⟨
   case k {
     0u64     → None
     k + 1u64 → if end_of_line t i && end_of_line t (i + 2u64) { some (i + 4u64) } else { header_end k t (i + 1u64) } } }
+
+//// A body in pieces ////////////////////////////////////////////////////////
+
+// The end of the line that starts at [i], when the bytes from [j] are not received.
+type line = [ Line of uint64 ; Open ; Bad ]
+val line_end : str ⇒ uint64 ⇒ uint64 ⇒ line = fun t i j {
+  let e = find is_control t i j;
+  if e =? j { Open } else {
+  if e + 1u64 =? j { if at t e =?₈ '\r' { Open } else { Bad } } else { if end_of_line t e { Line[e] } else { Bad } } } }
+
+val rec #loop hexa_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun k t i n {
+  case k { 0u64 → n | k + 1u64 → hexa_from k t (i + 1u64) (16u64 * n + digit_value (at t i)) } }
+// The size of a piece, in the line from [i] to [e - 1]: at most 15 digits, and what follows a ';' is ignored.
+val piece_size : str ⇒ uint64 ⇒ uint64 ⇒ option⟨uint64⟩ = fun t i e {
+  let n = find (fun c { 15u64 < digit_value c }) t i e; let good_end : bool = n =? e || at t n =?₈ ';';
+  if i < n && n - i ≤ 15u64 && good_end { some (hexa_from (sized (n - i)) t i 0u64) } else { None } }
+
+// What comes next: the bytes of a piece, or a line with a size, or the empty line after a piece, or the lines after the last one.
+type kind_of_line = [ Size ; After ; Last ]
+type place = [ Bytes of uint64 ; Text of kind_of_line ]
+type step = [ Next of place ; Finished ; Stop of uint64 ]
+// After the line from [i] to [e - 1], when the next piece has at most [room] bytes. The number of [Stop] is the status of
+// the answer.
+val after_line : str ⇒ uint64 ⇒ uint64 ⇒ kind_of_line ⇒ uint64 ⇒ step = fun t i e kind room {
+  case kind {
+    Size  →
+      case piece_size t i e {
+        None    → Stop[400u64]
+        Some[n] → if room < n { Stop[413u64] } else { if n =? 0u64 { Next[Text[Last]] } else { Next[Bytes[n]] } } }
+    After → if e =? i { Next[Text[Size]] } else { Stop[400u64] }
+    Last  → if e =? i { Finished } else { Next[Text[Last]] } } }
 
 //// Responses ///////////////////////////////////////////////////////////////
 

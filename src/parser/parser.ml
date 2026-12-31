@@ -553,6 +553,9 @@ and [@cache] term_atom  =
   (* Term (record) *)
   ; "{" (fs::~+ [comma] field) "}"
       => (match fs with [(_,None)] -> Lex.give_up () | _ -> record _pos fs)
+  (* Term (copy of a record, with other fields) *)
+  ; "{" (t::term) _with_ (fs::~+ [comma] field) "}"
+      => in_pos _pos (EPatt (lazy (record_with _pos Env.fields t fs)))
   (* Term (tuple) *)
   ; '(' (t::term) "," (ts::~+ [comma] term) ')'
       => tuple_term _pos (t::ts)
@@ -1206,6 +1209,10 @@ and handle_file : bool -> string -> unit = fun nodep fn ->
   | Env.Unknown_constructors(l) ->
      err_msg "The other constructors are not known, or several types have the constructors %s." (String.concat ", " l);
      err_msg "Write all of them in the patterns.";
+     exit 1
+  | Env.Unknown_fields(l) ->
+     err_msg "The other fields are not known: no type, or several ones, have the fields %s." (String.concat ", " l);
+     err_msg "Write { (x : t) with … }, where t is the name of the type.";
      exit 1
   | Too_many_elements(p)    ->
      err_msg "The type of the indexes of this array is too small.";

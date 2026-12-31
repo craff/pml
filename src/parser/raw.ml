@@ -1696,6 +1696,26 @@ let update _loc young r t =
   let x = if young then Flow.update_young else Flow.update in
   let_binding _loc `Non (`LetArgVar(none x, None)) r t
 
+(** [{ t with fs }]: the other fields of [t] are copied. [fields] gives all of them, from the ones of [fs] and
+    from the name of the type, if [t] has one. They are read at the end: nothing more is kept during the other
+    computations. The reads have different positions, for the flow of the values. *)
+let record_with _loc fields t fs =
+  let rec name a = match a.elt with
+    | EVari(id,_)  -> Some id.elt
+    | EHOAp(a,_,_) -> name a
+    | _            -> None in
+  let name = match t.elt with ECoer(_,_,a) | EAnno(_,_,a) -> name a | _ -> None in
+  let given = List.map (fun (l,_) -> l.elt) fs in
+  let copied = List.filter (fun l -> not (List.mem l given)) (fields name given) in
+  let is_var = match t.elt with EVari(_,_) -> true | _ -> false in
+  let x = in_pos t.pos "$old" in
+  let copy i l =
+    let p = { t.pos with offset_start = t.pos.offset_start + i } in
+    let old = if is_var then in_pos p t.elt else evari (Some p) x in
+    (in_pos p l, Some (in_pos p (EProj(old, ref `T, in_pos p l)))) in
+  let r = record _loc (fs @ List.mapi copy copied) in
+  if is_var then r else let_binding _loc `Non (`LetArgVar(x,None)) t r
+
 let pattern_matching _loc t ps =
   let fn ((c,pat), t) =
     let (pat, t) =

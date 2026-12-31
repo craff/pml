@@ -50,7 +50,7 @@ val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error�
     k + 1u64 →
       case w.ready {
         t :: ready →
-          let s = start t; run_from k p (next s { ready = ready, waiting = w.waiting }) fail
+          let s = start t; run_from k p (next s { w with ready }) fail
         [] →
           if is_empty w.waiting { {} } else {
           let l = wait_for (sized 18446744073709551615u64) p w fail; run_from k p (wake_all false l w) fail } } } }

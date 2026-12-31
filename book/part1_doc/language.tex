@@ -114,6 +114,10 @@ at the declaration see \ref{lang-top}.
   & \parbox[t]{\w}{construction of a record. As in OCaml, a label alone means
     the label used both as label and value. For
     instance, \dupml{{ hd; tl }} means  \dupml{{ hd = hd; tl = tl }}.} \\
+  \Mid & $\{ t\; \dupml{with}\; l_1 = t_1, \dots \}$ & A
+  & \parbox[t]{\w}{copy of the record $t$, with other values for some fields. If several
+    types have the fields $l_1, \dots$, the name of the type is needed:
+    $\{ (t : A)\; \dupml{with}\; \dots \}$.} \\
 
   \Mid & $\dupml{(} \emph{value}\dupml{,} \dots\dupml{)}$ & A
   & \parbox[t]{\w}{tuple construction. As in standard ML this is equivalent

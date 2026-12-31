@@ -16,6 +16,10 @@ pml=$PWD/_build/default/src/pml.exe
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
+# The files that the programs include, only once: two compilers must not write them at the same time.
+"$pml" --quiet $(sed -n 's/^include \([a-z0-9_.]*\).*/\1/p' tests/gc/stress.pml tests/compute/*.pml \
+                 | sort -u | sed 's,\.,/,g; s,$,.pml,') > /dev/null 2>&1
+
 # Compile the program number $1 in $2, and compute its result with one thread.
 compile() {
   case $1 in

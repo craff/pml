@@ -1,3 +1,4 @@
+// Each list is split and merged by one thread, as in bench/par_sort.pml.
 // The list is copied before each sort, which then only changes its links.
 #include <stdio.h>
 #include "pool.h"

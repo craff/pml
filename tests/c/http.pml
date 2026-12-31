@@ -72,7 +72,10 @@ val main : {} =
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found stop;
         let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found stop;
-        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "" :: content :: [])) stop;
+        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "\r\nAccept-Ranges: bytes" :: content :: [])) stop;
+        let part = "GET /pml_test_file.txt HTTP/1.0\r\nRange: bytes=2-5\r\n\r\n";
+        let more = "\r\nAccept-Ranges: bytes\r\nContent-Range: bytes 2-5/7";
+        let out = client out p port 1006u64 part "" (concat (write_header false 206u64 "text/plain; charset=utf-8" 4u64 more :: "file" :: [])) stop;
         let out = close_connection out l; out Done });
       let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 200u64 hello fail }) (fun e { e.out });
       print "ok\n"; out Done }) fail;

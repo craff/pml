@@ -75,6 +75,8 @@ extern "sys/types.h sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ i
   "({ struct _stat64 s; _fstat64(f, &s) ? -errno : (s.st_mode & _S_IFMT) == _S_IFREG ? s.st_size : -EINVAL; })"
 extern "sys/types.h sys/stat.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
   "({ struct _stat64 s; _fstat64(f, &s) || s.st_mtime < 0 ? 0 : (unsigned long long)s.st_mtime; })"
+extern "io.h stdio.h errno.h" val c_seek : ∀f∈fd, ∀p∈int64, {} ⇒ꜝ int64 =
+  "({ long long r = _lseeki64(f, p, SEEK_SET); r < 0 ? -errno : r; })"
 extern "sys/types.h sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ int32 =
   "({ struct _stat64 d; !_stat64(s, &d) && (d.st_mode & _S_IFMT) == _S_IFDIR ? 1 : 0; })"
 #else
@@ -86,6 +88,8 @@ extern "sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
   "({ struct stat s; fstat(f, &s) ? -errno : S_ISREG(s.st_mode) ? (int64_t)s.st_size : S_ISDIR(s.st_mode) ? -EISDIR : -EINVAL; })"
 extern "sys/stat.h stdint.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
   "({ struct stat s; fstat(f, &s) || s.st_mtime < 0 ? 0 : (uint64_t)s.st_mtime; })"
+extern "sys/types.h unistd.h errno.h" val c_seek : ∀f∈fd, ∀p∈int64, {} ⇒ꜝ int64 =
+  "({ off_t r = lseek(f, p, SEEK_SET); r < 0 ? -errno : r; })"
 extern "sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ int32 = "({ struct stat d; !stat(s, &d) && S_ISDIR(d.st_mode) ? 1 : 0; })"
 #endif
 
@@ -108,6 +112,9 @@ val file_size : fd ⇒ fails⟨io_error⟩ →ꜝ uint64 = fun f fail {
 
 // The number of seconds from 1970 to the last change, or 0 if it is unknown.
 val file_date : fd ⇒ꜝ uint64 = fun f { c_file_date f {} }
+// The next byte to read or to write is the number [p].
+val seek : fd ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun f p fail {
+  let r = c_seek f (i64_of_u64 p) {}; if r <ᵢ₆₄ 0i64 { fail (error_of r) } else { {} } }
 val is_directory : str ⇒ꜝ bool = fun name { let r = c_is_directory (to_c name) {}; if r =?ᵢ₃₂ 0i32 { false } else { true } }
 
 type at_most⟨n⟩ = ∃c, c∈(uint64 | c ≤ n)

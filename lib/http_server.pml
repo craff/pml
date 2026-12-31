@@ -77,13 +77,27 @@ val no_file : request ⇒ str →ꜝ response = fun q name {
     redirect (concat (q.target :: "/" :: (if length q.query =? 0u64 { "" } else { "?" }) :: q.query :: []))
   } else { error_page 404u64 } } }
 
-// Send a file of [n] bytes, except if the client already has it.
+// Send a header, and [size] bytes of a file.
+val send_part : out → connection → request → str → fd → uint64 → uint64 → str → fails⟨task_error⟩ →ꜝ out =
+  fun out c q name f status size more fail {
+    let h = write_header q.keep status (kind_of name) size more; let l = length h; use leq_refl64 l;
+    let out = send_all out c h l {} fail;
+    if q.only_header || status =? 304u64 { out } else { send_file (sized 18446744073709551615u64) out c f size fail } }
+
+// Send a file of [n] bytes, or the part that the client wants, except if it already has the file.
 val send_whole : out → connection → request → str → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c q name f n fail {
   let d = date_line {}; let changed = file_date f; let date = date_text changed; let same = str_equal q.since date;
-  let more = concat (d :: "\r\nLast-Modified: " :: date :: []);
-  let h = write_header q.keep (if same { 304u64 } else { 200u64 }) (kind_of name) n more; let l = length h; use leq_refl64 l;
-  let out = send_all out c h l {} fail;
-  if same { out } else { if q.only_header { out } else { send_file (sized 18446744073709551615u64) out c f n fail } } }
+  let ranges : bool = if q.only_header || same { false } else { length q.same_date =? 0u64 || str_equal q.same_date date };
+  let part : part⟨n⟩ = if ranges { part_of q.range n } else { Whole };
+  let more = concat (d :: "\r\nLast-Modified: " :: date :: "\r\nAccept-Ranges: bytes" :: []);
+  case part {
+    Whole   → send_part out c q name f (if same { 304u64 } else { 200u64 }) n more fail
+    Outside → send_part out c q name f 416u64 0u64 (concat (more :: "\r\nContent-Range: bytes */" :: decimal n :: [])) fail
+    Part[p] →
+      seek f p.from (fun e { fail { error = e, out = out } });
+      let last = p.from + (p.size - 1u64);
+      let more = concat (more :: "\r\nContent-Range: bytes " :: decimal p.from :: "-" :: decimal last :: "/" :: decimal n :: []);
+      send_part out c q name f 206u64 p.size more fail } }
 
 val respond : out → connection → request → answer → fails⟨task_error⟩ →ꜝ out = fun out c q a fail {
   case a {

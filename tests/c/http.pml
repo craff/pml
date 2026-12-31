@@ -16,6 +16,7 @@ include lib.socket
 include lib.poll
 include lib.scheduler
 include lib.tasks
+include lib.stop
 include lib.http
 include lib.http_server
 
@@ -61,6 +62,8 @@ val main : {} =
   try fail {
     let p = new_poll fail; let l = listen { ip = localhost, port = 0u16 } fail; let port = port_of l fail;
     let l = new_connection p l 0u64 fail; let stop : fails⟨task_error⟩ = fun e { fail e.error };
+    let limits : limits = { patience = 200u64, max_body = 1000u64, idle = never }; let asked = new_stop fail;
+    let service : service = { limits = limits, handler = hello, stop = asked };
     let name = "pml_test_file.txt"; let content = "a file\n"; write_file name content fail; let content = read_file name fail;
     run p (buffer_size - 1u64) (fun out {
       let out = fork out (fun out {
@@ -96,7 +99,7 @@ val main : {} =
         let no = { error_page 405u64 with more = "\r\nAllow: GET, HEAD" };
         let out = client out p port 1009u64 wrong "" (write_response false false no) fail stop;
         let out = close_connection out l; finish out });
-      let out = attempt out (fun out fail { serve_from (sized 1000u64) out l 1u64 { patience = 200u64, max_body = 1000u64, idle = never } hello fail }) (fun e { e.out });
+      let out = attempt out (fun out fail { serve_from (sized 1000u64) out l 1u64 service fail }) (fun e { e.out });
       print "ok\n"; finish out }) fail;
     close_poll p }
   with e { print_str (error_name e) }

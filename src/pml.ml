@@ -162,6 +162,9 @@ let _ =
   | Typing.Loops(t) ->
      if has_pos t.pos && t.pos <> last  then err_msg "%a" print_err_pos t.pos;
      err_msg "Cannot prove termination."
+  | Typing.Effect_clash(p) ->
+     if has_pos p && p <> last  then err_msg "%a" print_err_pos p;
+     err_msg "Subtype error: Arrow clash."
   | Typing.Subtype_msg(p,msg) ->
      if has_pos p && p <> last  then err_msg "%a" print_err_pos p;
      err_msg "Subtype error: %s." msg

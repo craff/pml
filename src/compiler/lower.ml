@@ -139,7 +139,7 @@ let index_bits info =
 
 let representation info =
   let links = Live.links info.class_ info.users (nodes info.live.nodes) in
-  let repr = Repr.compute info (calls info) links [] in
+  let repr = Repr.compute info (calls info) links [] [] in
   let constrs = constrs info in
   (* the constructors with the records which are in their blocks *)
   let tagged = Hashtbl.create 101 in
@@ -703,7 +703,8 @@ let print : info -> out_channel -> unit = fun info ch ->
             numbers [o] (fun os -> args l (fun l -> k ((List.hd os, None)::l)))
          | (Prim.Table (kind,_), (i,_), o)::l ->
             let a = repr.array i in
-            if a.elements <> Numbers kind then
+            (* an array of numbers has the same elements when its header says what it contains *)
+            if not (List.mem a.elements [Numbers kind; Dynamic]) then
               (Output.err_msg "%s: the elements of this array are not kept as in C." e.code; exit 1);
             args l (fun l -> k ((o, Some a)::l))
        in

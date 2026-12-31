@@ -677,6 +677,19 @@ let flow_var : ctxt -> prop -> Flow.t -> unit = fun ctx a x ->
   | Some f -> fn f.flow_lost ()
   | None   -> flow_later ctx (fn ignore)
 
+(* The compiler can keep a machine integer in a register if its type is known, even when the field [l] has other
+   values elsewhere. The same position may have several types, for instance in a macro: [?] is for the other ones. *)
+let flow_number : ctxt -> pos -> string -> prop -> unit = fun ctx p l a ->
+  let rec kind a = match (Norm.whnf a).elt with
+    | Mach k    -> Prim.kind_name k
+    | HDef(_,d) -> kind d.expr_def
+    | Memb(_,a) -> kind a
+    | Rest(a,_) -> kind a
+    | _         -> "?"
+  in
+  let fn () = Flow.annot p (l ^ "=" ^ kind a) in
+  if Pos.has_pos p then if ctx.flow = None then flow_later ctx fn else fn ()
+
 let rec subtype =
   (* With [~induct:false], the rules are applied to [a] and [b] without looking
      for a schema first. This is how the proof of a schema starts: otherwise,
@@ -2344,6 +2357,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
         Typ_Name(p2,p1)
     (* Projection. *)
     | Proj(v,l)   ->
+       flow_number ctx t.pos l.elt c;
        let c = Pos.none (Prod(A.singleton l.elt (no_pos, c),
                              Flow.proj t.pos l.elt)) in
        Typ_Prod_e(type_valu ctx v c)
@@ -2359,7 +2373,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        in
        let ts = A.fold fn m A.empty in
        let k = Flow.case t.pos in
-       A.iter (fun d (_,a) -> flow_var ctx a (Flow.var k d)) ts;
+       A.iter (fun d (_,a) -> flow_var ctx a (Flow.var k d); flow_number ctx t.pos d a) ts;
        let _p1 = subtype ctx (Pos.none (Valu v)) a (Pos.none (DSum(ts,k))) in
        let check d (p,f) ps =
          log_typ "Checking case %s." d;

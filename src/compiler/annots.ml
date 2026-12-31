@@ -25,6 +25,16 @@ let loc : Flow.t -> Flow.loc = fun k -> match Flow.source k with
 
 let has : t -> string -> Flow.t -> bool = fun t a k -> List.mem a (Hashtbl.find_all t.table (loc k))
 
+(** The type of machine integers of the field [l] that is read at this node, if it is always the same: see
+    [flow_number] in typing.ml. *)
+let number : t -> string -> Flow.t -> Prim.kind option = fun t l k ->
+  let l = l ^ "=" in
+  let n = String.length l in
+  let is a = String.length a > n && String.sub a 0 n = l in
+  match List.filter is (Hashtbl.find_all t.table (loc k)) with
+  | [a] -> List.assoc_opt (String.sub a n (String.length a - n)) Prim.kinds
+  | _   -> None
+
 (** Record an error at a position, given as a string: only the first one for each position. *)
 let error : t -> string -> string -> unit = fun t pos msg ->
   if not (List.mem_assoc pos t.errors) then t.errors <- (pos,msg) :: t.errors

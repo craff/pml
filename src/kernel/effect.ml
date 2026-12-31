@@ -16,14 +16,18 @@ let log_eff = Log.register 'z' (Some "eff") "effect computation"
 let log_eff = Log.(log_eff.p)
 
 type pml_effect =
-  Loop | CallCC
+  | Loop
+  | CallCC
+  | NonDet
+  (** The result is not the same for two evaluations: the clock, a file, a random number... *)
 
 module Effect = struct
   type t = pml_effect
-  let all = [ Loop; CallCC ]
+  let all = [ Loop; CallCC; NonDet ]
   let print ch = function
     | Loop   -> Format.fprintf ch "Loop"
     | CallCC -> Format.fprintf ch "CallCC"
+    | NonDet -> Format.fprintf ch "NonDet"
 end
 
 include Finset.Make(UTimed)(Effect)

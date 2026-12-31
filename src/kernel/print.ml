@@ -38,7 +38,8 @@ let arrow ch t =
               | false, false -> fprintf ch "⇒"
               | true , false -> fprintf ch "⇏"
               | false, true  -> fprintf ch "→"
-              | true , true  -> fprintf ch "↛")
+              | true , true  -> fprintf ch "↛");
+              if List.mem NonDet l then fprintf ch "?"
   | _        -> fprintf ch "?>"
 
 let verbosity v = if v then "verbose" else "silent"
@@ -404,12 +405,13 @@ let rec ex : type a. ctxt -> mode -> a ex loc printer = fun ctxt pr ch e ->
   | HDef(_,d)   -> output_string ch d.expr_name.elt
   | Func(t,a,b,l,_) ->
      begin
+       let nondet = if Effect.(know_present NonDet t) then "?" else "" in
        match l with
        | NoLz   -> let (l,r) = if Prp F < pr then ("(",")") else ("","") in
                    fprintf ch "%s%a %a %a%s"
                      l (ex ctxt (Prp P)) a arrow t exp b r
-       | Lazy   -> fprintf ch "lazy⟨%a⟩" exp b
-       | Parallel -> fprintf ch "parallel⟨%a⟩" exp b
+       | Lazy   -> fprintf ch "lazy%s⟨%a⟩" nondet exp b
+       | Parallel -> fprintf ch "parallel%s⟨%a⟩" nondet exp b
      end
   | Prod(m,_)     -> let pelt ch (l,(_,a)) = fprintf ch "%s : %a" l exp a in
                    let elp = if A.is_empty m then " ⋯" else "; ⋯" in

@@ -232,7 +232,7 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; pretty    = []
   ; memo      = (fst memo, [])
   ; proofs    = make_proofs (snd memo)
-  (* Loop and CallCC not allowed at toplevel *)
+  (* No effect at toplevel, see [type_check] for the exception *)
   ; totality  = Effect.(known[])
   ; macro     = no_pos
   ; flow_only = None }
@@ -2331,7 +2331,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                let p2 = type_term ctx_u u a in
                (* If the typing of u was total,
                we can use strong application *)
-               let strong = Effect.(absent CallCC ctx_u.totality) in
+               let strong = Effect.(not (know_present NonDet ctx_u.totality)
+                                    && absent CallCC ctx_u.totality
+                                    && absent NonDet ctx_u.totality) in
                if not Effect.(sub ctx_u.totality tot) then
                  subtype_msg f.pos "Arrow clash";
                (* type check f *)
@@ -2508,6 +2510,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = type_term ctx u c in
        Typ_Delm(p)
     | Clck(v) ->
+       if not Effect.(present NonDet ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect NonDet);
        List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
        let a = new_uvar ctx P in
        let p = subtype ctx t (ac_right a v) c in
@@ -2705,6 +2709,13 @@ let type_check : val_memo option -> term -> prop
   let st = Timed.Time.save () in
   try
     let ctx = empty_ctxt ?memo () in
+    (* The value would be the one of the proofs, but not the one of the program: we can only
+       run a term which is not deterministic. *)
+    let ctx = match (Norm.whnf a).elt with
+      | Memb({elt = Valu{elt = Reco(m); _}; _}, _) when A.is_empty m ->
+         { ctx with totality = Effect.(known [NonDet]) }
+      | _ -> ctx
+    in
     let prf = type_term ctx t a in
     List.iter (fun f -> f ()) (List.rev !(ctx.add_calls));
     if not (Scp.scp ctx.callgraph) then loops t;

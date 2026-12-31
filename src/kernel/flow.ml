@@ -90,7 +90,7 @@ let end_effects : unit -> unit = fun () ->
     let bad = List.filter_map (fun (f,e) -> if bad_effect e then Some f else None) !effects in
     List.iter (fun (f,_) -> if not (List.mem f bad) then sub f node) !effects
   in
-  link Pure (fun e -> has Loop e || has CallCC e);
+  link Pure (fun e -> has Loop e || has CallCC e || has NonDet e);
   link No_callcc (has CallCC);
   effects := []
 

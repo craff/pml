@@ -38,7 +38,7 @@ let files =
       , Arg.String(fun fn -> output := Some fn)
       , "file Name of the executable (or of an LLVM file if it ends with \".ll\")." )
     ; ( "--target"
-      , Arg.Set_string Link.target
+      , Arg.Set_string System.target
       , "system  With -c, compile for another system: aarch64-macos, x86_64-freebsd... This needs zig." )
     ; ( "--zig"
       , Arg.Set_string Link.zig
@@ -168,6 +168,8 @@ let _ =
   | C_function.Float_result(a) ->
      err_msg "This result may change with the library of C: the last arrow must be ⇒ꜝ.";
      err_msg "  %a" Print.ex a
+  | System.Unknown(s) ->
+     err_msg "\"%s\" is not the name of a system: %s, unix." s (String.concat ", " (List.map fst System.names))
   | Typing.Effect_clash(p) ->
      if has_pos p && p <> last  then err_msg "%a" print_err_pos p;
      err_msg "Subtype error: Arrow clash."

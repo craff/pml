@@ -896,6 +896,9 @@ let set_settings (Typing.{t;c;v}, keep) =
 (* Those of the command line, computed before the first file is read. *)
 let default_settings = lazy (get_settings ())
 
+let sys_if (names, test) ds rest () =
+  System_if(names, List.map (fun d -> d ()) (if test () then ds else rest))
+
 (* Toplevel item. *)
 let%parser rec toplevel =
   (* Definition of a new sort. *)
@@ -915,6 +918,10 @@ let%parser rec toplevel =
           (id::lid_opt) ':' (a::prop) '=' (t::term)
       => (let t = if l then loop_annot t else t in
           fun () -> val_def r id ch oc a t)
+
+  (* Definitions for some systems. The other ones are parsed, but not checked. *)
+  ; "#if" (c::cond) (ds::~* toplevel) (rest::sys_else)
+      => sys_if c ds rest
 
   (* A type of C, whose values are only used by C. *)
   ; _extern_ (h::str_lit) _type_ (id::lid) '=' (c::((c::c_name) => c ; (c::str_lit) => c))
@@ -958,6 +965,23 @@ let%parser rec toplevel =
 
   ; _open_ (lids :: ~+ lid)
     => (fun () -> clos_def false lids)
+
+and sys_else =
+    "#endif"                                          => []
+  ; "#else" (ds::~* toplevel) "#endif"                => ds
+  ; "#elif" (c::cond) (ds::~* toplevel) (r::sys_else) => [sys_if c ds r]
+
+(* A test of the system: the names in it, and its value. *)
+and cond =
+    (c::cond_and)                                   => c
+  ; (c::cond) "||" (d::cond_and)                    => (fst c @ fst d, fun () -> snd c () || snd d ())
+and cond_and =
+    (c::cond_atom)                                  => c
+  ; (c::cond_and) "&&" (d::cond_atom)               => (fst c @ fst d, fun () -> snd c () && snd d ())
+and cond_atom =
+    (id::c_name)                                    => ([id], fun () -> System.is id)
+  ; neg_sym (c::cond_atom)                          => (fst c, fun () -> not (snd c ()))
+  ; '(' (c::cond) ')'                               => c
 
 (* Entry point of the parser. *)
 and entry = (l::~* toplevel) => l
@@ -1024,6 +1048,9 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       let a = unbox (to_prop (unsugar_expr a _sp)) in
       let t = unbox (to_term (unsugar_expr t _st)) in
       define nodep memo id ch oc a t
+  | System_if(names,tops) ->
+     List.iter add_test names;
+     List.fold_left (interpret nodep) memo tops
   | Extern_type(header,id,c_type) ->
       let k = Prim.{ u64 with opaque = Some { name = id.elt; header; c_type } } in
       add_expr id Sorts.P (Ast.mach id.pos k);

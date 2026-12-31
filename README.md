@@ -97,6 +97,39 @@ numbers. Such a function `f` proves nothing on `f x`: after `let a = f x;`, only
 There are also `lazyꜝ⟨a⟩` and `parallelꜝ⟨a⟩`. At toplevel, only a value of type `{}` may use these
 functions. `delim` removes the effect of the continuations, but not this one.
 
+Functions of C
+--------------
+
+A function of C is declared with its type in PML, and with the name of its header:
+
+```
+extern "stdlib.h" val abs : int32 ⇒ int32
+extern "math.h"   val power : float64 ⇒ float64 ⇒ꜝ float64 = pow
+extern "limits.h" val int_max : {} ⇒ int32 = "INT_MAX"
+extern "stdio.h"  type file = "FILE *"
+extern "stdio.h"  val close_file : file ⇒ꜝ int32 = fclose
+```
+
+- When the program is compiled, clang checks that this type is the one of the header. The arguments of type `{}`, and
+  the proofs, are not given to C. A string after `=` is an expression of C without arguments.
+- The program knows nothing on the values of a type of C, such as `file`: they are only given by C, and given to C.
+- With `⇒`, the function always gives the same result for the same arguments: this is an axiom, listed by `--axioms`. It
+  is refused for the floating point results, whose last bits depend on the library.
+- `pml file.pml` checks such a program, but does not evaluate it: it must be compiled.
+
+Definitions may depend on the system (`linux`, `macos`, `freebsd`, `windows`, `unix`) and on the processor (`x86_64`,
+`aarch64`). They follow the option `--target`. The other ones are parsed, but not checked:
+
+```
+#if windows
+  …
+#elif macos || freebsd
+  …
+#else
+  …
+#endif
+```
+
 Organization of the repository
 ------------------------------
 

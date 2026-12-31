@@ -125,7 +125,7 @@ jobs:
       - run: opam exec -- make bin
       - run: |
           for target in aarch64-linux-musl aarch64-macos x86_64-windows-gnu; do
-            opam exec -- tests/cross.sh $target cross/$target tests/compute/*.pml bench/par_deep.pml
+            opam exec -- tests/cross.sh $target cross/$target tests/compute/*.pml tests/c/*.pml bench/par_deep.pml
           done
         env:
           ZIG: python3 -m ziglang

@@ -95,7 +95,15 @@ for w in workers:
     print(f"-- {w} threads")
     print(text(programs[0][1], PML_WORKERS=str(w), PML_GC="stats").strip())
 
-if shutil.which("perf"):
+def allowed():
+    try:
+        with open("/proc/sys/kernel/perf_event_paranoid") as f: return int(f.read()) <= 2 or os.geteuid() == 0
+    except OSError: return False
+
+if not shutil.which("perf"): pass
+elif not allowed():
+    print("\nperf is not allowed here. To use it: sudo sysctl kernel.perf_event_paranoid=1")
+else:
     events = "task-clock,context-switches,page-faults,cycles,instructions,cache-misses"
     for language, exe in programs:
         for w in (workers[0], workers[-1]):

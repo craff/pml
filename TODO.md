@@ -74,7 +74,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 - [ ] Check that all the versions of the other programs do the same work. Done: `nqueens`, `rbtree`,
       `binary_trees`, `fannkuch`, `sieve`.
-- [ ] In C: `nat`, `read`, `run_nat_bin`, `sort`, `stream`, `subsets`, `tree`.
+- [ ] In C: `read`, `run_nat_bin`, `tree`.
 - [ ] `par_sort`: 8 threads are not faster than one. The minor heaps were too small, which is corrected (1.85 s became
       1.13 s). What remains: a thread waits for the end of the copies of the others, 1.1 s for all the threads. An idea: a
       thread that has not seen any block of another one does not have to wait (its `horizon` is NEVER, and no other thread

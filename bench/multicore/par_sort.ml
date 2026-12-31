@@ -1,3 +1,4 @@
+(* Each list is split and merged by one thread, as in bench/par_sort.pml. *)
 let[@tail_mod_cons] rec merge (l1 : int list) l2 = match l1 with
   | [] -> l2
   | x1::r1 ->

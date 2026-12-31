@@ -1,5 +1,5 @@
 // Merge sort of a list of 2^20 machine integers. The two halves are sorted in parallel
-// down to a given depth. The list is split and merged by one thread.
+// down to a given depth. Each list is split and merged by one thread: see bench/par_sort_stages.pml.
 include lib.bool
 include lib.nat
 include lib.list

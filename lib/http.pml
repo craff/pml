@@ -15,8 +15,15 @@ include lib.safe_path
 
 //// Parts of a string, from [i] to [j - 1] ////////////////////////////////////
 
+// Without any function on the indexes: [t] may be changed in place after.
 val text : str ⇒ uint64 ⇒ uint64 ⇒ str = fun t i j {
-  if i < j { array_init 0u64 (j - i - 1u64) (fun k { at t (i + k) }) } else { "" } }
+  if i < j { let n = j - i; put_from (sized n) (array_make 0u64 (n - 1u64) ' ') 0u64 t i } else { "" } }
+
+// Is this part exactly [s]?
+val rec #loop is_text_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ str ⇒ uint64 ⇒ bool = fun k t i s n {
+  case k { 0u64 → true | k + 1u64 → if at t i =?₈ at s n { is_text_from k t (i + 1u64) s (n + 1u64) } else { false } } }
+val is_text : str ⇒ uint64 ⇒ uint64 ⇒ str ⇒ bool = fun t i j s {
+  let n = length s; if j - i =? n { is_text_from (sized n) t i s 0u64 } else { false } }
 
 // The first position of a character such that [p], or [j].
 val rec #loop find_from : ∀o, sized64⟨o⟩ ⇒ (char ⇒ bool) ⇒ str ⇒ uint64 ⇒ uint64 = fun k p t i {
@@ -123,8 +130,10 @@ val rec #loop fields_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 �
 val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, bytes = None, bad_size = false, expects = false, coded = false, date = ""
                         , part = "", if_range = "" }
 
-val known : str ⇒ bool = fun m {
-  str_equal m "GET" || str_equal m "HEAD" || str_equal m "POST" || str_equal m "PUT" || str_equal m "DELETE" }
+// The method, which is empty if it is unknown.
+val method_of : str ⇒ uint64 ⇒ uint64 ⇒ str = fun t i j {
+  if is_text t i j "GET" { "GET" } else { if is_text t i j "HEAD" { "HEAD" } else { if is_text t i j "POST" { "POST" } else {
+  if is_text t i j "PUT" { "PUT" } else { if is_text t i j "DELETE" { "DELETE" } else { "" } } } } } }
 
 // [recent] for HTTP/1.1, and not for HTTP/1.0.
 val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parsed = fun method recent t p q f {
@@ -134,10 +143,11 @@ val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parse
   if not good_host { Refused[400u64] } else {
     let m = find (is '?') t p q;
     let keep : bool = if f.close_it { false } else { recent || f.keep_it };
-    case decoded (sized (m - p)) t p m {
+    let target = text t p m; let coded = find (is '%') t p m < m;
+    case (if coded { decoded (sized (m - p)) t p m } else { some [] }) {
       None    → Refused[400u64]
       Some[l] → Request[{ method = method, size = (case f.bytes { None → 0u64 | Some[n] → n }), body = "", ask = recent && f.expects,
-                          only_header = str_equal method "HEAD", path = of_chars l, target = text t p m, query = text t (m + 1u64) q,
+                          only_header = str_equal method "HEAD", path = (if coded { of_chars l } else { target }), target = target, query = text t (m + 1u64) q,
                           keep = keep, since = f.date, range = f.part, same_date = f.if_range }] } } } } }
 
 // The part of a file of [n] bytes that a client wants: it is always inside the file. The other forms, for instance
@@ -165,12 +175,12 @@ val part_of : str ⇒ ∀n∈uint64, part⟨n⟩ = fun t n {
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
   let e = find is_control t i j; let m = find (is ' ') t i e; let q = find (is ' ') t (m + 1u64) e;
   if end_of_line t e && i < m && at t (m + 1u64) =?₈ '/' && q < e {
-    let method = text t i m;
-    let version = text t (q + 1u64) e; let recent = str_equal version "HTTP/1.1";
-    if recent || str_equal version "HTTP/1.0" {
+    let method = method_of t i m;
+    let recent = is_text t (q + 1u64) e "HTTP/1.1";
+    if recent || is_text t (q + 1u64) e "HTTP/1.0" {
       case fields_from (sized (j - e)) t (e + 2u64) j no_field {
         Wrong     → Refused[400u64]
-        Fields[f] → if known method { request_of method recent t (m + 1u64) q f } else { Refused[501u64] } }
+        Fields[f] → if 0u64 < length method { request_of method recent t (m + 1u64) q f } else { Refused[501u64] } }
     } else { Refused[505u64] }
   } else { Refused[400u64] } }
 

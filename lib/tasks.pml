@@ -36,6 +36,13 @@ val wake_closed : out → uint64 →ꜝ out = fun out who {
 
 val start : task →ꜝ step = fun t { save k { t (fun s { restore k s }); Done } }
 
+// Wait for the system. The result contains a number that a task waits for: then a task is ready, by [awaited_ready].
+// That this function ends when a socket is ready comes from the functions of C: see [c_expect] in lib/poll.pml.
+type some_awaited⟨w:τ⟩ = ∃l, l∈(list⟨uint64⟩ | is_awaited l w ≡ true)
+val rec wait_for : ∀o, sized64⟨o⟩ ⇒ poll ⇒ ∀w∈state, fails⟨io_error⟩ →ꜝ some_awaited⟨w⟩ = fun k p w fail {
+  let es = wait p -1i32 fail; let l = map event_number es;
+  if is_awaited l w { l } else { case k { 0u64 → fail { code = 0i32 } | k + 1u64 → wait_for k p w fail } } }
+
 // Execute all the tasks until they are finished, with at most [k] steps.
 val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
   case k {
@@ -46,7 +53,7 @@ val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error�
           let s = start t; run_from k p (next s { ready = ready, waiting = w.waiting }) fail
         [] →
           if is_empty w.waiting { {} } else {
-          let es = wait p -1i32 fail; run_from k p (wake_all false (map event_number es) w) fail } } } }
+          let l = wait_for (sized 18446744073709551615u64) p w fail; run_from k p (wake_all false l w) fail } } } }
 val run : poll ⇒ task → fails⟨io_error⟩ →ꜝ {} = fun p t fail {
   run_from (sized 18446744073709551615u64) p { ready = t :: [], waiting = empty } fail }
 

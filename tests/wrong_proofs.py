@@ -127,6 +127,12 @@ VERSIONS = [
     ("examples/product.pml", 'one element is forgotten', '(acc * x) fail', 'acc fail'),
     ("lib/array_concat.pml", 'array_concat: it fails with enough indexes', 'neg⟨has_room ix t u ≡ false⟩', 'neg⟨has_room ix t u ≡ true⟩'),
     ("lib/array_concat.pml", 'array_sub: the reason of the error is false', 'ix.dist q ix.last ≡ false⟩ →', 'ix.dist q ix.last ≡ true⟩ →'),
+    ("lib/buckets.pml", 'insert: a number is lost when a leaf is split',
+     'else { Node[{ even = Leaf[b :: []], odd = Leaf[leaf_insert [] n x] }] } }',
+     'else { Node[{ even = Leaf[[]], odd = Leaf[leaf_insert [] n x] }] } }'),
+    ("lib/scheduler.pml", 'wake: the tasks stay in the table', 'waiting = remove w.waiting 0u64 n } }', 'waiting = w.waiting } }'),
+    ("lib/scheduler.pml", 'next: the end of the task that creates another one is lost',
+     'add_ready f.task (add_ready f.rest w)', 'add_ready f.task w'),
 ]
 
 def refused(version):

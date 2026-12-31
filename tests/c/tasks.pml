@@ -15,6 +15,7 @@ include lib.error
 include lib.file
 include lib.socket
 include lib.poll
+include lib.scheduler
 include lib.tasks
 
 val io : out → fails⟨task_error⟩ →ꜝ fails⟨io_error⟩ = fun out fail { fun e { fail { error = e, out = out } } }

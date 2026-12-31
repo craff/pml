@@ -44,6 +44,10 @@ val wake_closed : out → uint64 →ꜝ out = fun out who {
     let rest : task = fun o b { restore k { back = o, buffer = b } };
     out.back Close[{ numbers = number_of who Receive :: number_of who Send :: [], rest = rest }] out.buffer } }
 
+// All the tasks try again what they wait for.
+val retry_all : out →ꜝ out = fun out {
+  save k { let rest : task = fun o b { restore k { back = o, buffer = b } }; out.back Retry[rest] out.buffer } }
+
 type stopped = { step : step ; buffer : str }
 val start : task → str →ꜝ stopped = fun t b { save k { t (fun s b { restore k { step = s, buffer = b } }) b } }
 

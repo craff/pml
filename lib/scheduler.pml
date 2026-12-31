@@ -23,7 +23,8 @@ type rec step = [ Done
                           ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x }
                 ; Wait of { number : uint64
                           ; waiter : { rest : reason → (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x ; until : uint64 } }
-                ; Close of { numbers : list⟨uint64⟩ ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x } ]
+                ; Close of { numbers : list⟨uint64⟩ ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x }
+                ; Retry of (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x ]
 type back = step → buffer →ꜝ ∀x:ο, x
 type task = back → buffer →ꜝ ∀x:ο, x
 type waiter = { rest : reason → task ; until : uint64 }
@@ -37,10 +38,10 @@ type state = { ready : list⟨task⟩ ; waiting : buckets⟨waiter⟩ ; soon : u
 val start_state : task ⇒ state = fun t { { ready = t :: [], waiting = empty, soon = never } }
 
 val add_ready : task ⇒ state ⇒ state = fun t w { { w with ready = t :: w.ready } }
-// With [Time[now]], a task that can still wait believes that what it waits for came: it will wait again.
-type signal = [ Number ; End ; Time of uint64 ]
+// With [Again], or [Time[now]], a task that can still wait believes that what it waits for came: it will wait again.
+type signal = [ Number ; End ; Again ; Time of uint64 ]
 val reason_for : signal ⇒ waiter ⇒ reason = fun e t {
-  case e { Number → Came | End → Closed | Time[now] → if t.until ≤ now { Late } else { Came } } }
+  case e { Number → Came | End → Closed | Again → Came | Time[now] → if t.until ≤ now { Late } else { Came } } }
 val resumed : signal ⇒ waiter ⇒ task = fun e t { fun back buffer { t.rest (reason_for e t) back buffer } }
 val rec resume : signal ⇒ list⟨waiter⟩ ⇒ list⟨task⟩ ⇒ list⟨task⟩ = fun e l ready {
   case l { [] → ready | t :: l → let t : task = resumed e t; resume e l (t :: ready) } }
@@ -62,19 +63,23 @@ val expire : uint64 ⇒ state ⇒ state = fun now w {
   let v = wake_all Time[now] (late_numbers now w) w;
   { v with soon = fold_buckets (fun m _ l { earliest l m }) never v.waiting } }
 
+// All the tasks that wait believe that what they wait for came.
+val retry : state ⇒ state = fun w { wake_all Again (late_numbers never w) w }
+
 // The state after a step of a task.
 val next : step ⇒ state ⇒ state = fun s w {
   case s {
     Done     → w
     Fork[f]  → add_ready f.task (add_ready f.rest w)
     Wait[r]  → { w with waiting = insert w.waiting 0u64 r.number r.waiter, soon = min64 w.soon r.waiter.until }
-    Close[c] → add_ready c.rest (wake_all End c.numbers w) } }
+    Close[c] → add_ready c.rest (wake_all End c.numbers w)
+    Retry[t] → add_ready t (retry w) } }
 
 //// No task is lost //////////////////////////////////////////////////////////
 
 val total : state ⇒ nat = fun w { length w.ready +ₙ size w.waiting }
 // The number of tasks that a step gives: the end of the one that was executed, and the new one.
-val given : step ⇒ nat = fun s { case s { Done → 0 | Fork[_] → 2 | Wait[_] → 1 | Close[_] → 1 } }
+val given : step ⇒ nat = fun s { case s { Done → 0 | Fork[_] → 2 | Wait[_] → 1 | Close[_] → 1 | Retry[_] → 1 } }
 
 val ready_total : ∀t∈task, ∀w∈state, total (add_ready t w) ≡ S[total w] = fun t w {
   let v = add_ready t w; show v.ready ≡ t :: w.ready; qed }
@@ -105,7 +110,10 @@ val next_total : ∀s∈step, ∀w∈state, total (next s w) ≡ given s +ₙ to
       use add_n_succ (length w.ready) (size w.waiting); qed
     Close[c] →
       let v = wake_all End c.numbers w; use wake_all_total End c.numbers w; use ready_total c.rest v;
-      show next s w ≡ add_ready c.rest v; qed } }
+      show next s w ≡ add_ready c.rest v; qed
+    Retry[t] →
+      let l = late_numbers never w; let v = wake_all Again l w; use wake_all_total Again l w; use ready_total t v;
+      show next s w ≡ add_ready t v; qed } }
 
 val expire_total : ∀now∈uint64, ∀w∈state, total (expire now w) ≡ total w = fun now w {
   let l = late_numbers now w; let v = wake_all Time[now] l w; use wake_all_total Time[now] l w; qed }

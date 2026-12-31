@@ -38,6 +38,10 @@ type same_length⟨t:τ⟩ = ∃b, b∈(str | length b ≡ length t)
 val room : str ⇒ uint64 ⇒ uint64 ⇒ bool = fun t p n { let l = length t; p ≤ l && n ≤ l - p }
 val whole_room : ∀t∈str, room t 0u64 (length t) = fun t {
   let l = length t; use zero_leq64 l; use leq_refl64 l; use sub_zero64 l; qed }
+val first_room : ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ room t 0u64 n = fun t n h {
+  let l = length t; use zero_leq64 l; use sub_zero64 l; qed }
+val next_room : ∀t∈str, ∀p n m∈uint64, room t p n ⇒ m ≤ n ⇒ room t (p + m) (n - m) = fun t p n m h1 h2 {
+  let l = length t; use rest_leq p n m l {} {} {}; qed }
 // Number of bytes, or for an error the opposite of its number.
 type count⟨n⟩ = ∃r, r∈(int64 | r <ᵢ₆₄ 0i64 || i64_to_u64 r ≤ n)
 

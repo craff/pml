@@ -56,12 +56,14 @@ val main : {} =
         let two = concat (write_response false true (page "hello") :: not_found :: []);
         let out = client out p port 1000u64 "GET / HTTP/1.1\r\nHost: a\r" "\n\r\nGET /b HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n" two stop;
         let out = client out p port 1001u64 "GET /" " HTTP/1.1\r\n\r\n" (write_response false false (error_page 400u64)) stop;
+        // a client that stops in the middle
+        let out = client out p port 1005u64 "GET / HT" "TP" "" stop;
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found stop;
         let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found stop;
         let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) :: content :: [])) stop;
         let out = close_connection out l; out Done });
-      let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 hello fail }) (fun e { e.out });
+      let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 200u64 hello fail }) (fun e { e.out });
       print "ok\n"; out Done }) fail;
     close_poll p }
   with e { print_str (error_name e) }

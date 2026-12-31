@@ -1,5 +1,10 @@
 name: CI
 
+# Only the last commit of a branch is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:

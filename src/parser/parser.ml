@@ -272,12 +272,12 @@ let%parser lid_opt =
 let%parser elipsis = "⋯" => () ; "..." => ()
 let%parser [@cache] infty   = "∞" => () ; "<inf>" => ()
 let%parser arrow   = "→" => ()
-(* The sign "?" is for the functions which are not deterministic. *)
+(* The sign "ꜝ" is for the functions which are not deterministic. *)
 let%parser effects = "⇒" => []
                    ; "→" => Effect.[CallCC]
                    ; "⇏" => Effect.[Loop]
                    ; "↛" => Effect.[Loop; CallCC]
-let%parser nondet  = () => [] ; "?" => Effect.[NonDet]
+let%parser nondet  = () => [] ; "ꜝ" => Effect.[NonDet] ; "!" => Effect.[NonDet]
 let%parser impl    = (l::effects) (d::nondet) => Effect.known (d @ l)
 let%parser scis    = "✂" => ()
 let%parser equiv   = "≡" => () ; "==" => ()

@@ -64,7 +64,7 @@ val halves : ∀len∈uint64, 1u64 < len ⇒ two_parts⟨len⟩ =
 type sorted_in⟨a,o,d,t,s,p,n⟩ = ∃u,
   { t     : u∈array⟨uint64,a⟩
   ; same  : ∀q∈uint64, inside u q ≡ inside t q
-  ; other : ∀q∈uint64, mem s n q ≡ false ⇒ mem p n q ≡ false ⇒ cell d u q ≡ cell d t q
+  ; other : ∀q∈uint64, ¬ mem s n q ⇒ ¬ mem p n q ⇒ cell d u q ≡ cell d t q
   ; list  : slice d u p n ≡ isort o (slice d t s n) }
 
 val within_part : ∀a, ∀t∈array⟨uint64,a⟩, ∀p x∈uint64, ∀n m k∈nat, n ≡ to_nat x ⇒
@@ -77,8 +77,8 @@ val within_same : ∀a, ∀t u∈array⟨uint64,a⟩, (∀q∈uint64, inside u q
     ∀p∈uint64, ∀n∈nat, within⟨p,n,t⟩ ⇒ within⟨p,n,u⟩ =
   fun t u h p n w i hi { use h i; w i {} }
 
-val not_right : ∀p x q∈uint64, ∀n m k∈nat, n ≡ to_nat x ⇒ k ≡ n +ₙ m ⇒ mem p k q ≡ false ⇒
-    mem (p + x) m q ≡ false =
+val not_right : ∀p x q∈uint64, ∀n m k∈nat, n ≡ to_nat x ⇒ k ≡ n +ₙ m ⇒ ¬ mem p k q ⇒
+    ¬ mem (p + x) m q =
   fun p x q n m k hn hk h {
     use after_nat n p x {}; let r = p + x;
     if mem r m q { use mem_right p n m q {}; ✂ } else { qed } }

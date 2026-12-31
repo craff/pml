@@ -23,7 +23,7 @@ val (≤ᵢ₃₂) : int32 ⇒ int32 ⇒ bool = primitive int32_leq
 val (<ᵢ₃₂) : int32 ⇒ int32 ⇒ bool = primitive int32_lt
 val (=?ᵢ₃₂) : int32 ⇒ int32 ⇒ bool = primitive int32_eq
 
-type non_zero_i32 = ∃n, n∈(int32 | (n =?ᵢ₃₂ 0i32) ≡ false)
+type non_zero_i32 = ∃n, n∈(int32 | ¬ n =?ᵢ₃₂ 0i32)
 
 val (/ᵢ₃₂) : int32 ⇒ non_zero_i32 ⇒ int32 = primitive int32_div
 val (%ᵢ₃₂) : int32 ⇒ non_zero_i32 ⇒ int32 = primitive int32_rem

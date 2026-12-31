@@ -32,7 +32,7 @@ val mccarthy91_easy : nat ⇒ nat =
 
 // We firt prove that the McCarthy91 function is equal to 91 bellow 100.
 
-val hard_lemma : ∀n∈nat, n > 100 ≡ false ⇒ mccarthy91_hard n ≡ 91 =
+val hard_lemma : ∀n∈nat, ¬ n > 100 ⇒ mccarthy91_hard n ≡ 91 =
   fun n eq { set auto 0 0;
     case n {
       0                                                                                                                                                                                                                                                                                                                → qed

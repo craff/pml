@@ -127,15 +127,15 @@ val rec merge_inside : ∀a, ∀o∈total_preorder⟨a⟩, ∀t∈array⟨uint64
     }
   }
 
-val mem_not_first : ∀k q∈uint64, ∀n∈nat, mem k S[n] q ≡ false ⇒ (q =? k) ≡ false =
+val mem_not_first : ∀k q∈uint64, ∀n∈nat, ¬ mem k S[n] q ⇒ ¬ q =? k =
   fun k q n h { if q =? k { ✂ } else { qed } }
-val mem_not_next : ∀k q∈uint64, ∀n∈nat, mem k S[n] q ≡ false ⇒ mem (k + 1u64) n q ≡ false =
+val mem_not_next : ∀k q∈uint64, ∀n∈nat, ¬ mem k S[n] q ⇒ ¬ mem (k + 1u64) n q =
   fun k q n h { if q =? k { ✂ } else { qed } }
 
 // The other elements do not change.
 val rec merge_other : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀n m∈nat, ∀i k x y∈uint64,
     ∀hn∈(n ≡ to_nat x), ∀hm∈(m ≡ to_nat y), ∀w1∈within⟨i,n,t⟩, ∀w2∈within⟨k,n +ₙ m,t⟩,
-    ∀q∈uint64, mem k (n +ₙ m) q ≡ false ⇒ cell d (merge_in o t n m i k x y hn hm w1 w2) q ≡ cell d t q =
+    ∀q∈uint64, ¬ mem k (n +ₙ m) q ⇒ cell d (merge_in o t n m i k x y hn hm w1 w2) q ≡ cell d t q =
   fun o d t n m i k x y hn hm w1 w2 q hq {
     if x =? 0u64 { qed } else {
       use dec64 x {}; let x' = x - 1u64; let l = to_nat x';
@@ -189,7 +189,7 @@ val rec merge_other : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array
 //// The result of the merge /////////////////////////////////////////////////
 
 val slice_set : ∀a, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀k∈index⟨uint64,t⟩, ∀x∈a, ∀p∈uint64, ∀n∈nat,
-    mem p n k ≡ false ⇒ slice d (array_update t k x) p n ≡ slice d t p n =
+    ¬ mem p n k ⇒ slice d (array_update t k x) p n ≡ slice d t p n =
   fun d t k x p n h {
     slice_equal d (array_update t k x) t p n (fun i hi {
       if i =? k { use eq_equal i k {}; ✂ } else { cell_other d t k x i {} } }) }
@@ -199,21 +199,21 @@ val mem_next : ∀k q∈uint64, ∀n∈nat, mem (k + 1u64) n q ⇒ mem k S[n] q 
   fun k q n h { if q =? k { qed } else { qed } }
 
 // If [k] is in the second region, it is not in the first one.
-val apart_not : ∀p q k∈uint64, ∀n m∈nat, apart⟨p,n,q,m⟩ ⇒ mem q m k ⇒ mem p n k ≡ false =
+val apart_not : ∀p q k∈uint64, ∀n m∈nat, apart⟨p,n,q,m⟩ ⇒ mem q m k ⇒ ¬ mem p n k =
   fun p q k n m h hk { if mem p n k { use h k {}; ✂ } else { qed } }
 val apart_next : ∀p q∈uint64, ∀n m∈nat, apart⟨p,S[n],q,S[m]⟩ ⇒ apart⟨p + 1u64,n,q + 1u64,m⟩ =
   fun p q n m h j hj { use mem_next p j n {}; use h j {}; mem_not_next q j m {} }
 val apart_next_right : ∀p q∈uint64, ∀n m∈nat, apart⟨p,n,q,S[m]⟩ ⇒ apart⟨p,n,q + 1u64,m⟩ =
   fun p q n m h j hj { use h j {}; mem_not_next q j m {} }
 
-val simple_first : ∀k∈uint64, ∀n∈nat, simple k S[n] ⇒ mem (k + 1u64) n k ≡ false =
+val simple_first : ∀k∈uint64, ∀n∈nat, simple k S[n] ⇒ ¬ mem (k + 1u64) n k =
   fun k n h { if mem (k + 1u64) n k { ✂ } else { qed } }
 val simple_next : ∀k∈uint64, ∀n∈nat, simple k S[n] ⇒ simple (k + 1u64) n =
   fun k n h { if mem (k + 1u64) n k { ✂ } else { qed } }
 
 // The first element of the region is not in what remains of the second part.
 val not_second : ∀k x∈uint64, ∀n m∈nat, S[n] ≡ to_nat x ⇒ simple k (S[n] +ₙ m) ⇒
-    mem (k + x) m k ≡ false =
+    ¬ mem (k + x) m k =
   fun k x n m hn s {
     use after_nat S[n] k x {}; use mem_first k n; apart_add k S[n] m {} k {} }
 

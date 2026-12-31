@@ -19,8 +19,8 @@ val row_start : uint64 ⇒ uint64 ⇒ uint64 = fun m i { i * (m + 1u64) }
 val cell_index : uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun m i j { row_start m i + j }
 
 // The number of cells is a machine integer.
-type shape⟨n:τ,m:τ⟩ = (({} | (0u64 < m + 1u64) ≡ true) | (n * (m + 1u64)) / (m + 1u64) ≡ n)
-  | (n * (m + 1u64) ≤ n * (m + 1u64) + m) ≡ true
+type shape⟨n:τ,m:τ⟩ = {} | 0u64 < m + 1u64 | (n * (m + 1u64)) / (m + 1u64) ≡ n
+  | n * (m + 1u64) ≤ n * (m + 1u64) + m
 
 val rec nat_mono : ∀a b m∈nat, a ≤ₙ b ⇒ m ≤ₙ (b +ₙ m) -ₙ a = fun a b m h {
   case (a, b) {

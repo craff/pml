@@ -137,7 +137,7 @@ val sub_zero64 : ∀n∈uint64, n - 0u64 ≡ n = fun n { use add_zero n; use add
 
 // The number of the step, when [x] steps remain after it.
 type step_number⟨n,x⟩ = { next : (n - x) + 1u64 ≡ n - (x - 1u64) ; small : n - x < n ; last : n - (x - 1u64) ≤ n }
-val find_step : ∀n x∈uint64, (x =? 0u64) ≡ false ⇒ x ≤ n ⇒ step_number⟨n,x⟩ = fun n x h1 h2 {
+val find_step : ∀n x∈uint64, ¬ x =? 0u64 ⇒ x ≤ n ⇒ step_number⟨n,x⟩ = fun n x h1 h2 {
   let y = x - 1u64; let m = n - x; let z = n - y;
   use sub_add n x; use sub_add x 1u64; use add_comm y 1u64; use add_assoc m 1u64 y; use add_sub (m + 1u64) y;
   show m + 1u64 ≡ z;

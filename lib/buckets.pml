@@ -71,7 +71,7 @@ val rec leaf_insert_find : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n∈uint64, 
   fun l n x {
     use eq_refl64 n;
     case l { [] → qed | b :: l → if b.key =? n { qed } else { use leaf_insert_find l n x; qed } } }
-val rec split_find : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, ∀d n∈uint64, ∀x∈a, b.key =? n ≡ false ⇒
+val rec split_find : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, ∀d n∈uint64, ∀x∈a, ¬ b.key =? n ⇒
     find (split k b d n x) d n ≡ x :: [] = fun k b d n x h {
   use leaf_insert_find (b :: []) n x; use leaf_insert_find [] n x;
   case k {
@@ -93,14 +93,14 @@ val rec insert_find : ∀a, ∀t∈buckets⟨a⟩, ∀d n∈uint64, ∀x∈a, fi
 
 //// The other numbers do not change //////////////////////////////////////////
 
-val rec leaf_insert_other : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n m∈uint64, ∀x∈a, n =? m ≡ false ⇒
+val rec leaf_insert_other : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n m∈uint64, ∀x∈a, ¬ n =? m ⇒
     leaf_find (leaf_insert l n x) m ≡ leaf_find l m = fun l n m x h {
   case l {
     []     → qed
     b :: l →
       use leaf_insert_other l n m x {};
       if b.key =? n { use eq_equal b.key n {}; qed } else { if b.key =? m { qed } else { qed } } } }
-val rec split_other : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, ∀d n m∈uint64, ∀x∈a, n =? m ≡ false ⇒
+val rec split_other : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, ∀d n m∈uint64, ∀x∈a, ¬ n =? m ⇒
     find (split k b d n x) d m ≡ leaf_find (b :: []) m = fun k b d n m x h {
   use leaf_insert_other (b :: []) n m x {}; use leaf_insert_other [] n m x {};
   let e : bool = is_even m d;
@@ -112,7 +112,7 @@ val rec split_other : ∀a, ∀o, ∀k∈sized64⟨o⟩, ∀b∈bucket⟨a⟩, �
       else {
         if is_even b.key d { if is_even n d { if e { qed } else { qed } } else { if e { qed } else { qed } } }
         else { if is_even n d { if e { qed } else { qed } } else { if e { qed } else { qed } } } } } }
-val rec insert_other : ∀a, ∀t∈buckets⟨a⟩, ∀d n m∈uint64, ∀x∈a, n =? m ≡ false ⇒
+val rec insert_other : ∀a, ∀t∈buckets⟨a⟩, ∀d n m∈uint64, ∀x∈a, ¬ n =? m ⇒
     find (insert t d n x) d m ≡ find t d m = fun t d n m x h {
   case t {
     Leaf[l] →
@@ -143,14 +143,14 @@ val rec remove_find : ∀a, ∀t∈buckets⟨a⟩, ∀d n∈uint64, find (remove
     Node[t] →
       if is_even n d { use remove_find t.even (d + 1u64) n; use node_find (remove t.even (d + 1u64) n) t.odd d n; qed }
       else { use remove_find t.odd (d + 1u64) n; use node_find t.even (remove t.odd (d + 1u64) n) d n; qed } } }
-val rec leaf_remove_other : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n m∈uint64, n =? m ≡ false ⇒
+val rec leaf_remove_other : ∀a, ∀l∈list⟨bucket⟨a⟩⟩, ∀n m∈uint64, ¬ n =? m ⇒
     leaf_find (leaf_remove l n) m ≡ leaf_find l m = fun l n m h {
   case l {
     []     → qed
     b :: l →
       use leaf_remove_other l n m {};
       if b.key =? n { use eq_equal b.key n {}; qed } else { if b.key =? m { qed } else { qed } } } }
-val rec remove_other : ∀a, ∀t∈buckets⟨a⟩, ∀d n m∈uint64, n =? m ≡ false ⇒
+val rec remove_other : ∀a, ∀t∈buckets⟨a⟩, ∀d n m∈uint64, ¬ n =? m ⇒
     find (remove t d n) d m ≡ find t d m = fun t d n m h {
   case t {
     Leaf[l] → use leaf_remove_other l n m {}; qed

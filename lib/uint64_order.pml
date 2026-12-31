@@ -64,7 +64,7 @@ val leq_le : ∀x y∈uint64, x ≤ y ⇒ is_Le (order64.f x y) =
     use leq_nat x y; use compare64_nat x y; use nat_leq_le (to_nat x) (to_nat y); qed
   }
 
-val nat_leq_not_lt : ∀m n∈nat, m ≤ₙ n ⇒ (m <ₙ n) ≡ false ⇒ compare m n ≡ Eq =
+val nat_leq_not_lt : ∀m n∈nat, m ≤ₙ n ⇒ ¬ m <ₙ n ⇒ compare m n ≡ Eq =
   fun m n h1 h2 { case compare m n { Ls → ✂ | Eq → qed | Gr → ✂ } }
 
 val leq_trans64 : ∀x y z∈uint64, x ≤ y ⇒ y ≤ z ⇒ x ≤ z =
@@ -76,7 +76,7 @@ val leq_trans64 : ∀x y z∈uint64, x ≤ y ⇒ y ≤ z ⇒ x ≤ z =
 val leq_refl64 : ∀x∈uint64, x ≤ x =
   fun x { use leq_nat x x; use leq_refl (to_nat x); qed }
 
-val rec not_leq_succ : ∀m n∈nat, (m ≤ₙ n) ≡ false ⇒ S[n] ≤ₙ m =
+val rec not_leq_succ : ∀m n∈nat, ¬ m ≤ₙ n ⇒ S[n] ≤ₙ m =
   fun m n h {
     case (m, n) {
       (Zero, Zero) → ✂
@@ -86,7 +86,7 @@ val rec not_leq_succ : ∀m n∈nat, (m ≤ₙ n) ≡ false ⇒ S[n] ≤ₙ m =
     }
   }
 
-val not_leq : ∀x y∈uint64, (x ≤ y) ≡ false ⇒ y ≤ x =
+val not_leq : ∀x y∈uint64, ¬ x ≤ y ⇒ y ≤ x =
   fun x y h {
     use leq_nat x y; use leq_nat y x;
     use not_leq_succ (to_nat x) (to_nat y) {};
@@ -101,14 +101,14 @@ val lt_pos : ∀x y∈uint64, x < y ⇒ 0u64 < y =
   }
 
 // There is nothing between an integer and the next one.
-val next_leq : ∀x y∈uint64, x < x + 1u64 ⇒ (y ≤ x) ≡ false ⇒ x + 1u64 ≤ y =
+val next_leq : ∀x y∈uint64, x < x + 1u64 ⇒ ¬ y ≤ x ⇒ x + 1u64 ≤ y =
   fun x y h1 h2 {
     use lt_pos x (x + 1u64) {}; use to_nat_succ (x + 1u64) {}; use add_sub x 1u64;
     use leq_nat y x; use leq_nat (x + 1u64) y;
     use not_leq_succ (to_nat y) (to_nat x) {}; qed
   }
 
-val leq_not_lt : ∀x y∈uint64, x ≤ y ⇒ (x < y) ≡ false ⇒ x ≡ y =
+val leq_not_lt : ∀x y∈uint64, x ≤ y ⇒ ¬ x < y ⇒ x ≡ y =
   fun x y h1 h2 {
     use leq_nat x y; use lt_nat x y; use compare64_nat x y;
     use nat_leq_not_lt (to_nat x) (to_nat y) {} {};
@@ -184,13 +184,13 @@ val middle_size : ∀lo hi∈uint64, lo < hi ⇒ 1u64 < hi - lo ⇒
 
 //// Next index //////////////////////////////////////////////////////////////
 
-val lt_not_leq : ∀m n∈nat, m <ₙ n ⇒ (n ≤ₙ m) ≡ false =
+val lt_not_leq : ∀m n∈nat, m <ₙ n ⇒ ¬ n ≤ₙ m =
   fun m n h {
     use compare_sym m n;
     case compare m n { Ls → case compare n m { Ls → ✂ | Eq → ✂ | Gr → qed }
                      | Eq → ✂ | Gr → ✂ } }
 
-val lt_not_leq64 : ∀x y∈uint64, x < y ⇒ (y ≤ x) ≡ false =
+val lt_not_leq64 : ∀x y∈uint64, x < y ⇒ ¬ y ≤ x =
   fun x y h {
     use lt_nat x y; use leq_nat y x; use lt_not_leq (to_nat x) (to_nat y) {}; qed }
 
@@ -288,14 +288,14 @@ val mod_small : ∀x∈uint64, ∀y∈pos64, x < y ⇒ x % y ≡ x =
     use to_nat_inj (x % y) x {}; qed
   }
 
-val nat_not_leq_lt : ∀m n∈nat, (n ≤ₙ m) ≡ false ⇒ m <ₙ n =
+val nat_not_leq_lt : ∀m n∈nat, ¬ n ≤ₙ m ⇒ m <ₙ n =
   fun m n h {
     use compare_sym m n;
     case compare m n { Ls → qed
       | Eq → ✂
       | Gr → case compare n m { Ls → ✂ | Eq → ✂ | Gr → ✂ } }
   }
-val not_leq_lt : ∀x y∈uint64, (y ≤ x) ≡ false ⇒ x < y =
+val not_leq_lt : ∀x y∈uint64, ¬ y ≤ x ⇒ x < y =
   fun x y h { use leq_nat y x; use lt_nat x y; use nat_not_leq_lt (to_nat x) (to_nat y) {}; qed }
 
 // The converse of [shift_leq]: a distance from [p] to an integer before [p + n].
@@ -328,7 +328,7 @@ val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
 
 //// Predecessor /////////////////////////////////////////////////////////////
 
-val dec64 : ∀n∈uint64, (n =? 0u64) ≡ false ⇒ to_nat n ≡ S[to_nat (n - 1u64)] =
+val dec64 : ∀n∈uint64, ¬ n =? 0u64 ⇒ to_nat n ≡ S[to_nat (n - 1u64)] =
   fun n h {
     use to_nat_zero; use lt_nat 0u64 n;
     use eq_nat n 0u64;
@@ -344,7 +344,7 @@ val rec nat_eq_same : ∀m n∈nat, nat_eq m n ⇒ m ≡ n = fun m n h {
     (S[p], Zero) → ✂
     (S[p], S[q]) → use nat_eq_same p q {}; qed
   } }
-val rec nat_leq_pred : ∀n l∈nat, n ≤ₙ S[l] ⇒ nat_eq n S[l] ≡ false ⇒ n ≤ₙ l = fun n l h e {
+val rec nat_leq_pred : ∀n l∈nat, n ≤ₙ S[l] ⇒ ¬ nat_eq n S[l] ⇒ n ≤ₙ l = fun n l h e {
   case (n, l) {
     (Zero, Zero)    → qed
     (Zero, S[_])    → qed

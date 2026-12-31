@@ -43,7 +43,7 @@ val region : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, �
 
 // The elements with an index between [x] and [y], if they exist. The first index of the result is [q]: it
 // fails if there are not enough indexes after it.
-val array_sub : ∀i a, ∀ix∈indexes⟨i⟩, array⟨i,a⟩ ⇒ ∀x y q∈i, neg⟨ix.dist x y ≤ ix.dist q ix.last ≡ false⟩ →
+val array_sub : ∀i a, ∀ix∈indexes⟨i⟩, array⟨i,a⟩ ⇒ ∀x y q∈i, neg⟨¬ ix.dist x y ≤ ix.dist q ix.last⟩ →
     array⟨i,a⟩ = fun ix t x y q fail {
   let i such that ix : indexes⟨i⟩;
   let first = array_min t; let last = array_max t;
@@ -59,7 +59,7 @@ val array_sub : ∀i a, ∀ix∈indexes⟨i⟩, array⟨i,a⟩ ⇒ ∀x y q∈i,
       show ix.leq x lo using { if ix.leq first x { index_refl ix x } else { index_total ix first x {} } };
       show ix.leq hi y using { if ix.leq y last { index_refl ix y } else { index_total ix y last {} } };
       use dist_inside ix x y lo hi {} {} {}; let e = ix.dist x y; let m = ix.dist q ix.last;
-      show e ≤ m ≡ false using { if e ≤ m { use leq_trans64 d e m {} {}; ✂ } else { qed } };
+      show ¬ e ≤ m using { if e ≤ m { use leq_trans64 d e m {} {}; ✂ } else { qed } };
       fail {}
     }
   } else { array_empty ix }
@@ -69,7 +69,7 @@ val array_sub : ∀i a, ∀ix∈indexes⟨i⟩, array⟨i,a⟩ ⇒ ∀x y q∈i,
 
 // The first index of the second array is [q], and [e] is the last one of the result.
 type after⟨ix:τ,t:τ,q:τ,d:τ,e:τ⟩ = { next : q ≡ ix.shift (array_max t) 1u64 ; code : ix.code q ≡ ix.code (array_max t) + 1u64
-  ; below : ix.leq (array_max t) q ; apart : ix.leq q (array_max t) ≡ false ; last : ix.leq q e ; size : ix.dist q e ≡ d }
+  ; below : ix.leq (array_max t) q ; apart : ¬ ix.leq q (array_max t) ; last : ix.leq q e ; size : ix.dist q e ≡ d }
 val append : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, ∀q e∈i, ∀d∈uint64, ix.leq (array_min t) (array_max t) ⇒
     fits⟨ix,u,array_min u,d⟩ ⇒ after⟨ix,t,q,d,e⟩ ⇒ array⟨i,a⟩ = fun ix t u q e d h1 h2 h {
   let i such that ix : indexes⟨i⟩; let a such that t : array⟨i,a⟩;
@@ -105,7 +105,7 @@ val has_room : ∀i a b, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ array⟨i,b⟩ �
 
 // The elements of [t] keep their indexes, and the ones of [u] are after them. It fails if there are
 // more elements than indexes.
-val array_concat : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, neg⟨has_room ix t u ≡ false⟩ → array⟨i,a⟩ =
+val array_concat : ∀i a, ∀ix∈indexes⟨i⟩, ∀t u∈array⟨i,a⟩, neg⟨¬ has_room ix t u⟩ → array⟨i,a⟩ =
   fun ix t u fail {
     let last = array_max t; let p = array_min u; let hi = array_max u;
     if ix.leq (array_min t) last {

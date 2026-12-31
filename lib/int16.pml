@@ -23,7 +23,7 @@ val (≤ᵢ₁₆) : int16 ⇒ int16 ⇒ bool = primitive int16_leq
 val (<ᵢ₁₆) : int16 ⇒ int16 ⇒ bool = primitive int16_lt
 val (=?ᵢ₁₆) : int16 ⇒ int16 ⇒ bool = primitive int16_eq
 
-type non_zero_i16 = ∃n, n∈(int16 | (n =?ᵢ₁₆ 0i16) ≡ false)
+type non_zero_i16 = ∃n, n∈(int16 | ¬ n =?ᵢ₁₆ 0i16)
 
 val (/ᵢ₁₆) : int16 ⇒ non_zero_i16 ⇒ int16 = primitive int16_div
 val (%ᵢ₁₆) : int16 ⇒ non_zero_i16 ⇒ int16 = primitive int16_rem

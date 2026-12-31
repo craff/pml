@@ -89,11 +89,11 @@ val rec scale : nat ⇒ bool ⇒ bignat ⇒ bignat ⇒ bignat ⇒ int64 ⇒ { s 
     }
   }
 
-type decimal = { digits : list⟨uint64⟩ ; k : int64 }
+type decimal_number = { digits : list⟨uint64⟩ ; k : int64 }
 
 // The shortest digits for m * 2^e, which is 0.d₁d₂… * 10^k. The previous number is closer than the next
 // one if [closer].
-val shortest : uint64 ⇒ int64 ⇒ bool ⇒ decimal = fun m e closer {
+val shortest : uint64 ⇒ int64 ⇒ bool ⇒ decimal_number = fun m e closer {
   let even = u64_and m 1u64 =? 0u64;
   let extra = if closer { 2u64 } else { 1u64 };
   let up = if e <ᵢ₆₄ 0i64 { 0u64 } else { to_unsigned e };
@@ -135,7 +135,7 @@ val rec put_point : ∀o, sized64⟨o⟩ ⇒ list⟨uint64⟩ ⇒ chars = fun n 
 }
 
 // The point is in the number if its exponent is from -4 to 15.
-val put_decimal : decimal ⇒ chars = fun d {
+val put_decimal : decimal_number ⇒ chars = fun d {
   let k = d.k;
   if 0i64 <ᵢ₆₄ k && k ≤ᵢ₆₄ 16i64 { put_point (sized (to_unsigned k)) d.digits }
   else { if -4i64 <ᵢ₆₄ k && k ≤ᵢ₆₄ 0i64 {

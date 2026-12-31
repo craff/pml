@@ -49,11 +49,7 @@ book_tests: lib $(TEXPML)
 
 # Test target.
 .PHONY: tests
-<<<<<<< HEAD
-TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*" ! -path "tests/refused/*")
-=======
-TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*" ! -path "tests/c/refused/*")
->>>>>>> runtime/c-functions
+TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*" ! -path "tests/refused/*" ! -path "tests/c/refused/*")
 tests: lib $(TEST_FILES)
 	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEST_FILES)
 	tests/refused.sh

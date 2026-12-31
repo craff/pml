@@ -981,7 +981,7 @@ and define nodep memo id ch oc a t =
   begin try
     let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
     let (a, _, memo) = type_check id.elt t a memo in
-    Flow_abs.end_def (id.elt, Flow.loc id.pos);
+    Flow_data.end_def (id.elt, Flow.loc id.pos);
     let v = lazy (Live.eval t) in
     let close = if add_value id oc t a v then "close" else "open" in
     (* the values of the files given on the command line are printed *)
@@ -1035,46 +1035,11 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
   | Valu_def(id,ch,oc,a,t) ->
       let a = unbox (to_prop (unsugar_expr a _sp)) in
       let t = unbox (to_term (unsugar_expr t _st)) in
-<<<<<<< HEAD
-      begin try
-        let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
-        let (a, _, memo) = type_check id.elt t a memo in
-        Flow_data.end_def (id.elt, Flow.loc id.pos);
-        let v = lazy (Live.eval t) in
-        let close = if add_value id oc t a v then "close" else "open" in
-        (* the values of the files given on the command line are printed *)
-        if (nodep && not (Compile.is_root ())) || !Flow.check then
-          ignore (Lazy.force (find_value id.elt).value_eval);
-        if Compile.is_root () then Compile.(roots := find_value id.elt :: !roots);
-        if verbose then
-          out "val %s %s : %a\n%!" close id.elt Print.ex a;
-        begin
-          match ch with
-          | No -> raise (Unexpected_success id)
-          | Maybe -> wrn_msg "definition at %a is accepted" print_wrn_pos id.pos
-          | Yes -> ();
-        end;
-        (* out "  = %a\n%!" Print.ex (Erase.to_valu v); *)
-        memo
-      with
-      | Type_error _ | Loops _ as e ->
-         begin
-           match ch with
-           | No -> ()
-           | Maybe -> wrn_msg "definition at %a is not accepted" print_wrn_pos id.pos
-           | Yes -> raise e
-         end;
-         memo
-      | e ->
-         Printf.printf "Unexpected %s\n%!" (Printexc.to_string e); raise e
-      end
-=======
       define nodep memo id ch oc a t
   | Extern_def(header,id,a,code,is_call) ->
       let a = unbox (to_prop (unsugar_expr a _sp)) in
       let t = C_function.term id.pos header code is_call a in
       define nodep memo id Yes None a t
->>>>>>> runtime/c-functions
   | Clos_def(b, lids) ->
       let s = if b then "closing" else "opening" in
       let fn lid =

@@ -27,7 +27,7 @@ val cell : ∀n∈uint64, board⟨n⟩ ⇒ upto⟨n⟩ ⇒ upto⟨n⟩ ⇒ uint6
   let c = if k ≤ n { three n t k j } else { 0u64 };
   let s = a + b + c;
   // the cell is counted
-  if s =? 3u64 { 1u64 } else { if s =? 4u64 { x } else { 0u64 } } }
+  case s { 3u64 → 1u64 | 4u64 → x | _ → 0u64 } }
 val next : ∀n∈uint64, state⟨n⟩ ⇒ state⟨n⟩ = fun n s {
   let t = s.now;
   let u = matrix_change aligned_u64 5u64 n n (fun i j x { cell n t i j }) s.old;

@@ -155,6 +155,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 147 | [#208](https://github.com/craff/pml/pull/208) | ✅ merge | PMLHttp : une limite pour l'en-tête entier | `lib/http-dates` (#207) | +10 −6 |
 | 148 | [#209](https://github.com/craff/pml/pull/209) | 👀 look first | Compilateur : un entier lu dans un champ mélangé reste un entier | `lib/http-header-time` (#208) | +72 −6 |
 | 149 | [#210](https://github.com/craff/pml/pull/210) | ✅ merge | Dates écrites dans un seul tableau | `compiler/number-fields` (#209) | +12 −8 |
+| 150 | [#211](https://github.com/craff/pml/pull/211) | 👀 look first | PMLHttp : une partie d'un fichier | `lib/fast-date` (#210) | +86 −13 |
+| 151 | [#212](https://github.com/craff/pml/pull/212) | 👀 look first | PMLHttp : corps des requêtes | `lib/http-range` (#211) | +103 −42 |
 
 ## Reviews
 
@@ -222,6 +224,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#208** ✅ merge: the header is read with a connection that has a last date; two lines in the server.
 - **#209** 👀 look first: 15 lines in `typing.ml` that only add a note to the flow graph, and its use in `repr.ml`: a wrong note would give a wrong program.
 - **#210** ✅ merge: the same dates as Python for 5000 values.
+- **#211** 👀 look first: `part_of`: its type says that the part is in the file.
+- **#212** 👀 look first: two sizes in a request are refused; the body is in memory, at most `max_body`.
 
 ## Branches to delete
 

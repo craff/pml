@@ -69,7 +69,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
 - [x] A limit for a whole header (#208).
-- [ ] PMLHttp: the body of requests, ranges, several threads. (The dates, 304 and directories: #207.)
+- [x] PMLHttp: dates, 304 and directories (#207), parts of files (#211), bodies of the requests (#212).
+- [ ] PMLHttp: several threads, `Transfer-Encoding: chunked`, a limit for a body that comes slowly.
+- [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte

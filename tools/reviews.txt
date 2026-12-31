@@ -75,3 +75,5 @@
 208 | ok | the header is read with a connection that has a last date; two lines in the server.
 209 | look | 15 lines in `typing.ml` that only add a note to the flow graph, and its use in `repr.ml`: a wrong note would give a wrong program.
 210 | ok | the same dates as Python for 5000 values.
+211 | look | `part_of`: its type says that the part is in the file.
+212 | look | two sizes in a request are refused; the body is in memory, at most `max_body`.

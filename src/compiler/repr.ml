@@ -148,6 +148,10 @@ let rec compute info calls links arrays bounds =
        number (Index i) k;
        if l <> [] then (let q = fresh () in valu q (Num(k,n)); firsts := (i,q) :: !firsts);
        other p; built := (i,p) :: !built; List.iter (valu (Elem i)) l
+  (* The field [l] goes to [p]. If its type is known, it is only an integer there. *)
+  and field k l p = match Annots.number info.annots l k with
+    | Some n -> number p n; nonzero := p :: !nonzero
+    | None   -> flow (Field(k,l)) p
   and array p i kd o vs k =
     let build () = other p; built := (i,p) :: !built in
     let use ?(uses=used) v = let q = fresh () in uses := (i,q) :: !uses; valu q v in
@@ -204,10 +208,10 @@ let rec compute info calls links arrays bounds =
        flow (Result l.arg.id) p; term (Result l.arg.id) l.body
     | Delm l       -> flow (Result l.arg.id) p; term (Result l.arg.id) l.body
     | Rest(x,t)    -> term (Result x.id) t
-    | Proj(k,v,l)  -> valu (fresh ()) v; flow (Field(k,l)) p
+    | Proj(k,v,l)  -> valu (fresh ()) v; field k l p
     | Case(k,v,bs) ->
        let branch (c,y,t) =
-         flow (Field(k,c)) (Var_ y.id);
+         field k c (Var_ y.id);
          term p t
        in
        valu (fresh ()) v; List.iter branch bs

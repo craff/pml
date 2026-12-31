@@ -169,12 +169,12 @@ val whole_request : out → connection → request → uint64 → uint64 → fai
     let first : list⟨str⟩ = text t stop last :: [];
     let m : str = "HTTP/1.1 100 Continue\r\n\r\n"; let n = length m; use leq_refl64 n;
     let out = if q.ask { send_all out c m n {} fail } else { out };
-    let r = read_body (sized q.size) out c (q.size - there) first fail;
+    let r = read_body (sized q.size) out (allow (hurry c) q.size) (q.size - there) first fail;
     { request = { (q : request) with body = r.body }, rest = "", out = r.out } } }
 
 // A client that sends or receives nothing for [patience] milliseconds is forgotten, and one that takes more time to send a
-// whole header too. The body of a request has at most [max_body] bytes. A thread stops when no client comes
-// for [idle] milliseconds, and when the ones that it has are gone: with [never], it does not stop.
+// whole header too. It has one millisecond more for each byte of a body, which has at most [max_body] bytes. A thread
+// stops when no client comes for [idle] milliseconds, and when the ones that it has are gone: with [never], it does not stop.
 type limits = { patience : uint64 ; max_body : uint64 ; idle : uint64 }
 
 // The requests of a client, until it closes the connection. The bytes of [old] are already received.

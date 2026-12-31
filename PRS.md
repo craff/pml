@@ -134,7 +134,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 126 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +219 −0 |
 | 127 | [#187](https://github.com/craff/pml/pull/187) | ✅ merge | Benchmarks : par_sort par étages, en PML, OCaml et C | `lib/tasks` (#185) | +421 −3 |
 | 128 | [#188](https://github.com/craff/pml/pull/188) | 👀 look first | Attendre dans une fonction C sans arrêter le GC | `bench/par-sort-stages` (#187) | +107 −16 |
-| 129 | [#190](https://github.com/craff/pml/pull/190) | ✅ merge | Benchmarks : quatre programmes de plus en C | `runtime/wait-in-c` (#188) | +177 −0 |
+| 129 | [#190](https://github.com/craff/pml/pull/190) | ✅ merge | Benchmarks : quatre programmes de plus en C | `runtime/wait-in-c` (#188) | +216 −27 |
+| 130 | [#191](https://github.com/craff/pml/pull/191) | 👀 look first | Tâches : plusieurs attentes par socket, fermeture, erreurs | `bench/c-versions` (#190) | +143 −57 |
 
 ## Reviews
 
@@ -182,6 +183,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#188** 👀 look first: the collector: read `pml_call_c`, 12 lines.
 - **#189** 👀 look first: `is_break` in three places of `typing.ml`, and the wait of `parallel.ml`.
 - **#190** ✅ merge: benchmarks only.
+- **#191** 👀 look first: the scheduler: read `next`, and `c_expect` in `lib/poll.pml`.
 
 ## Branches to delete
 

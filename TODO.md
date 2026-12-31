@@ -59,8 +59,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A thread that waits in C is known by the collector (#188).
 - [ ] IPv6, and the names of machines.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
-- [ ] Its proofs: no task is lost. The table of the tasks in its own file, with its laws. A buffer that is kept when a
-      continuation is used only once.
+- [ ] Its proofs (#191 corrects what they would have found). 1: no task is lost, without axioms, with the table in its own file.
+      2: a task that waits is woken up if its socket is ready, from a contract for `wait` as the one of `poll(2)` (decided).
+- [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
 - [ ] PMLHttp: one static page.
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
 
@@ -122,12 +123,11 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       did it before #159, which proved false. No known program needs it.
 - [ ] `val rec g : nat ⇒ list⟨nat⟩ → nat = fun n l { case n { 0 → n | S[p] → g p (p :: l) } }` is refused: the size of the
       elements must be larger than the one of `p` and the ones of `l`, and there is no maximum. The size `∞` would do.
-- [ ] A field of a record that is computed (`{ a = if … }`) does not know the type of the record: a `let` with its type is
-      needed. The numbers such as `1000000` use the variables `zero`, `succ` and `dble` of the program, if there are some.
+- [ ] The numbers such as `1000000` use the variables `zero`, `succ` and `dble` of the program, if there are some.
 - [ ] `par_sort`: with 8 threads, half of the time is the last merges, `split` and `hash`, by one thread.
 - [ ] `check u for t`: the purity asks for `t` and `u` (#146). Once the term is typed, `u` is enough: mark the node (timed).
 - [ ] `try` in a function `→`, without a `try` or a `save` around: "Useless delim".
-- [ ] Small syntax: `else if`, a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
+- [ ] Small syntax: a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
 - [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful

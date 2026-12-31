@@ -17,6 +17,7 @@ include lib.uint8
 include lib.uint64_rec
 include lib.array
 include lib.string
+include lib.chars
 include lib.bignat
 include lib.float64
 include lib.float32
@@ -29,47 +30,9 @@ val format32 : format = { mant = 23u64, expo = 8u64, bias = 150i64 }
 
 val to_signed : uint64 ⇒ int64 = primitive uint64_to_int64
 val to_unsigned : int64 ⇒ uint64 = primitive int64_to_uint64
-val to_char : uint64 ⇒ char = primitive uint64_to_uint8
-val of_char64 : char ⇒ uint64 = primitive uint8_to_uint64
-
-type chars = list⟨char⟩
-
-val negate : bool ⇒ bool = fun b { if b { false } else { true } }
-
-//// From a list to a string, and back ////////////////////////////////////////
-
-val rec #loop fill : str ⇒ uint64 ⇒ chars ⇒ str = fun s i l {
-  case l {
-    []     → s
-    c :: l → if inside s i { fill (array_update s i c) (i + 1u64) l } else { s }
-  }
-}
-val rec #loop chars_length : chars ⇒ uint64 ⇒ uint64 = fun l n {
-  case l { [] → n | c :: l → chars_length l (n + 1u64) }
-}
-val of_chars : chars ⇒ str = fun l {
-  case l { [] → "" | c :: _ → fill (array_make 0u64 (chars_length l 0u64 - 1u64) c) 0u64 l }
-}
-val rec #loop chars_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ chars ⇒ chars = fun d s i l {
-  case d {
-    0u64 → l
-    p + 1u64 → if inside s i { let l : chars = array_get s i :: l; chars_from p s (i - 1u64) l } else { l }
-  }
-}
-val to_chars : str ⇒ chars = fun s { chars_from (sized (length s)) s (array_max s) [] }
 
 //// Writing //////////////////////////////////////////////////////////////////
 
-val digit : uint64 ⇒ char = fun d { to_char (if d < 10u64 { d + 48u64 } else { d + 87u64 }) }
-
-val rec decimal_from : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ chars ⇒ chars = fun k n l {
-  case k {
-    0u64 → l
-    p + 1u64 →
-      let l : chars = digit (n % 10u64) :: l;
-      if n < 10u64 { l } else { decimal_from p (n / 10u64) l }
-  }
-}
 // The exponent, with its sign, and a zero before if [two].
 val exponent : bool ⇒ int64 ⇒ chars ⇒ chars = fun two e l {
   let neg = e <ᵢ₆₄ 0i64;
@@ -224,7 +187,7 @@ val to_text : bool ⇒ format ⇒ uint64 ⇒ str = fun hexa f b {
         }
       }
     };
-  of_chars (if neg && negate (e =? last && 0u64 < m) { '-' :: body } else { body })
+  of_chars (if neg && not (e =? last && 0u64 < m) { '-' :: body } else { body })
 }
 
 //// Reading //////////////////////////////////////////////////////////////////
@@ -264,8 +227,8 @@ val round : format ⇒ uint64 ⇒ int64 ⇒ bool ⇒ uint64 = fun f m e more {
 type digits = { found : bool ; exp : int64 ; rest : chars }
 
 val value : char ⇒ uint64 = fun c {
-  if is_digit c { of_char64 c - 48u64 } else {
-    if char_between 'a' 'f' (lowercase c) { of_char64 (lowercase c) - 87u64 } else { 99u64 } }
+  if is_digit c { u8_to_u64 c - 48u64 } else {
+    if char_between 'a' 'f' (lowercase c) { u8_to_u64 (lowercase c) - 87u64 } else { 99u64 } }
 }
 
 // Decimal digits, with maybe one point: the number is n * 10^exp.
@@ -276,7 +239,7 @@ val rec #loop read_digits : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ bignat
     c :: l1 →
       if value c < 10u64 {
         read_digits l1 point true (if point { e -ᵢ₆₄ 1i64 } else { e }) (big_mul_add n 10u64 (value c))
-      } else { if c =?₈ '.' && negate point { read_digits l1 true found e n }
+      } else { if c =?₈ '.' && not point { read_digits l1 true found e n }
       else { { n = n, d = { found = found, exp = e, rest = l } } } }
   }
 }
@@ -293,7 +256,7 @@ val rec #loop read_hexa : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ uint64 ⇒ bool
         let more1 : bool = if full { if value c =? 0u64 { more } else { true } } else { more };
         let e1 = e +ᵢ₆₄ (if full { 4i64 } else { 0i64 }) -ᵢ₆₄ (if point { 4i64 } else { 0i64 });
         read_hexa l1 point true e1 n1 more1
-      } else { if c =?₈ '.' && negate point { read_hexa l1 true found e n more }
+      } else { if c =?₈ '.' && not point { read_hexa l1 true found e n more }
       else { { n = n, more = more, d = { found = found, exp = e, rest = l } } } }
   }
 }
@@ -326,7 +289,7 @@ val read_exponent : char ⇒ chars ⇒ option⟨int64⟩ = fun mark l {
 // The first bits of a / b < 2, and what remains.
 val rec divide : ∀o, sized64⟨o⟩ ⇒ bignat ⇒ bignat ⇒ uint64 ⇒ { q : uint64 ; more : bool } = fun d a b q {
   case d {
-    0u64 → { q = q, more = negate (big_is_zero a) }
+    0u64 → { q = q, more = not (big_is_zero a) }
     p + 1u64 →
       let less : bool = case big_compare a b { Ls → true | Eq → false | Gr → false };
       let a = if less { a } else { big_sub a b };

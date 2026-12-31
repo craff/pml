@@ -1,0 +1,62 @@
+// The server and a client in the same program: a request in two parts with the next one, then a wrong one.
+include lib.bool
+include lib.list
+include lib.uint64
+include lib.uint64_order
+include lib.uint64_rec
+include lib.uint16
+include lib.uint8
+include lib.array
+include lib.string
+include lib.string_print
+include lib.chars
+include lib.error
+include lib.file
+include lib.socket
+include lib.poll
+include lib.scheduler
+include lib.tasks
+include lib.http
+include lib.http_server
+
+val test : bool ⇒ {} = fun b { if b { print "ok\n" } else { print "error\n" } }
+
+val say : out → connection → str → fails⟨task_error⟩ →ꜝ out = fun out c s fail {
+  let n = length s; use leq_refl64 n; send_all out c s n {} fail }
+
+// All that is received until the server closes the connection.
+val rec receive_all : ∀o, sized64⟨o⟩ ⇒ out → connection → str → fails⟨task_error⟩ →ꜝ { all : str ; out : out } =
+  fun k out c s fail {
+    case k {
+      0u64     → { all = s, out = out }
+      k + 1u64 →
+        let r = read_some out c 1000u64 fail;
+        if r.count =? 0u64 { { all = s, out = r.out } }
+        else { receive_all k r.out c (concat (s :: text r.buffer 0u64 r.count :: [])) fail } } }
+
+val client : out → poll → uint16 → uint64 → str → str → str → fails⟨task_error⟩ →ꜝ out =
+  fun out p port who first second expected fail {
+    let io : fails⟨io_error⟩ = fun e { fail { error = e, out = out } };
+    let s = connect { ip = localhost, port = port } io; let c = new_connection p s who io;
+    let out = ready out c Send fail; connected s (fun e { fail { error = e, out = out } });
+    let out = say out c first fail; let out = say out c second fail;
+    let r = receive_all (sized 100u64) out c "" fail;
+    test (str_equal r.all expected); close_connection r.out c }
+
+val hello : request ⇒ response = fun q { if str_equal q.path "/" { page "hello" } else { error_page 404u64 } }
+val not_found : str = write_response false false (error_page 404u64)
+
+val main : {} =
+  try fail {
+    let p = new_poll fail; let l = listen { ip = localhost, port = 0u16 } fail; let port = port_of l fail;
+    let l = new_connection p l 0u64 fail; let stop : fails⟨task_error⟩ = fun e { fail e.error };
+    run p (fun out {
+      let out = fork out (fun out {
+        let two = concat (write_response false true (page "hello") :: not_found :: []);
+        let out = client out p port 1000u64 "GET / HTTP/1.1\r\nHost: a\r" "\n\r\nGET /b HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n" two stop;
+        let out = client out p port 1001u64 "GET /" " HTTP/1.1\r\n\r\n" (write_response false false (error_page 400u64)) stop;
+        let out = close_connection out l; out Done });
+      let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 hello fail }) (fun e { e.out });
+      print "ok\n"; out Done }) fail;
+    close_poll p }
+  with e { print_str (error_name e) }

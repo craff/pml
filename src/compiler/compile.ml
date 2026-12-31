@@ -79,15 +79,16 @@ let compile : Flow_data.edges -> unit = fun edges ->
     if news <> [] then fixpoint ids else (ids, users, live)
   in
   let (ids, users, live) = fixpoint (Hashtbl.create 11) in
-  let links = Live.links users live in
+  let links = Live.all_links users live in
   let layout = Layout.compute links in
   Layout.log layout;
   let tbl () = Hashtbl.create 1001 in
   let copies = tbl () in
   let track = ref None in
+  let class_ = users in
   let users k =
     let all () =
-      let us = List.filter (Hashtbl.mem live.nodes) (users (Flow.source k)) in
+      let us = List.filter (Hashtbl.mem live.nodes) (users (Flow.source k)).all in
       List.concat_map (fun u -> u :: Hashtbl.find_all copies u) us
     in
     match !track with
@@ -104,7 +105,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   in
   let safe = tbl () in
   List.iter (fun (f,g) -> if g = Flow.No_callcc then Hashtbl.replace safe f ()) (edges ids);
-  let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
+  let info = { live; layout; single = single live links; users; class_ = (fun k -> (class_ (Flow.source k)).id); terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref []; not_built = ref []; youngs = ref []; values = tbl ()
              ; annots; erased = ref []; copy = ref 0; copies; here = ref (fun _ -> false); local = ref (fun _ -> false); partial = ref (fun _ -> true); higher = tbl ()

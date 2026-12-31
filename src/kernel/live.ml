@@ -89,20 +89,33 @@ let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term
   let users = Flow.users edges in
   let pure = Hashtbl.create 1001 in
   List.iter (fun (f,g) -> if g = Flow.Pure then Hashtbl.replace pure f ()) edges;
-  let funs = Hashtbl.create 1001 in  (* functions of each application *)
-  List.iter (fun k -> List.iter (fun u -> Hashtbl.add funs u k) (users k)) !lams;
   let todo = Queue.create () in
   Hashtbl.iter (fun k () -> Queue.add k todo) bad;
+  let seen = Hashtbl.create 101 in
   while not (Queue.is_empty todo) do
     let mark f =
       if not (Hashtbl.mem bad f) then (Hashtbl.add bad f (); Queue.add f todo)
     in
-    let fn u = List.iter mark (Hashtbl.find_all calls u) in
-    List.iter fn (users (Queue.pop todo))
+    let us = users (Queue.pop todo) in
+    if not (Hashtbl.mem seen us.id) then
+      begin
+        Hashtbl.add seen us.id ();
+        List.iter (fun u -> List.iter mark (Hashtbl.find_all calls u)) us.all
+      end
   done;
-  fun k ->
-    let fs = Hashtbl.find_all funs k in
-    fs <> [] && List.for_all (fun f -> Hashtbl.mem pure f && not (Hashtbl.mem bad f)) fs
+  (* are all the functions of each application without effects ? *)
+  let good = Hashtbl.create 1001 and seen = Hashtbl.create 101 in
+  let add k =
+    let us = users k and ok = Hashtbl.mem pure k && not (Hashtbl.mem bad k) in
+    if not (Hashtbl.mem seen (us.id, ok)) then
+      begin
+        Hashtbl.add seen (us.id, ok) ();
+        let fn u = Hashtbl.replace good u (ok && Hashtbl.find_opt good u <> Some false) in
+        List.iter fn us.all
+      end
+  in
+  List.iter add !lams;
+  fun k -> Hashtbl.find_opt good k = Some true
 
 (** Is it the argument of [update] ? *)
 let is_young b = Bindlib.binder_name b = Flow.update_young
@@ -124,7 +137,7 @@ type t =
       flows to a variable is also a son of the parents of the variable. *) }
 
 (** [def] gives the term used for the values already defined. *)
-let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
+let compute : (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
     -> e_term list -> t =
   fun pure users_of def roots ->
   let res = { nodes = Hashtbl.create 1001 ; defs = Hashtbl.create 101
@@ -144,42 +157,58 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
           Queue.add f todo
         end
   in
-  (* what to do for each accessible node, when linked to the given node *)
-  let makes : (Flow.t, Flow.t -> unit) Hashtbl.t = Hashtbl.create 1001 in
-  let users : (Flow.t, Flow.t -> unit) Hashtbl.t = Hashtbl.create 1001 in
-  (* accessible functions, records and constructors that may reach a node *)
-  let sources : (Flow.t, Flow.t) Hashtbl.t = Hashtbl.create 1001 in
-  (* accessible nodes that they may reach *)
-  let reached : (Flow.t, Flow.t list) Hashtbl.t = Hashtbl.create 1001 in
-  let make k f =
-    if not (Hashtbl.mem res.nodes k) then
-      begin
-        Hashtbl.add res.nodes k ();
-        let fn u =
-          Hashtbl.add sources u k;
-          List.iter (fun g -> g k) (Hashtbl.find_all users u)
-        in
-        let us = users_of k in
-        List.iter fn us;
-        Hashtbl.add reached k (List.filter (Hashtbl.mem res.nodes) us)
-      end;
-    Hashtbl.add makes k f;
-    List.iter f (Hashtbl.find reached k)
-  in
-  let user k f =
-    let first = not (Hashtbl.mem res.nodes k) in
-    Hashtbl.replace res.nodes k ();
-    Hashtbl.add users k f;
-    let fn m =
-      f m;
-      if first then
+  (* something to do once, when the event with the given name happens *)
+  let events () =
+    let past = Hashtbl.create 1001 and waiting = Hashtbl.create 1001 in
+    let fire e =
+      if not (Hashtbl.mem past e) then
         begin
-          Hashtbl.replace reached m (k :: Hashtbl.find reached m);
-          List.iter (fun g -> g k) (Hashtbl.find_all makes m)
+          Hashtbl.add past e ();
+          let fs = Hashtbl.find_all waiting e in
+          while Hashtbl.mem waiting e do Hashtbl.remove waiting e done;
+          List.iter (fun f -> f ()) fs
         end
     in
-    List.iter fn (Hashtbl.find_all sources k)
+    (fire, fun e f -> if Hashtbl.mem past e then f () else Hashtbl.add waiting e f)
   in
+  (* A value of a class, and what uses it, are linked by the name of a constructor or of a
+     field, or by "" for a function. [given] (resp. [taken]) are the names of the accessible
+     values of each class (resp. of each user). *)
+  let given = Hashtbl.create 1001 and taken = Hashtbl.create 1001 in
+  (* accessible classes that may reach a user, and the converse *)
+  let sources = Hashtbl.create 1001 and reached = Hashtbl.create 1001 in
+  let (fire_used, when_used) = events () in
+  let (fire_source, when_source) = events () in
+  let give (us : Flow.users) name =
+    if not (List.mem name (Hashtbl.find_all given us.id)) then
+      begin
+        Hashtbl.add given us.id name;
+        List.iter (fun u -> fire_source (u, name)) us.all
+      end
+  in
+  let take u name =
+    if not (List.mem name (Hashtbl.find_all taken u)) then
+      begin
+        Hashtbl.add taken u name;
+        List.iter (fun id -> fire_used (id, name)) (Hashtbl.find_all sources u)
+      end
+  in
+  (* the value [k] is accessible *)
+  let make k =
+    let us = users_of k in
+    Hashtbl.replace res.nodes k ();
+    if not (Hashtbl.mem reached us.id) then
+      begin
+        Hashtbl.add reached us.id ();
+        let fn u =
+          Hashtbl.add sources u us.id;
+          List.iter (fun name -> fire_used (us.id, name)) (Hashtbl.find_all taken u)
+        in
+        List.iter fn us.all
+      end;
+    us
+  in
+  let user k = Hashtbl.replace res.nodes k () in
   (* variables, with the functions around their binder *)
   let vars : (int, Flow.t * Flow.t list) Hashtbl.t = Hashtbl.create 1001 in
   let unbind fs x b =
@@ -189,16 +218,7 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
     t
   in
   (* the value of a variable is only needed if the variable is used *)
-  let needed : (Flow.t, unit) Hashtbl.t = Hashtbl.create 1001 in
-  let waiting : (Flow.t, unit -> unit) Hashtbl.t = Hashtbl.create 1001 in
-  let need x =
-    if not (Hashtbl.mem needed x) then
-      begin
-        Hashtbl.add needed x ();
-        List.iter (fun f -> f ()) (Hashtbl.find_all waiting x)
-      end
-  in
-  let when_needed x f = if Hashtbl.mem needed x then f () else Hashtbl.add waiting x f in
+  let (need, when_needed) = events () in
   let son k l v =
     let s = match v with
       | VVari(x) -> fst (Hashtbl.find vars (uid_of x))
@@ -221,25 +241,26 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
     | VLAbs(k,b)    ->
        let fs = k :: fs in
        let body () = term fs (unbind fs (Flow.var k "") b) in
-       let body = part k "body" body in
-       make k (fun _ -> body ())
+       let us = make k in
+       when_needed (Flow.var k "") (fun () -> give us "");
+       when_used (us.id, "") (part k "body" body)
     | VLazy(k,_,r)  ->
        let body () = match !r with
          | Frz t -> term (k :: fs) t
          | Val v -> valu (k :: fs) v
        in
-       let body = part k "body" body in
-       make k (fun _ -> body ())
+       when_used ((make k).id, "") (part k "body" body)
     | VCons(k,c,v)  ->
-       if is_unit v then make k ignore else
-       let arg = part k c (fun () -> valu fs v) in
-       son k c v;
-       make k (function
-           | Flow.Cas _ as u -> when_needed (Flow.var u c) arg
-           | _               -> ())
+       let us = make k in
+       give us c;
+       if not (is_unit v) then
+         begin
+           son k c v;
+           when_used (us.id, c) (part k c (fun () -> valu fs v))
+         end
     | VReco(k,m)    ->
-       let m = A.mapi (fun l v -> son k l v; part k l (fun () -> valu fs v)) m in
-       make k (function Flow.Prj(_,l) -> A.find l m () | _ -> ())
+       let id = (make k).id in
+       A.iter (fun l v -> son k l v; when_used (id, l) (part k l (fun () -> valu fs v))) m
     | VVdef(d)      ->
        let id = value_id d in
        if not (Hashtbl.mem res.defs id) then
@@ -258,23 +279,22 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
        let arg = part k "arg" (fun () -> term fs u) in
        let update = match t with TValu(VLAbs(_,b)) -> is_update b | _ -> false in
        if update || not (erasable pure u) then arg ();
-       user k (function
-           | Flow.Lam _ as f -> when_needed (Flow.var f "") arg
-           | _               -> ());
+       user k; take k "";
+       when_source (k, "") arg;
        term fs t
-    | TFrce(k,t)    -> user k ignore; term fs t
+    | TFrce(k,t)    -> user k; take k ""; term fs t
     | TDelm(t)      -> term fs t
     | TFixY(b)      -> valu fs (snd (Bindlib.unbind b))
     | TMAbs(b)      -> term fs (snd (Bindlib.unbind b))
     | TName(s,t)    -> stac fs s; term fs t
-    | TProj(k,v,_)  -> user k ignore; valu fs v
+    | TProj(k,v,l)  -> user k; take k l; valu fs v
     | TCase(k,v,m)  ->
        let fn (c,b) = (c, part k c (fun () -> term fs (unbind fs (Flow.var k c) b))) in
        let m = List.map fn (branches m) in
        let test = part k "test" (fun () ->
-         user k (function
-             | Flow.Con(_,c) -> (try List.assoc c m () with Not_found -> ())
-             | _             -> ());
+         user k;
+         List.iter (fun (c,_) -> when_needed (Flow.var k c) (fun () -> take k c)) m;
+         List.iter (fun (c,f) -> when_source (k, c) f) m;
          valu fs v)
        in
        begin
@@ -286,7 +306,8 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
     | TOper(_,Prim.To_nat,l,_) -> valu fs (succ zero); List.iter (valu fs) l;
        son (Flow.clock "S") "S" (succ zero)
     | TOper(_,Prim.Array o,l,p) ->
-       if o = Prim.Init || o = Prim.Map then user (Flow.App(p,"array")) ignore;
+       if o = Prim.Init || o = Prim.Map then
+         (let k = Flow.App(p,"array") in user k; take k "");
        List.iter (valu fs) l;
        if o = Prim.In then test p
     | TOper(_,_,l,p) -> List.iter (valu fs) l; test p
@@ -295,26 +316,47 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
        valu fs (succ zero);
        son (Flow.clock "S") "S" (succ zero)
   and test : Flow.loc -> unit = fun p ->
-    make (Flow.Con(p,"true")) ignore; make (Flow.Con(p,"false")) ignore
+    List.iter (fun c -> give (make (Flow.Con(p,c))) c) ["true"; "false"]
   and stac : Flow.t list -> e_stac -> unit = fun fs s ->
     match s with
     | SVari(_)      -> ()
     | SEpsi         -> ()
-    | SPush(k,v,s)  -> user k ignore; valu fs v; stac fs s
-    | SFram(k,t,s)  -> user k ignore; term fs t; stac fs s
+    | SPush(k,v,s)  -> user k; take k ""; valu fs v; stac fs s
+    | SFram(k,t,s)  -> user k; take k ""; term fs t; stac fs s
   in
   List.iter (term []) roots;
   while not (Queue.is_empty todo) do Queue.pop todo () done;
   res
 
-(** Links between accessible nodes. *)
-let links : (Flow.t -> Flow.t list) -> t -> (Flow.t * Flow.t) list =
-  fun users live ->
-    let fn k () l =
-      let us = List.filter (Hashtbl.mem live.nodes) (users k) in
-      List.fold_left (fun l u -> (k,u) :: l) l us
+(** Links between the records and the projections, and between the constructors and the case
+    analyses. In a class, we only keep one link for each user and one for each pair of a value
+    and a label: all these values have the same labels, and all these users the same
+    constructors. *)
+let links : (Flow.t -> int) -> (Flow.t -> Flow.t list) -> Flow.t list -> (Flow.t * Flow.t) list =
+  fun id users nodes ->
+    let firsts = Hashtbl.create 1001 in
+    let label u = match u with Flow.Prj(_,l) -> l | _ -> "" in
+    let fn links k c used =
+      let us = match Hashtbl.find_opt firsts (id k, c) with
+        | Some us -> us
+        | None    ->
+           let us = List.filter used (users k) in
+           let first l u = if List.exists (fun v -> label u = label v) l then l else u :: l in
+           Hashtbl.add firsts (id k, c) (List.fold_left first [] us); us
+      in
+      List.fold_left (fun links u -> (k,u) :: links) links us
     in
-    Hashtbl.fold fn live.nodes []
+    let fn links k = match k with
+      | Flow.Con(_,c) -> fn links k (Some c) (function Flow.Cas _ -> true | _ -> false)
+      | Flow.Rec _    -> fn links k None     (function Flow.Prj _ -> true | _ -> false)
+      | _             -> links
+    in
+    List.fold_left fn [] nodes
+
+(** The same for the accessible nodes. *)
+let all_links : (Flow.t -> Flow.users) -> t -> (Flow.t * Flow.t) list = fun users live ->
+  links (fun k -> (users k).id) (fun k -> List.filter (Hashtbl.mem live.nodes) (users k).all)
+    (List.of_seq (Hashtbl.to_seq_keys live.nodes))
 
 (** To call at the end of a file: test the graphs and the layout with what was
     recorded during the evaluation, and forget it. *)
@@ -330,7 +372,7 @@ let check : Flow_data.edges -> unit = fun edges ->
       let dead (k, c) b l = if b then l else (k, c) :: l in
       let dead = List.sort compare (Hashtbl.fold dead live.parts []) in
       List.iter (fun (k,c) -> Flow.(log_flw "%a: %s is dead" print k c)) dead;
-      let layout = Layout.compute (links users live) in
+      let layout = Layout.compute (all_links users live) in
       Layout.log layout;
       let is_live (f,u) = Hashtbl.mem live.nodes f && Hashtbl.mem live.nodes u in
       let uses = List.of_seq (Hashtbl.to_seq_keys Flow.uses) in

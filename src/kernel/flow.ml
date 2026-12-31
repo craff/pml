@@ -167,42 +167,72 @@ let record : ('a -> 'b) -> 'a -> 'b = fun f x ->
   recording := !check;
   Fun.protect ~finally:(fun () -> recording := false) (fun () -> f x)
 
-(** Applications, projections, case analyses and variables that can be reached
-    from a node in the graph given by its edges. *)
-let users : (t * t) list -> t -> t list = fun edges ->
+(** Applications, projections, case analyses and variables that may use a value. The values
+    with the same uses share the same class: there are much fewer classes than values. *)
+type users = { id : int; all : t list }
+
+module S = Set.Make(Int)
+
+(** The users of each node of the graph given by its edges: they are the same in a strongly
+    connected component, which is found by the algorithm of Tarjan. *)
+let users : (t * t) list -> t -> users = fun edges ->
   let next = Hashtbl.create 1001 in
   List.iter (fun (f,g) -> Hashtbl.add next f g) edges;
-  let reach f =
-    let seen = Hashtbl.create 101 in
-    let rec fn acc f =
-      if Hashtbl.mem seen f then acc else
-        begin
-          Hashtbl.add seen f ();
-          let acc = match f with
-            | App _ | Prj _ | Cas _ | Var _ -> f :: acc
-            | _                             -> acc
-          in
-          List.fold_left fn acc (Hashtbl.find_all next f)
-        end
-    in
-    fn [] f
+  let names = Hashtbl.create 1001 in
+  let nb_users = ref 0 and nb_nodes = ref 0 and nb_sets = ref 0 in
+  let new_set all =
+    incr nb_sets;
+    let id = !nb_sets in
+    (all, lazy { id; all = List.map (Hashtbl.find names) (S.elements all) })
   in
-  let tbl = Hashtbl.create 101 in
+  let empty = new_set S.empty in
+  let own f = match f with
+    | App _ | Prj _ | Cas _ | Var _ ->
+       incr nb_users; Hashtbl.add names !nb_users f; new_set (S.singleton !nb_users)
+    | _                             -> empty
+  in
+  (* we keep one of the sets if it contains the other one *)
+  let union ((s,_) as p) ((t,_) as q) =
+    if p == q || S.subset t s then p else if S.subset s t then q else new_set (S.union s t)
+  in
+  let ranks = Hashtbl.create 1001 and sets = Hashtbl.create 1001 in
+  let stack = ref [] in
+  (* gives the smallest rank found on the stack, and the users that are already known *)
+  let rec visit f =
+    incr nb_nodes;
+    let rank = !nb_nodes in
+    Hashtbl.add ranks f rank;
+    stack := f :: !stack;
+    let fn (low, s) g = match (Hashtbl.find_opt sets g, Hashtbl.find_opt ranks g) with
+      | (Some t, _     ) -> (low, union s t)
+      | (None  , Some r) -> (min low r, s)
+      | (None  , None  ) -> let (r, t) = visit g in (min low r, union s t)
+    in
+    let (low, s) = List.fold_left fn (rank, own f) (Hashtbl.find_all next f) in
+    if low = rank then pop f s;
+    (low, s)
+  and pop f s = match !stack with
+    | []   -> assert false
+    | g::l -> stack := l; Hashtbl.add sets g s; if g <> f then pop f s
+  in
   fun f ->
-    try Hashtbl.find tbl f with Not_found ->
-      let r = reach f in Hashtbl.add tbl f r; r
+    let (_, u) = match Hashtbl.find_opt sets f with
+      | Some s -> s
+      | None   -> snd (visit f)
+    in
+    Lazy.force u
 
 (** Test that all the uses are in the graph between accessible nodes, that the
     values found inside others are sons of them, and forget all this. *)
-let check_uses : (t -> t list) -> (t -> bool) -> (t * string -> t list) -> unit =
+let check_uses : (t -> users) -> (t -> bool) -> (t * string -> t list) -> unit =
   fun users live sons ->
   let missing (f,a) () l =
-    if live f && live a && List.mem a (users f) then l else (f,a) :: l
+    if live f && live a && List.mem a (users f).all then l else (f,a) :: l
   in
   let bad = List.sort compare (Hashtbl.fold missing uses []) in
   List.iter (fun (f,a) -> wrn_msg "flow: %a used by %a" print f print a) bad;
   let missing (f,v) () l =
-    let us = v :: users v in
+    let us = v :: (users v).all in
     if not (live (fst f)) || List.exists (fun s -> List.mem s us) (sons f) then l else (f,v) :: l
   in
   let bad' = List.sort compare (Hashtbl.fold missing found []) in

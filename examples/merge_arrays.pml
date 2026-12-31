@@ -18,12 +18,12 @@ val fits_first : ∀a, ∀t∈array⟨uint64,a⟩, ∀p d∈uint64,
     fits⟨array_min t,p,d,array_max t⟩ ⇒ inside t p =
   fun t p d h { use leq_trans64 p (p + d) (array_max t) {} {}; use inside_law t p; qed }
 
-val not_zero : ∀d∈uint64, (d =? 0u64) ≡ false ⇒ 1u64 ≤ d =
+val not_zero : ∀d∈uint64, ¬ d =? 0u64 ⇒ 1u64 ≤ d =
   fun d h {
     use to_nat_zero; use to_nat_one; use eq_nat d 0u64; use leq_nat 1u64 d;
     case to_nat d { Zero → ✂ | S[n] → use zero_leq n; qed } }
 
-val fits_next : ∀lo p d hi∈uint64, (d =? 0u64) ≡ false ⇒ fits⟨lo,p,d,hi⟩ ⇒
+val fits_next : ∀lo p d hi∈uint64, ¬ d =? 0u64 ⇒ fits⟨lo,p,d,hi⟩ ⇒
     fits⟨lo,p + 1u64,d - 1u64,hi⟩ =
   fun lo p d hi h1 h2 {
     use not_zero d {}; use add_comm p d; use add_sub d p; let e = p + d;
@@ -77,10 +77,10 @@ val rec merge_from : ∀a, (a ⇒ a ⇒ bool) ⇒ ∀s∈array⟨uint64,a⟩, in
   }
 
 // The elements before the index [k] have the type [a].
-type before⟨a,r,k⟩ = ∀q∈index⟨uint64,r⟩, (k ≤ q) ≡ false ⇒ ∃x, x∈(a | x ≡ array_get r q)
+type before⟨a,r,k⟩ = ∀q∈index⟨uint64,r⟩, ¬ k ≤ q ⇒ ∃x, x∈(a | x ≡ array_get r q)
 
 val before_next : ∀a, ∀r∈part⟨uint64,any⟩, ∀k∈index⟨uint64,r⟩, ∀x∈a, before⟨a,r,k⟩ ⇒
-    ∀q∈index⟨uint64,array_set r k x⟩, (k < q) ≡ false ⇒
+    ∀q∈index⟨uint64,array_set r k x⟩, ¬ k < q ⇒
     ∃y, y∈(a | y ≡ array_get (array_set r k x) q) =
   fun r k x h q hq {
     use inside_set r k x q; use inside_set r k x k;
@@ -88,9 +88,9 @@ val before_next : ∀a, ∀r∈part⟨uint64,any⟩, ∀k∈index⟨uint64,r⟩,
     else { use leq_refl64 k; use get_set_other r k x q (fun e { ✂ }); h q {} }
   }
 
-val not_after : ∀k q last∈uint64, last ≡ k ⇒ q ≤ last ⇒ (k < q) ≡ false =
+val not_after : ∀k q last∈uint64, last ≡ k ⇒ q ≤ last ⇒ ¬ k < q =
   fun k q last h1 h2 { if k < q { use lt_not_leq64 k q {}; ✂ } else { qed } }
-val not_next : ∀k q∈uint64, (k + 1u64 ≤ q) ≡ false ⇒ (k < q) ≡ false =
+val not_next : ∀k q∈uint64, ¬ k + 1u64 ≤ q ⇒ ¬ k < q =
   fun k q h { if k < q { use next_index k q {}; if k < k + 1u64 { ✂ } else { ✂ } } else { qed } }
 
 val rec merge_filled : ∀a, ∀cmp∈(a ⇒ a ⇒ bool), ∀s∈array⟨uint64,a⟩, ∀hs∈(inside s (array_min s)),

@@ -54,15 +54,15 @@ val region_first : ∀j, ∀jx∈indexes⟨j⟩, ∀q∈j, ∀d∈uint64, in_reg
   use index_refl jx q; use index_self jx q; use to_nat_zero; use leq_nat 0u64 d; use zero_leq (to_nat d); qed }
 // The region without its first index [q], where [hi] is after it.
 // The region without its first index [q].
-type later⟨jx:τ,q:τ,d:τ,n:τ⟩ = { inside : in_region jx q d n ; apart : jx.leq n q ≡ false
+type later⟨jx:τ,q:τ,d:τ,n:τ⟩ = { inside : in_region jx q d n ; apart : ¬ jx.leq n q
   ; dist : jx.dist (jx.shift q 1u64) n ≡ jx.dist q n - 1u64 }
-val region_next : ∀j, ∀jx∈indexes⟨j⟩, ∀q hi n∈j, ∀d∈uint64, jx.leq q hi ⇒ jx.leq hi q ≡ false ⇒
-    (d =? 0u64) ≡ false ⇒ in_region jx (jx.shift q 1u64) (d - 1u64) n ⇒ later⟨jx,q,d,n⟩ =
+val region_next : ∀j, ∀jx∈indexes⟨j⟩, ∀q hi n∈j, ∀d∈uint64, jx.leq q hi ⇒ ¬ jx.leq hi q ⇒
+    ¬ d =? 0u64 ⇒ in_region jx (jx.shift q 1u64) (d - 1u64) n ⇒ later⟨jx,q,d,n⟩ =
   fun jx q hi n d h1 h2 h3 h {
     let z = jx.shift q 1u64; let s = index_step jx q hi {} {}; use s.code; use s.below;
     let a = jx.code q; use jx.order q hi; use jx.order hi q; use not_leq_lt a (jx.code hi) {};
     use next_index a (jx.code hi) {}; let b = a + 1u64; use lt_not_leq64 a b {}; use jx.order z q;
-    show jx.code z ≡ b; show jx.leq z q ≡ false;
+    show jx.code z ≡ b; show ¬ jx.leq z q;
     let l = d - 1u64; show in_region jx z l n;
     if jx.leq z n {
       use index_trans jx q z n {} {};
@@ -74,7 +74,7 @@ val region_next : ∀j, ∀jx∈indexes⟨j⟩, ∀q hi n∈j, ∀d∈uint64, jx
 
 // The other elements do not change.
 val rec blit_other : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀r∈array⟨j,a⟩, ∀t∈array⟨i,a⟩, ∀o, ∀k∈sized64⟨o⟩,
-    ∀p∈i, ∀q∈j, fits⟨ix,t,p,k.int⟩ ⇒ fits⟨jx,r,q,k.int⟩ ⇒ ∀n∈index⟨j,r⟩, in_region jx q k.int n ≡ false ⇒
+    ∀p∈i, ∀q∈j, fits⟨ix,t,p,k.int⟩ ⇒ fits⟨jx,r,q,k.int⟩ ⇒ ∀n∈index⟨j,r⟩, ¬ in_region jx q k.int n ⇒
     array_get (blit ix jx r t k p q {} {}) n ≡ array_get r n = fun ix jx r t k p q h1 h2 n h {
   let d = k.int; use fits_first ix t p d {}; use fits_first jx r q d {};
   let x = array_get t p; use min_set r q x; use max_set r q x; use inside_set r q x n;

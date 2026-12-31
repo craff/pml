@@ -45,12 +45,12 @@ type indexes⟨i⟩ = ∃o:ι, o∈
               inside (primitive part_left t m) k ≡ (inside t k && not (o.leq m k))
   ; inside_right : ∀a, ∀t∈part⟨i,a⟩, ∀m k∈i,
               inside (primitive part_right t m) k ≡ (inside t k && o.leq m k)
-  ; meets : ∀a, ∀t u∈part⟨i,a⟩, o.leq (array_min u) (array_max t) ≡ false ⇒
+  ; meets : ∀a, ∀t u∈part⟨i,a⟩, ¬ o.leq (array_min u) (array_max t) ⇒
               array_min u ≡ o.shift (array_max t) 1u64 ⇒ primitive part_meets t u
   // the smallest and the greatest indexes
   ; first : i
   ; last  : i
-  ; several : o.leq o.last o.first ≡ false
+  ; several : ¬ o.leq o.last o.first
   ; top   : ∀x∈i, o.leq x o.last
   ; ⋯ }
 
@@ -370,7 +370,7 @@ val index_anti : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, o.leq x y ⇒ o.leq y 
     use o.order x y; use o.order y x;
     use leq_anti64 (o.code x) (o.code y) {} {}; use o.inj x y {}; qed }
 
-val index_total : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, (o.leq x y) ≡ false ⇒ o.leq y x =
+val index_total : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, ¬ o.leq x y ⇒ o.leq y x =
   fun o x y h {
     use o.order x y; use o.order y x; use not_leq (o.code x) (o.code y) {}; qed }
 
@@ -384,13 +384,13 @@ val index_between : ∀i a, ∀o∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀lo 
   }
 
 // The distance between distinct indexes.
-val index_pos : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, (o.leq y x) ≡ false ⇒ 0u64 < o.dist x y =
+val index_pos : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, ¬ o.leq y x ⇒ 0u64 < o.dist x y =
   fun o x y h {
     let a = o.code x; let b = o.code y;
     use o.order y x; use not_leq_lt a b {}; use lt_leq a b {};
     use o.diff x y {}; use sub_pos b a {}; qed }
 
-val index_next : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, (o.leq y x) ≡ false ⇒
+val index_next : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, ¬ o.leq y x ⇒
     ((o.leq x (o.shift x 1u64) && o.leq (o.shift x 1u64) y)
      && o.dist (o.shift x 1u64) y < o.dist x y) =
   fun o x y h {
@@ -401,7 +401,7 @@ val index_next : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, (o.leq y x) ≡ false 
     use o.order x x'; use o.order x' y; use o.diff x y {}; use o.diff x' y {}; qed }
 
 // There is no index between [x] and the next one.
-val index_next_leq : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, (o.leq y x) ≡ false ⇒ o.leq (o.shift x 1u64) y =
+val index_next_leq : ∀i, ∀o∈indexes⟨i⟩, ∀x y∈i, ¬ o.leq y x ⇒ o.leq (o.shift x 1u64) y =
   fun o x y h {
     use index_next o x y {}; let x' = o.shift x 1u64;
     if o.leq x x' { if o.leq x' y { qed } else { ✂ } } else { ✂ } }
@@ -494,7 +494,7 @@ val dist_inside : ∀i, ∀ix∈indexes⟨i⟩, ∀x y lo hi∈i, ix.leq x lo �
 
 //// The next index //////////////////////////////////////////////////////////
 
-val not_zero64 : ∀d∈uint64, (d =? 0u64) ≡ false ⇒ 0u64 < d = fun d h {
+val not_zero64 : ∀d∈uint64, ¬ d =? 0u64 ⇒ 0u64 < d = fun d h {
   use to_nat_zero; use eq_nat d 0u64; use lt_nat 0u64 d;
   case to_nat d { Zero → ✂ | S[n] → qed } }
 
@@ -505,35 +505,35 @@ val sub_next : ∀k q∈uint64, k - (q + 1u64) ≡ (k - q) - 1u64 =
     use add_comm q 1u64; use add_assoc z 1u64 q;
     use add_sub z (q + 1u64); qed }
 
-val leq_pred64 : ∀d n∈uint64, (d =? 0u64) ≡ false ⇒ d ≤ n ⇒ d - 1u64 ≤ n - 1u64 = fun d n h1 h2 {
+val leq_pred64 : ∀d n∈uint64, ¬ d =? 0u64 ⇒ d ≤ n ⇒ d - 1u64 ≤ n - 1u64 = fun d n h1 h2 {
   use to_nat_zero; use eq_nat n 0u64; use leq_nat d n; use dec64 d {};
   let m = to_nat (d - 1u64);
   if n =? 0u64 { show to_nat d ≡ S[m]; case to_nat n { Zero → ✂ | S[_] → ✂ } } else {
     use dec64 n {}; use leq_nat (d - 1u64) (n - 1u64); qed } }
 
-val leq_succ64 : ∀d n∈uint64, (d =? 0u64) ≡ false ⇒ (n =? 0u64) ≡ false ⇒ n - 1u64 ≤ d - 1u64 ⇒ n ≤ d =
+val leq_succ64 : ∀d n∈uint64, ¬ d =? 0u64 ⇒ ¬ n =? 0u64 ⇒ n - 1u64 ≤ d - 1u64 ⇒ n ≤ d =
   fun d n h1 h2 h {
     use dec64 d {}; use dec64 n {}; use leq_nat n d; use leq_nat (n - 1u64) (d - 1u64); qed }
 
 // The index after [x], when [y] is not [x].
 type step⟨ix:τ,x:τ,y:τ⟩ = { code : ix.code (ix.shift x 1u64) ≡ ix.code x + 1u64
   ; below : ix.leq x (ix.shift x 1u64) ; above : ix.leq (ix.shift x 1u64) y
-  ; dist : ix.dist (ix.shift x 1u64) y ≡ ix.dist x y - 1u64 ; pos : (ix.dist x y =? 0u64) ≡ false }
-val index_step : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ (ix.leq y x) ≡ false ⇒ step⟨ix,x,y⟩ =
+  ; dist : ix.dist (ix.shift x 1u64) y ≡ ix.dist x y - 1u64 ; pos : ¬ ix.dist x y =? 0u64 }
+val index_step : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ¬ ix.leq y x ⇒ step⟨ix,x,y⟩ =
   fun ix x y h1 h2 {
     let a = ix.code x; let b = ix.code y; let z = ix.shift x 1u64; let n = ix.dist x y;
     use ix.order x y; use ix.order y x; use ix.diff x y {};
     use not_leq_lt a b {}; use sub_pos b a {}; use pos_leq_one n {}; use ix.move x y 1u64 {} {};
     use index_next ix x y {}; use sub_next b a; use ix.order z y; use index_next_leq ix x y {};
     use ix.diff z y {}; use lt_nat 0u64 n; use eq_nat n 0u64; use to_nat_zero;
-    show (n =? 0u64) ≡ false using { case to_nat n { Zero → ✂ | S[_] → qed } };
+    show ¬ n =? 0u64 using { case to_nat n { Zero → ✂ | S[_] → qed } };
     { code = {}, below = {}, above = {}, dist = {}, pos = {} }
   }
 // The distance is 0 if the indexes are the same.
 val index_self : ∀i, ∀ix∈indexes⟨i⟩, ∀x∈i, ix.dist x x ≡ 0u64 = fun ix x {
   let a = ix.code x; use leq_refl64 a; use ix.diff x x {}; use sub_self a; qed }
-val index_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀d∈uint64, ix.leq x y ⇒ d ≤ ix.dist x y ⇒ (d =? 0u64) ≡ false ⇒
-    ix.leq y x ≡ false = fun ix x y d h1 h2 h3 {
+val index_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀d∈uint64, ix.leq x y ⇒ d ≤ ix.dist x y ⇒ ¬ d =? 0u64 ⇒
+    ¬ ix.leq y x = fun ix x y d h1 h2 h3 {
   if ix.leq y x {
     use index_anti ix x y {} {}; use index_self ix x; use to_nat_zero; use dec64 d {}; use leq_nat d 0u64;
     let m = to_nat (d - 1u64); ✂
@@ -541,8 +541,8 @@ val index_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀d∈uint64, ix.le
 }
 
 // One step, then the other ones.
-val shift_next : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.leq x y ⇒ ix.leq y x ≡ false ⇒
-    (m =? 0u64) ≡ false ⇒ m ≤ ix.dist x y ⇒ ix.shift (ix.shift x 1u64) (m - 1u64) ≡ ix.shift x m =
+val shift_next : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.leq x y ⇒ ¬ ix.leq y x ⇒
+    ¬ m =? 0u64 ⇒ m ≤ ix.dist x y ⇒ ix.shift (ix.shift x 1u64) (m - 1u64) ≡ ix.shift x m =
   fun ix x y m h1 h2 h3 h4 {
     let z = ix.shift x 1u64; let s = index_step ix x y {} {}; use s.code; use s.above; use s.dist;
     let a = ix.code x; let b = ix.code y; let c = ix.code z; let l = m - 1u64;
@@ -559,7 +559,7 @@ val index_zero : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.dis
 val zero_region : ∀d∈uint64, d ≤ 0u64 ⇒ d ≡ 0u64 = fun d h { use zero_leq64 d; use leq_anti64 d 0u64 {} {}; qed }
 
 // The next index is another one.
-val next_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.leq y x ≡ false ⇒ ix.leq (ix.shift x 1u64) x ≡ false =
+val next_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ¬ ix.leq y x ⇒ ¬ ix.leq (ix.shift x 1u64) x =
   fun ix x y h1 h2 {
     let z = ix.shift x 1u64; let s = index_step ix x y {} {}; use s.code;
     let a = ix.code x; use ix.order x y; use ix.order y x; use not_leq_lt a (ix.code y) {};
@@ -579,7 +579,7 @@ type fits⟨ix:τ,t:τ,p:τ,d:τ⟩ = ((ix.leq (array_min t) p && ix.leq p (arra
 val fits_first : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, fits⟨ix,t,p,d⟩ ⇒ inside t p =
   fun ix t p d h { use ix.bounds t p; qed }
 
-val fits_next : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, (d =? 0u64) ≡ false ⇒ fits⟨ix,t,p,d⟩ ⇒
+val fits_next : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ∀p∈i, ∀d∈uint64, ¬ d =? 0u64 ⇒ fits⟨ix,t,p,d⟩ ⇒
     fits⟨ix,t,ix.shift p 1u64,d - 1u64⟩ = fun ix t p d h1 h2 {
   let hi = array_max t; use index_apart ix p hi d {} {} {}; let s = index_step ix p hi {} {};
   use s.below; use s.above; use s.dist; let q = ix.shift p 1u64;

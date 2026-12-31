@@ -15,7 +15,7 @@ type sorted⟨i,ix,o,t⟩ =
 
 type search_result⟨i,o,t,x⟩ =
   [ Found  of ∃k, k∈((i | inside t k) | o.f (array_get t k) x ≡ Eq)
-  ; Absent of ∀k∈index⟨i,t⟩, is_Eq (o.f (array_get t k) x) ≡ false ]
+  ; Absent of ∀k∈index⟨i,t⟩, ¬ is_Eq (o.f (array_get t k) x) ]
 
 val leq_less : ∀a, ∀o∈order⟨a⟩, ∀x y z∈a, is_Le (o.f x y) ⇒ o.f y z ≡ Ls ⇒ o.f x z ≡ Ls =
   fun o x y z h1 h2 {

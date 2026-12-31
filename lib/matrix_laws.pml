@@ -16,9 +16,9 @@ include lib.matrix
 
 val lt_absurd64 : ∀a, ∀x y∈uint64, x < y ⇒ y ≤ x ⇒ a = fun x y h1 h2 { use lt_not_leq64 x y {}; ✂ }
 val lt_different : ∀x y∈uint64, x < y ⇒ x ≡ y ⇒ ∀b, b = fun x y h e { use leq_refl64 x; lt_absurd64 x y {} {} }
-val not_lt_leq : ∀x y∈uint64, (x < y) ≡ false ⇒ y ≤ x = fun x y h {
+val not_lt_leq : ∀x y∈uint64, ¬ x < y ⇒ y ≤ x = fun x y h {
   if y ≤ x { qed } else { use not_leq_lt x y {}; ✂ } }
-val strict : ∀x y∈uint64, x ≤ y ⇒ (y =? x) ≡ false ⇒ x < y = fun x y h e {
+val strict : ∀x y∈uint64, x ≤ y ⇒ ¬ y =? x ⇒ x < y = fun x y h e {
   if y ≤ x { use leq_anti64 x y {} {}; use eq_refl64 x; ✂ } else { not_leq_lt x y {} } }
 
 //// Vectors //////////////////////////////////////////////////////////////////
@@ -35,7 +35,7 @@ val vector_ext : ∀a, ∀n∈uint64, ∀t u∈vector⟨a,n⟩, (∀i∈upto⟨n
 // The cell before p + (j + k).
 type previous⟨p,j,k⟩ = { eq : (p + (j + (k - 1u64))) + 1u64 ≡ p + (j + k)
                        ; lt : p + (j + (k - 1u64)) < p + (j + k) }
-val previous_cell : ∀p j k∈uint64, (k =? 0u64) ≡ false ⇒ j ≤ j + k ⇒ p ≤ p + (j + k) ⇒
+val previous_cell : ∀p j k∈uint64, ¬ k =? 0u64 ⇒ j ≤ j + k ⇒ p ≤ p + (j + k) ⇒
     previous⟨p,j,k⟩ = fun p j k h1 h2 h3 {
   let l = k - 1u64; let i = j + l; let y = p + i; let x = p + (j + k);
   use sub_add k 1u64; use add_assoc j l 1u64; use add_assoc p i 1u64;
@@ -125,7 +125,7 @@ val between_columns : ∀p m j0 j∈uint64, p ≤ p + m ⇒ j0 ≤ m ⇒ j ≤ m
     use nat_not_leq_lt b d {}; use lt_add a b d {}; use lt_not_leq (a +ₙ b) (a +ₙ d) {}; qed }
 }
 
-val previous_index : ∀i e∈uint64, (e =? 0u64) ≡ false ⇒ i ≤ i + e ⇒ i + (e - 1u64) < i + e = fun i e h1 h2 {
+val previous_index : ∀i e∈uint64, ¬ e =? 0u64 ⇒ i ≤ i + e ⇒ i + (e - 1u64) < i + e = fun i e h1 h2 {
   let l = e - 1u64; let x = i + e; use sub_add e 1u64; use add_assoc i l 1u64; use add_sub (i + l) 1u64;
   use dec64 e {}; use add_nat i e {}; use add_n_succ (to_nat i) (to_nat l);
   use to_nat_zero; use lt_nat 0u64 x; use pos_leq_one x {}; use sub_lt x 1u64 {} {}; qed }
@@ -272,7 +272,7 @@ val rec lt_succ_leq : ∀m n∈nat, m <ₙ S[n] ⇒ m ≤ₙ n = fun m n h {
   } }
 val rec cancel_left : ∀c a b∈nat, c +ₙ a ≤ₙ c +ₙ b ⇒ a ≤ₙ b = fun c a b h {
   case c { Zero → qed | S[c] → use cancel_left c a b {}; qed } }
-val rec succ_not_leq : ∀n∈nat, (S[n] ≤ₙ n) ≡ false = fun n {
+val rec succ_not_leq : ∀n∈nat, ¬ S[n] ≤ₙ n = fun n {
   case n { Zero → qed | S[p] → use succ_not_leq p; qed } }
 
 // Any index of the array is the one of a cell.

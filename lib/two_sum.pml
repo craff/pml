@@ -18,7 +18,7 @@ include lib.float_format
 val leq_same : ∀c a b∈nat, a ≤ₙ b ⇒ a +ₙ c ≤ₙ b +ₙ c = fun c a b h { leq_refl c; leq_add a c b c {} {} }
 val cancel_same : ∀c a b∈nat, a +ₙ c ≤ₙ b +ₙ c ⇒ a ≤ₙ b = fun c a b h {
   add_comm a c; add_comm b c; cancel_add c a b {} }
-val greater : ∀a b∈nat, (a ≤ₙ b) ≡ false ⇒ S[b] ≤ₙ a = fun a b h { not_leq_succ a b {} }
+val greater : ∀a b∈nat, ¬ a ≤ₙ b ⇒ S[b] ≤ₙ a = fun a b h { not_leq_succ a b {} }
 
 // Half of an integer, towards zero.
 type middle⟨k⟩ = ∃c, { c : c∈int ; small : abs c +ₙ abs c ≤ₙ abs k ; dist : abs ((c + c) - k) ≤ₙ 1 }

@@ -36,8 +36,8 @@ val update_part : ∀i a, ∀lo hi:τ, ∀t∈between_part⟨i,a,lo,hi⟩, ∀k�
 
 // The first part is from [lo] to [c], and the second one is from [m] to [hi].
 type cuts⟨ix:τ,lo:τ,c:τ,m:τ,hi:τ⟩ =
-  ((({} | ix.leq lo c) | ix.leq m hi) | ix.leq m c ≡ false) | m ≡ ix.shift c 1u64
-val cut_after : ∀i, ∀ix∈indexes⟨i⟩, ∀lo c hi∈i, ix.leq lo c ⇒ ix.leq hi c ≡ false ⇒
+  {} | ix.leq lo c | ix.leq m hi | ¬ ix.leq m c | m ≡ ix.shift c 1u64
+val cut_after : ∀i, ∀ix∈indexes⟨i⟩, ∀lo c hi∈i, ix.leq lo c ⇒ ¬ ix.leq hi c ⇒
     cuts⟨ix,lo,c,ix.shift c 1u64,hi⟩ = fun ix lo c hi h1 h2 {
   use index_total ix hi c {}; let s = index_step ix c hi {} {};
   use s.above; use next_apart ix c hi {} {}; qed }

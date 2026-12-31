@@ -23,7 +23,7 @@ val (≤ᵢ₈) : int8 ⇒ int8 ⇒ bool = primitive int8_leq
 val (<ᵢ₈) : int8 ⇒ int8 ⇒ bool = primitive int8_lt
 val (=?ᵢ₈) : int8 ⇒ int8 ⇒ bool = primitive int8_eq
 
-type non_zero_i8 = ∃n, n∈(int8 | (n =?ᵢ₈ 0i8) ≡ false)
+type non_zero_i8 = ∃n, n∈(int8 | ¬ n =?ᵢ₈ 0i8)
 
 val (/ᵢ₈) : int8 ⇒ non_zero_i8 ⇒ int8 = primitive int8_div
 val (%ᵢ₈) : int8 ⇒ non_zero_i8 ⇒ int8 = primitive int8_rem

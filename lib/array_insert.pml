@@ -75,7 +75,7 @@ val last_mem : ∀p x∈uint64, ∀n∈nat, n ≡ to_nat x ⇒ mem p (n +ₙ 1) 
 
 val rec insert_other : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀e∈a, ∀p∈uint64,
     ∀n∈nat, ∀x∈uint64, ∀hn∈(n ≡ to_nat x), ∀w∈within⟨p,n +ₙ 1,t⟩, ∀q∈uint64,
-    mem p (n +ₙ 1) q ≡ false ⇒ cell d (insert_in o t e p n x hn w) q ≡ cell d t q =
+    ¬ mem p (n +ₙ 1) q ⇒ cell d (insert_in o t e p n x hn w) q ≡ cell d t q =
   fun o d t e p n x hn w q hq {
     use within_after t p x n 0 {} w;
     use last_mem p x n {}; let k = p + x;
@@ -107,7 +107,7 @@ val slice_last : ∀a, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀p x∈uint64, �
   fun d t p x n h {
     use after_nat n p x {}; use plus_one n; use slice_add d t p n 1; let k = p + x;
     let c = cell d t k; qed }
-val last_not : ∀p x∈uint64, ∀n∈nat, n ≡ to_nat x ⇒ simple p S[n] ⇒ mem p n (p + x) ≡ false =
+val last_not : ∀p x∈uint64, ∀n∈nat, n ≡ to_nat x ⇒ simple p S[n] ⇒ ¬ mem p n (p + x) =
   fun p x n h s {
     use after_nat n p x {}; use plus_one n; let k = p + x; use mem_first k 0;
     apart_not p k k n 1 (apart_add p n 1 {}) {} }
@@ -153,7 +153,7 @@ val rec insert_slice : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈arra
   }
 
 // What is not in a region is not in its parts.
-val not_left : ∀p q∈uint64, ∀n m k∈nat, k ≡ n +ₙ m ⇒ mem p k q ≡ false ⇒ mem p n q ≡ false =
+val not_left : ∀p q∈uint64, ∀n m k∈nat, k ≡ n +ₙ m ⇒ ¬ mem p k q ⇒ ¬ mem p n q =
   fun p q n m k hk h { if mem p n q { use mem_left p n m q {}; ✂ } else { qed } }
 
 // Insert the [y] elements from [s] in the [x] ones from [p]. This makes [len] elements.
@@ -222,7 +222,7 @@ val rec insert_all_inside : ∀a, ∀o∈total_preorder⟨a⟩, ∀t∈array⟨u
 val rec insert_all_other : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀s p∈uint64,
     ∀n m∈nat, ∀x y len∈uint64, ∀hn∈(n ≡ to_nat x), ∀hm∈(m ≡ to_nat y),
     ∀hl∈(n +ₙ m ≡ to_nat len), ∀w1∈within⟨s,m,t⟩, ∀w2∈within⟨p,n +ₙ m,t⟩, ∀q∈uint64,
-    mem p (n +ₙ m) q ≡ false ⇒
+    ¬ mem p (n +ₙ m) q ⇒
     cell d (insert_all o t s p n m x y len hn hm hl w1 w2) q ≡ cell d t q =
   fun o d t s p n m x y len hn hm hl w1 w2 q hq {
     if y =? 0u64 { qed } else {

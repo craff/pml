@@ -12,7 +12,7 @@ type part⟨i:ο,a:ο⟩ = primitive⟨part, i, a⟩
 val array_min : ∀i a, array⟨i,a⟩ ⇒ i = primitive array_min
 val array_max : ∀i a, array⟨i,a⟩ ⇒ i = primitive array_max
 
-type has_bounds⟨t:τ,lo:τ,hi:τ⟩ = ({} | array_min t ≡ lo) | array_max t ≡ hi
+type has_bounds⟨t:τ,lo:τ,hi:τ⟩ = {} | array_min t ≡ lo | array_max t ≡ hi
 
 // Is there an element with this index ?
 val inside : ∀i a, array⟨i,a⟩ ⇒ i ⇒ bool = primitive array_in

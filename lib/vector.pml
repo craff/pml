@@ -18,7 +18,7 @@ val vector_get : ∀a, ∀n∈uint64, vector⟨a,n⟩ ⇒ upto⟨n⟩ ⇒ a = fu
 val vector_init : ∀a, ∀n∈uint64, (upto⟨n⟩ ⇒ a) ⇒ vector⟨a,n⟩ = fun n f {
   use zero_leq64 n; use min_init 0u64 n f {}; use max_init 0u64 n f {}; array_init 0u64 n f }
 
-val pred_leq : ∀x n∈uint64, (x =? 0u64) ≡ false ⇒ x ≤ n ⇒ x - 1u64 ≤ n = fun x n h1 h2 {
+val pred_leq : ∀x n∈uint64, ¬ x =? 0u64 ⇒ x ≤ n ⇒ x - 1u64 ≤ n = fun x n h1 h2 {
   let y = x - 1u64;
   use to_nat_zero; use eq_nat x 0u64; use dec64 x {}; use leq_nat 0u64 x; use lt_nat 0u64 x;
   use pos_leq_one x {}; use sub_lt x 1u64 {} {}; use lt_leq y x {}; leq_trans64 y x n {} {} }

@@ -9,9 +9,11 @@ open Pos
 type b = A : 'a ex -> b
 
 (** Iterator testing purity of an expression, that is the fact that
-    it uses only total (a.k.a. intuitionnistic) arrows (=>) *)
-let pure : type a. a ex loc -> bool =
-  fun e ->
+    it uses only total (a.k.a. intuitionnistic) arrows (=>). For a term with
+    [~vars:true], the types of its free variables are tested: it can not call
+    a continuation that comes from its context. *)
+let pure : type a. ?vars:bool -> a ex loc -> bool =
+  fun ?(vars=false) e ->
   let adone = Ahash.create 67 in
   (** test if epsilon are already done *)
   let todo : type a . a ex loc -> bool =
@@ -93,7 +95,7 @@ let pure : type a. a ex loc -> bool =
     | Goal(_)     -> ()
     | VPtr(_)     -> ()
     | TPtr(_)     -> ()
-    | VWit(w)     -> ()
+    | VWit(w)     -> if vars && todo e then (let (_,a,_) = !(w.valu) in iter a)
     | SWit(w)     -> raise Exit
     | UWit(w)     -> if todo e then liter w
     | EWit(w)     -> if todo e then liter w

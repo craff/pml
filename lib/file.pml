@@ -36,6 +36,8 @@ val to_c : str ⇒ c_string = fun s {
 type same_length⟨t:τ⟩ = ∃b, b∈(str | length b ≡ length t)
 // Are there [n] bytes from the position [p] ?
 val room : str ⇒ uint64 ⇒ uint64 ⇒ bool = fun t p n { let l = length t; p ≤ l && n ≤ l - p }
+val whole_room : ∀t∈str, room t 0u64 (length t) = fun t {
+  let l = length t; use zero_leq64 l; use leq_refl64 l; use sub_zero64 l; qed }
 // Number of bytes, or for an error the opposite of its number.
 type count⟨n⟩ = ∃r, r∈(int64 | r <ᵢ₆₄ 0i64 || i64_to_u64 r ≤ n)
 
@@ -150,8 +152,20 @@ val write_file : str ⇒ str ⇒ fails⟨io_error⟩ →ꜝ {} = fun name s fail
   let f = create name fail; with_file f (fun fail { write_all f s fail }) fail }
 
 // The name of an error, given by the system.
+#if windows
+// The numbers after 10000 are for the sockets.
+extern "winsock2.h string.h" val error_length : ∀e∈int32, {} ⇒ꜝ uint64 =
+  "({ char m[512]; e < 10000 ? strlen(strerror(e))
+      : FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, 0, (DWORD)e, 0, m, sizeof m, 0); })"
+extern "winsock2.h string.h" val c_error : ∀t∈str, ∀e∈int32, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } =
+  "({ char m[512];
+      if (e >= 10000)
+        FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, 0, (DWORD)e, 0, m, sizeof m, 0);
+      strncpy(t, e < 10000 ? strerror(e) : m, n); })"
+#else
 extern "string.h" val error_length : ∀e∈int32, {} ⇒ꜝ uint64 = "strlen(strerror(e))"
 extern "string.h" val c_error : ∀t∈str, ∀e∈int32, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "strncpy(t, strerror(e), n)"
+#endif
 val error_name : io_error ⇒ꜝ str = fun e {
   let n = error_length e.code {}; let t = array_make 1u64 n 32u8; let l = length t; use leq_refl64 l;
   let r = c_error t e.code l {}; r.t }

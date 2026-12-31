@@ -313,6 +313,7 @@ val distance_leq : ∀p n i∈uint64, p ≤ i ⇒ i ≤ p + n ⇒ i - p ≤ n =
     }
   }
 
+val sub_zero64 : ∀x∈uint64, x - 0u64 ≡ x = fun x { use add_zero x; use add_sub x 0u64; qed }
 val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
   fun x { use add_zero x; use add_comm x 0u64; use add_sub 0u64 x; qed }
 

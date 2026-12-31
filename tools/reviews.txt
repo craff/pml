@@ -1,6 +1,6 @@
 # number | ok, look or wrong | comment
-146 | look | touches the typing rule of `check u for t`: `u` must be total. Two lines in `typing.ml`.
-147 | look | `try_eval` with the clock, and the size-change criterion (#148 is inside).
+146 | look | read again by me: erasure, pool, comparison and hash now all use the program that is executed. `u` must be total: two lines in `typing.ml`.
+147 | look | two proofs of false: the clock with `try_eval`, and the termination criterion (#148, merged in this branch, not in master). Read `scp.ml`.
 111 | ok | Removes an assert that made PML crash when a lazy value is applied without `force`. The body is reduced the same way with either label, and my small tests (loops through `lazy`, lazy against fun, wrong argument type) are still refused as they should be.
 120 | ok | After a strong application fails on a relation that is not about the argument, the weak one is tried without `auto`; this can only refuse more, never accept more. I tried three programs to get a correct proof refused and found none, but this is not a proof that none exists.
 128 | ok | Identifies the copies of an imported value by name and position; no false equality accepted. The review found a crash of a local `open` (an older bug), corrected since.
@@ -44,3 +44,5 @@
 175 | look | `try` without lib/error.pml. Three lines in `typing.ml`: an argument written as a goal becomes an unknown type.
 176 | ok | expressions of C with the names of the arguments.
 177 | look | `lib/file.pml`: the names, and the types of the functions of C, which are axioms.
+178 | ok | arrays: the functions on the bounds do not mix the elements. Only `repr.ml`.
+179 | look | the collector: a thread waits for the copies of the others only if it may have seen one. Read the reason in the text of the PR.

@@ -11,7 +11,7 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 
 ### `check u for t` est `t` dans l'égalité syntaxique
 <!-- src/kernel/compare.ml | (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *) | | (_             , Repl(t2,_)    ) -> eq_expr e1 t2 -->
-[`src/kernel/compare.ml`, lines 353 to 355](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L353-L355)
+[`src/kernel/compare.ml`, lines 351 to 353](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L351-L353)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
 [`src/kernel/typing.ml`, lines 2504 to 2525](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2504-L2525)
@@ -25,13 +25,13 @@ d'un terme non typé.
 
 ### Variable d'unification et occur-check (#159)
 <!-- src/kernel/compare.ml | | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 -> | if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true) -->
-[`src/kernel/compare.ml`, lines 230 to 233](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L230-L233)
+[`src/kernel/compare.ml`, lines 228 to 231](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L228-L231)
 Le code qui retirait une condition contenant la variable est supprimé : il prouvait faux. Te souviens-tu du cas de
 l'issue #48 qui en avait besoin ?
 
 ### Types récursifs qui ne sont pas croissants (#162)
 <!-- src/kernel/compare.ml | (* the bodies of two recursive types: an inclusion is not enough if they are not monotone *) | if Variance.monotone b2 then eq_bndr s b1 b2 else ieq_bndr b1 b2 in -->
-[`src/kernel/compare.ml`, lines 103 to 105](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L103-L105)
+[`src/kernel/compare.ml`, lines 101 to 103](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L101-L103)
 De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le seul endroit où cette hypothèse était oubliée ?
 
 **Conclusion de la dernière review** (batch5) sur les doutes ci-dessous : un argument, mais pas une preuve complète, dit que
@@ -142,7 +142,7 @@ Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acc
 
 ### Axiome du choix par l'horloge
 <!-- src/kernel/ast.ml | let ac_right a v = | (equiv psi_n true (valu no_pos (box v))))) -->
-[`src/kernel/ast.ml`, lines 773 to 778](https://github.com/craff/pml/blob/latest/src/kernel/ast.ml#L773-L778)
+[`src/kernel/ast.ml`, lines 775 to 780](https://github.com/craff/pml/blob/latest/src/kernel/ast.ml#L775-L780)
 `χ v` donne n avec ψ⟨n⟩ ≡ v. C'est l'instruction « quote » de Krivine : il faut que les valeurs soient dénombrables modulo ≡.
 À l'exécution, deux appels donnent deux nombres. Le pool ne les identifie pas.
 

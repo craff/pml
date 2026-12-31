@@ -338,6 +338,7 @@ let link externs src exe =
   let frames = if is "\"x86_64" then "" else "--frame-pointer=all" in
   run "llc %s %s %s -filetype=obj %s -o %s" !level code frames
     (q (file "4.bc")) (q (file ".o"));
-  run "%s %s -pthread %s -o %s -lm" linker exe_options (q (file ".o")) (q exe);
+  let libs = if is "windows" then "-lm -lws2_32 -lntdll" else "-lm" in
+  run "%s %s -pthread %s -o %s %s" linker exe_options (q (file ".o")) (q exe) libs;
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]

@@ -24,14 +24,14 @@ val main : {} =
     let p = new_poll fail;
     let l = listen { ip = localhost, port = 0u16 } fail; watch p l 1u64 fail;
     let port = port_of l fail;
-    let r = accept l fail; test (is_later r);
-    let c = connect { ip = localhost, port = port } fail; watch p c 2u64 fail;
+    let r = accept l fail; test (is_later r); expect p l 1u64 Receive fail;
+    let c = connect { ip = localhost, port = port } fail; watch p c 2u64 fail; expect p c 2u64 Send fail;
     let es = wait p 1000i32 fail; test (case es { [] → false | _ :: _ → true });
     connected c fail;
     case accept l fail {
       Later   → test false
       Done[s] →
-        watch p s 3u64 fail;
+        watch p s 3u64 fail; expect p s 3u64 Receive fail;
         let m : str = "hello"; let n = length m; use whole_room m;
         let r = send c m 0u64 n {} fail; test (has_moved r 5u64);
         let es = wait p 1000i32 fail;
@@ -46,5 +46,5 @@ val main : {} =
   // nobody listens
   try fail {
     let c = connect { ip = localhost, port = 1u16 } fail;
-    let p = new_poll fail; watch p c 1u64 fail; let es = wait p 1000i32 fail; connected c fail; test false }
+    let p = new_poll fail; watch p c 1u64 fail; expect p c 1u64 Send fail; let es = wait p 1000i32 fail; connected c fail; test false }
   with e { test true }

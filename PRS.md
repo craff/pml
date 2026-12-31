@@ -127,9 +127,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 119 | [#177](https://github.com/craff/pml/pull/177) | 👀 look first | lib/file.pml : lire et écrire des fichiers | `runtime/c-expressions` (#176) | +202 −10 |
 | 120 | [#178](https://github.com/craff/pml/pull/178) | ✅ merge | Compilateur : les bornes d'un tableau ne dépendent pas de ses éléments | `lib/files` (#177) | +39 −14 |
 | 121 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
-| 122 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
-| 123 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
-| 124 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
+| 122 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +218 −0 |
+| 123 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
+| 124 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
+| 125 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
 
 ## Reviews
 
@@ -172,6 +173,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#182** 👀 look first: the flow of a term that is executed but not typed: refused by the compiler when it is not known, instead of a crash.
 - **#183** 👀 look first: the collector: a list being built after a collection is not promoted block by block. Read `publish` and its three calls.
 - **#184** 👀 look first: the collector: the minor collections never wait. Read `doubt`: the values given to the other threads.
+- **#185** 👀 look first: the scheduler, in PML: the names and the way `out` is given from call to call.
 
 ## Branches to delete
 

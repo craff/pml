@@ -59,7 +59,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] A thread that waits in C must be known by the collector, as the ones that sleep: the others wait for it today. The
       events are then kept in a block of C, because the arrays may move.
 - [ ] IPv6, and the names of machines.
-- [ ] A scheduler in PML for the tasks that wait (`examples/scheduler.pml` is a beginning).
+- [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
+- [ ] Its proofs: no task is lost. The table of the tasks in its own file, with its laws. A buffer that is kept when a
+      continuation is used only once.
 - [ ] PMLHttp: one static page.
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
 

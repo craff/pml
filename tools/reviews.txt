@@ -50,3 +50,4 @@
 182 | look | the flow of a term that is executed but not typed: refused by the compiler when it is not known, instead of a crash.
 183 | look | the collector: a list being built after a collection is not promoted block by block. Read `publish` and its three calls.
 184 | look | the collector: the minor collections never wait. Read `doubt`: the values given to the other threads.
+185 | look | the scheduler, in PML: the names and the way `out` is given from call to call.

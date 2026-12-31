@@ -1,6 +1,6 @@
 
 def land⟨a:τ,b:τ⟩ = if a { b } else { false }
-def lor ⟨a:τ,b:τ⟩ = if a { true } else { b }
+def lor ⟨a:τ,b:τ⟩ = if a { (true : bool) } else { b }
 def limp⟨a:τ,b:τ⟩ = if a { b } else { true }
 
 infix (&&) = land⟨⟩ priority 6 right associative

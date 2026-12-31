@@ -50,6 +50,8 @@ jobs:
       - run: opam exec -- make install
       - run: opam exec -- make tests
       - run: opam exec -- make book_tests
+      - run: opam exec -- make flow_tests
+        if: matrix.ocaml == '5.4'
 
   llvm:
     name: LLVM (${{ matrix.os }})

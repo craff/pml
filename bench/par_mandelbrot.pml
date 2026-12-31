@@ -34,7 +34,7 @@ val row : uint64 ⇒ uint64 = fun y {
 }
 val total : vector⟨uint64,last⟩ ⇒ uint64 = fun t {
   use leq_refl64 last; down last (fun i acc { acc + vector_get last t i }) (sized last) {} 0u64 }
-close last escape row total print_digits sized
+close last escape row total sized
 val main : {} =
   print_str (decimal (total (par_init last 10u64 row)));
   print "\n"

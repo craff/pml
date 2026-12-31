@@ -48,8 +48,9 @@ val rec #loop has_word : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ 
 
 //// Requests ////////////////////////////////////////////////////////////////
 
-// [only_header] for the method HEAD. The connection is closed after the answer if [keep] is false.
-type request = { only_header : bool ; path : str ; query : str ; keep : bool }
+// [only_header] for the method HEAD. The connection is closed after the answer if [keep] is false. [target] is the path
+// as it was received, and [since] the date of the copy that the client has.
+type request = { only_header : bool ; path : str ; target : str ; query : str ; keep : bool ; since : str }
 // The number is the status of the answer.
 type parsed = [ Request of request ; Refused of uint64 ]
 
@@ -66,7 +67,7 @@ val rec decoded : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ option�
             case decoded k t (i + 3u64) j { None → None | Some[l] → some (u8_of_u64 (16u64 * a + b) :: l) } }
         } else { case decoded k t (i + 1u64) j { None → None | Some[l] → some (c :: l) } } } } }
 
-type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; body : bool ; coded : bool }
+type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; body : bool ; coded : bool ; date : str }
 type read_fields = [ Fields of fields ; Wrong ]
 
 val is_control : char ⇒ bool = fun c { if c <₈ 32u8 { if c =?₈ 9u8 { false } else { true } } else { c =?₈ 127u8 } }
@@ -83,7 +84,8 @@ val add_field : str ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ f
     { f with close_it, keep_it }
   } else {
   if same_word t i n "content-length" { let body : bool = if same_word t b e "0" { f.body } else { true }; { f with body } } else {
-  if same_word t i n "transfer-encoding" { { f with coded = true } } else { f } } } } }
+  if same_word t i n "transfer-encoding" { { f with coded = true } } else {
+  if same_word t i n "if-modified-since" { { f with date = text t b e } } else { f } } } } } }
 
 val rec #loop fields_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ read_fields = fun k t i j f {
   case k {
@@ -98,7 +100,7 @@ val rec #loop fields_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 �
             let q = if b < e { trim_from (sized (e - b)) t e } else { e };
             fields_from k t (e + 2u64) j (add_field t i n b q f) } else { Wrong } } } else { Wrong } } }
 
-val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, body = false, coded = false }
+val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, body = false, coded = false, date = "" }
 
 // [recent] for HTTP/1.1, and not for HTTP/1.0.
 val request_of : bool ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parsed = fun only recent t p q f {
@@ -110,7 +112,8 @@ val request_of : bool ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ pars
     let keep : bool = if f.close_it { false } else { recent || f.keep_it };
     case decoded (sized (m - p)) t p m {
       None    → Refused[400u64]
-      Some[l] → Request[{ only_header = only, path = of_chars l, query = text t (m + 1u64) q, keep = keep }] } } } } }
+      Some[l] → Request[{ only_header = only, path = of_chars l, target = text t p m, query = text t (m + 1u64) q,
+                          keep = keep, since = f.date }] } } } } }
 
 // The header from [i] to [j - 1], with the empty line at the end.
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
@@ -133,13 +136,16 @@ val rec #loop header_end : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ option⟨
 
 //// Responses ///////////////////////////////////////////////////////////////
 
-type response = { status : uint64 ; kind : str ; body : str }
+// [more] contains other lines of the header, with "\r\n" before each of them.
+type response = { status : uint64 ; kind : str ; body : str ; more : str }
 val html : str = "text/html; charset=utf-8"
-val page : str ⇒ response = fun s { { status = 200u64, kind = html, body = s } }
+val page : str ⇒ response = fun s { { status = 200u64, kind = html, body = s, more = "" } }
 
 val reason : uint64 ⇒ str = fun s {
   case s {
     200u64 → "OK"
+    301u64 → "Moved Permanently"
+    304u64 → "Not Modified"
     400u64 → "Bad Request"
     404u64 → "Not Found"
     413u64 → "Content Too Large"
@@ -148,7 +154,8 @@ val reason : uint64 ⇒ str = fun s {
     505u64 → "HTTP Version Not Supported"
     _      → "" } }
 val error_page : uint64 ⇒ response = fun s {
-  { status = s, kind = "text/plain", body = concat (decimal s :: " " :: reason s :: "\n" :: []) } }
+  { status = s, kind = "text/plain", body = concat (decimal s :: " " :: reason s :: "\n" :: []), more = "" } }
+val redirect : str ⇒ response = fun s { { error_page 301u64 with more = concat ("\r\nLocation: " :: s :: []) } }
 
 // A page, or the file [path] in the directory [root], which has no '/' at the end.
 type answer = [ Page of response ; File of { root : str ; path : safe_path } ]
@@ -159,13 +166,13 @@ val file_in : str ⇒ request ⇒ answer = fun root q {
   if safe p { File[{ root = root, path = p }] } else { Page[error_page 404u64] } }
 
 // The header of a response with [n] bytes.
-val write_header : bool ⇒ uint64 ⇒ str ⇒ uint64 ⇒ str = fun keep status kind n {
+val write_header : bool ⇒ uint64 ⇒ str ⇒ uint64 ⇒ str ⇒ str = fun keep status kind n more {
   concat ("HTTP/1.1 " :: decimal status :: " " :: reason status :: "\r\nContent-Type: " :: kind
-          :: "\r\nContent-Length: " :: decimal n
+          :: "\r\nContent-Length: " :: decimal n :: more
           :: (if keep { "\r\n\r\n" } else { "\r\nConnection: close\r\n\r\n" }) :: []) }
 // The bytes to send.
 val write_response : bool ⇒ bool ⇒ response ⇒ str = fun only keep r {
-  let h = write_header keep r.status r.kind (length r.body);
+  let h = write_header keep r.status r.kind (length r.body) r.more;
   if only { h } else { concat (h :: r.body :: []) } }
 
 //// Types of files //////////////////////////////////////////////////////////

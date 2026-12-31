@@ -73,3 +73,5 @@
 206 | look | `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 207 | look | `lib/date.pml` is compared with Python, not proved. The redirection keeps the path as it was received.
 208 | ok | the header is read with a connection that has a last date; two lines in the server.
+209 | look | 15 lines in `typing.ml` that only add a note to the flow graph, and its use in `repr.ml`: a wrong note would give a wrong program.
+210 | ok | the same dates as Python for 5000 values.

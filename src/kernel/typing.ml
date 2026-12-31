@@ -760,7 +760,7 @@ let flow_number : ctxt -> pos -> string -> prop -> unit = fun ctx p l a ->
     | _         -> "?"
   in
   let fn () = Flow.annot p (l ^ "=" ^ kind a) in
-  if Pos.has_pos p then if ctx.flow = None then flow_later ctx fn else fn ()
+  if Pos.has_pos p then if ctx.flow_only = None then flow_later ctx fn else fn ()
 
 let rec subtype =
   (* With [~induct:false], the rules are applied to [a] and [b] without looking

@@ -153,6 +153,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 145 | [#206](https://github.com/craff/pml/pull/206) | 👀 look first | Tâches : une limite au temps d'attente | `lib/http-files` (#205) | +200 −84 |
 | 146 | [#207](https://github.com/craff/pml/pull/207) | 👀 look first | PMLHttp : dates, 304 et répertoires | `lib/task-deadlines` (#206) | +117 −30 |
 | 147 | [#208](https://github.com/craff/pml/pull/208) | ✅ merge | PMLHttp : une limite pour l'en-tête entier | `lib/http-dates` (#207) | +10 −6 |
+| 148 | [#209](https://github.com/craff/pml/pull/209) | 👀 look first | Compilateur : un entier lu dans un champ mélangé reste un entier | `lib/http-header-time` (#208) | +72 −6 |
+| 149 | [#210](https://github.com/craff/pml/pull/210) | ✅ merge | Dates écrites dans un seul tableau | `compiler/number-fields` (#209) | +12 −8 |
 
 ## Reviews
 
@@ -218,6 +220,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#206** 👀 look first: `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 - **#207** 👀 look first: `lib/date.pml` is compared with Python, not proved. The redirection keeps the path as it was received.
 - **#208** ✅ merge: the header is read with a connection that has a last date; two lines in the server.
+- **#209** 👀 look first: 15 lines in `typing.ml` that only add a note to the flow graph, and its use in `repr.ml`: a wrong note would give a wrong program.
+- **#210** ✅ merge: the same dates as Python for 5000 values.
 
 ## Branches to delete
 

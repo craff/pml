@@ -64,18 +64,19 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] After a wait, a task is ready (#193). Only the end of the wait, when a socket is ready, comes from the system.
 - [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
-- [x] PMLHttp: one page from the memory (#203), 50000 requests per second with one thread, nginx has about 3 times more.
+- [x] PMLHttp: one page from the memory (#203), about 80000 requests per second with one thread (#209, #210), nginx has
+      from 1.5 to 2 times more.
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
 - [x] A limit for a whole header (#208).
 - [ ] PMLHttp: the body of requests, ranges, several threads. (The dates, 304 and directories: #207.)
-- [ ] PMLHttp: write the date once each second: this costs 20 % for a small file.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte
       when the elements have no known representation. This is so for strings as soon as the program has lists of
       strings and lists of characters: in the flow graph, a type written in a file is only one node, so all the lists
-      that go through `list⟨a⟩` are mixed. One node for each instance of the type would separate them.
+      that go through `list⟨a⟩` are mixed. The numbers that are read there are now known by their type (#209). One node
+      for each instance of the type would separate the other values too.
 - [ ] A warning for `a; b` when the result of `a` is not `{}`? (question in #203)
 - [ ] `case` and `let` with an unknown type: it is fixed by the first branch (question in #202).
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.

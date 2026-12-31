@@ -103,7 +103,8 @@ val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → (request 
     case k {
       0u64     → out
       k + 1u64 →
-        case read_header (sized (max_header + 1u64)) out c i i.first fail {
+        let quick = hurry c;
+        case read_header (sized (max_header + 1u64)) out quick i i.first fail {
           End[out]  → out
           Long[out] → send_page out c false false (error_page 431u64) fail
           Header[h] →
@@ -122,7 +123,7 @@ val client_task : connection ⇒ (request ⇒ answer) ⇒ task = fun c handler {
 
 // Accept the clients, at most [k]. The number of the first one is [who]. An error is the one of a client, or there
 // are too many of them: the other ones go on. A client that sends or receives nothing for [patience] milliseconds is
-// forgotten.
+// forgotten, and one that takes more time to send a whole header too.
 val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → uint64 → (request ⇒ answer) → fails⟨task_error⟩ →ꜝ out =
   fun k out l who patience handler fail {
     case k {

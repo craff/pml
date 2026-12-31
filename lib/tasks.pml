@@ -83,19 +83,22 @@ val late_error : io_error = { code = 60i32 }
 #endif
 
 // A task waits at most [patience] milliseconds for this connection, or about one second more. It waits for ever with
-// [never].
-type connection = { poll : poll ; socket : socket ; who : uint64 ; patience : uint64 }
+// [never]. It never waits after the time [before].
+type connection = { poll : poll ; socket : socket ; who : uint64 ; patience : uint64 ; before : uint64 }
 val new_connection : poll ⇒ socket ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ connection = fun p s who fail {
-  watch p s who fail; { poll = p, socket = s, who = who, patience = never } }
+  watch p s who fail; { poll = p, socket = s, who = who, patience = never, before = never } }
 
 // Whole seconds, so that the scheduler looks at the time at most once each second.
 val limit : uint64 ⇒ꜝ uint64 = fun patience {
   if patience =? never { never } else { ((now {} + patience) / 1000u64 + 1u64) * 1000u64 } }
 
+// The same connection, when all that follows must end before [patience].
+val hurry : connection →ꜝ connection = fun c { let l = limit c.patience; let before = min64 c.before l; { c with before } }
+
 // Wait until this side of the socket is ready.
 val ready : out → connection → side → fails⟨task_error⟩ →ꜝ out = fun out c side fail {
   expect c.poll c.socket c.who side (fun e { fail { error = e, out = out } });
-  let r = await out c.who side (limit c.patience);
+  let r = await out c.who side (min64 c.before (limit c.patience));
   case r.reason {
     Came   → r.out
     Closed → fail { error = closed_error, out = r.out }

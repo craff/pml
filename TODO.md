@@ -73,8 +73,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: several threads (#213).
 - [x] PMLHttp: the requests are read in one buffer for each thread, without copies (#214, #215).
 - [x] PMLHttp: sendfile on Linux (#216).
-- [ ] PMLHttp: write the answers in this buffer too.
-- [ ] PMLHttp: stop the server, with a test of several threads; the answers that are late with wine.
+- [x] PMLHttp: a thread stops when no client comes, with a test of several threads (#217). Writing the answers in the
+      buffer too was not faster: most of the time is now in the system.
+- [ ] PMLHttp: stop the server when we want, for instance with a signal.
 - [ ] PMLHttp: `Transfer-Encoding: chunked`, a limit for a body that comes slowly.
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.

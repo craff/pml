@@ -161,6 +161,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 153 | [#214](https://github.com/craff/pml/pull/214) | 👀 look first | Mise à jour sur place dans le corps d'un save | `lib/http-threads` (#213) | +25 −4 |
 | 154 | [#215](https://github.com/craff/pml/pull/215) | 👀 look first | PMLHttp : lire dans un seul tampon, sans allouer | `compiler/save-body` (#214) | +217 −150 |
 | 155 | [#216](https://github.com/craff/pml/pull/216) | 👀 look first | PMLHttp : sendfile sous Linux | `lib/http-buffer` (#215) | +43 −13 |
+| 156 | [#217](https://github.com/craff/pml/pull/217) | ✅ merge | PMLHttp : arrêt quand il n'y a plus de client, et test à plusieurs fils | `lib/http-sendfile` (#216) | +70 −7 |
 
 ## Reviews
 
@@ -234,6 +235,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#214** 👀 look first: the time of a continuation in `temporal.ml`: is the body of `save` never executed again?
 - **#215** 👀 look first: `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
 - **#216** 👀 look first: `c_send_file`, and SIGPIPE which is ignored by a server.
+- **#217** ✅ merge: a thread stops when no client comes; the test uses four threads.
 
 ## Branches to delete
 

@@ -23,7 +23,7 @@ type waiter = { rest : task ; closed : task }
 // The tasks that can continue, and the ones that wait for a number: there may be several of them.
 type state = { ready : list⟨task⟩ ; waiting : buckets⟨waiter⟩ }
 
-val add_ready : task ⇒ state ⇒ state = fun t w { { ready = t :: w.ready, waiting = w.waiting } }
+val add_ready : task ⇒ state ⇒ state = fun t w { { w with ready = t :: w.ready } }
 val rec resume : bool ⇒ list⟨waiter⟩ ⇒ list⟨task⟩ ⇒ list⟨task⟩ = fun closed l ready {
   case l {
     []     → ready
@@ -40,7 +40,7 @@ val next : step ⇒ state ⇒ state = fun s w {
   case s {
     Done     → w
     Fork[f]  → add_ready f.task (add_ready f.rest w)
-    Wait[r]  → { ready = w.ready, waiting = insert w.waiting 0u64 r.number r.waiter }
+    Wait[r]  → { w with waiting = insert w.waiting 0u64 r.number r.waiter }
     Close[c] → add_ready c.rest (wake_all true c.numbers w) } }
 
 //// No task is lost //////////////////////////////////////////////////////////

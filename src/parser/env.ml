@@ -254,24 +254,40 @@ let load_file : string -> unit = fun fn ->
     let global_values = SMap.fold SMap.add local_values !env.global_values in
     env := { !env with global_sorts; global_exprs; global_values }
 
-(** All the constructors of the type that has these ones, if there is only one. *)
 exception Unknown_constructors of string list
+exception Unknown_fields of string list
 
+let names m = List.sort compare (A.fold (fun c _ l -> c :: l) m [])
+
+(* The sets of names of a type: its constructors, or the fields of a closed record, which may be the argument
+   of a constructor. *)
+let sets : type a. bool -> a ex loc -> string list list = fun fields e ->
+  let rec fn : type a. a ex loc -> string list list = fun e -> match (Norm.whnf e).elt with
+    | HFun(_,_,b)            -> fn (bndr_term b)
+    | FixM(_,_,b,_)          -> fn (bndr_term b)
+    | FixN(_,_,b,_)          -> fn (bndr_term b)
+    | HDef(_,d)              -> fn d.expr_def
+    | Exis(_,b)              -> fn (bndr_term b)
+    | Rest(a,_)              -> fn a
+    | Memb(_,a)              -> (match (Norm.whnf a).elt with Prod(m,_) when fields -> [names m] | _ -> fn a)
+    | DSum(m,_) when fields  -> A.fold (fun _ (_,a) l -> (match (Norm.whnf a).elt with HDef _ -> [] | _ -> fn a) @ l) m []
+    | DSum(m,_)              -> [names m]
+    | _                      -> []
+  in fn e
+
+(* The only set that contains [known], in the types that are defined. *)
+let only_one : bool -> string option -> string list -> string list option = fun fields name known ->
+  let add id (Expr(_,d)) l =
+    if name <> None && name <> Some id then l else
+    let is_good cs = List.for_all (fun c -> List.mem c cs) known in
+    List.fold_left (fun l cs -> if is_good cs && not (List.mem cs l) then cs :: l else l) l (sets fields d.expr_def)
+  in
+  match SMap.fold add !env.global_exprs [] with [cs] -> Some cs | _ -> None
+
+(** All the constructors of the type that has these ones, if there is only one. *)
 let constructors : string list -> string list = fun known ->
-  let rec fn : type a. a ex loc -> string list = fun e -> match (Norm.whnf e).elt with
-    | HFun(_,_,b)     -> fn (bndr_term b)
-    | FixM(_,_,b,_)   -> fn (bndr_term b)
-    | FixN(_,_,b,_)   -> fn (bndr_term b)
-    | HDef(_,d)       -> fn d.expr_def
-    | Memb(_,a)       -> fn a
-    | Rest(a,_)       -> fn a
-    | DSum(m,_)       -> List.sort compare (A.fold (fun c _ l -> c :: l) m [])
-    | _               -> []
-  in
-  let add _ (Expr(_,d)) l =
-    let cs = fn d.expr_def in
-    if List.for_all (fun c -> List.mem c cs) known && not (List.mem cs l) then cs :: l else l
-  in
-  match SMap.fold add !env.global_exprs [] with
-  | [cs] -> cs
-  | _    -> raise (Unknown_constructors known)
+  match only_one false None known with Some cs -> cs | None -> raise (Unknown_constructors known)
+
+(** All the fields of the records that have these ones. The type may be given. *)
+let fields : string option -> string list -> string list = fun name known ->
+  match only_one true name known with Some ls -> ls | None -> raise (Unknown_fields known)

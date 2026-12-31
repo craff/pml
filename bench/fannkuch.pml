@@ -74,8 +74,7 @@ val rec perms : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ state ⇒ state = fun d size
       let d = m.int + 1u64;
       times (sized (d + 1u64)) (fun s {
         let s = perms m size s;
-        { p = shift (sized d) 0u64 (get s.p 0u64) s.p, q = s.q, max = s.max,
-          sum = s.sum, even = s.even } }) s
+        { s with p = shift (sized d) 0u64 (get s.p 0u64) s.p } }) s
   }
 }
 val rec print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {

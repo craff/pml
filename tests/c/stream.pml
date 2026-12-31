@@ -49,7 +49,7 @@ val receive_some : poll ⇒ socket ⇒ progress ⇒ fails⟨io_error⟩ →ꜝ p
     let t : str = array_make 0u64 29999u64 0u8; let n = length t; use whole_room t;
     let a = receive s t 0u64 n {} fail; let count = a.count; let b = a.buffer;
     case count {
-      Later   → expect p s 2u64 Receive fail; { done = r.done, wait = true, sum = r.sum }
+      Later   → expect p s 2u64 Receive fail; { r with wait = true }
       Done[k] → { done = r.done + k, wait = false, sum = sum_of b k r.sum } } } }
 
 val rec has : uint64 ⇒ side ⇒ list⟨event⟩ ⇒ bool = fun k side l {
@@ -63,7 +63,7 @@ val rec has : uint64 ⇒ side ⇒ list⟨event⟩ ⇒ bool = fun k side l {
 val rec wait_for : nat ⇒ poll ⇒ uint64 ⇒ side ⇒ fails⟨io_error⟩ →ꜝ {} = fun n p k side fail {
   case n { 0 → {} | S[n] → let es = wait p 1000i32 fail; if has k side es { {} } else { wait_for n p k side fail } } }
 val awake : progress ⇒ bool ⇒ progress = fun r b {
-  let wait : bool = if b { false } else { r.wait }; { done = r.done, wait = wait, sum = r.sum } }
+  let wait : bool = if b { false } else { r.wait }; { r with wait } }
 
 type both = { sender : progress ; receiver : progress ; waits : uint64 }
 val rec loop : ∀o, sized64⟨o⟩ ⇒ poll ⇒ socket ⇒ socket ⇒ uint64 ⇒ both ⇒ fails⟨io_error⟩ →ꜝ both = fun fuel p a b size r fail {

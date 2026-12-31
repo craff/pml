@@ -134,7 +134,9 @@ VERSIONS = [
      'add_ready f.task (add_ready f.rest w)', 'add_ready f.task w'),
     ("lib/scheduler.pml", 'awaited_ready: nobody waits for the numbers',
      '∀w∈state, is_awaited l w ⇒\n    ¬ no_task (wake_all', '∀w∈state, ¬ is_awaited l w ⇒\n    ¬ no_task (wake_all'),
-    ("lib/tasks.pml", 'wait_for: any number', 'if is_awaited l w { l } else', 'if is_awaited l w { [] } else'),
+    ("lib/scheduler.pml", 'expire: the tasks that are late are lost', '{ v with soon', '{ v with ready = [], soon'),
+    ("lib/safe_path.pml", 'good: a name may start with a point', "if d =?₈ '.' { false } else", "if d =?₈ '.' { true } else"),
+    ("lib/tasks.pml", 'wait_for: any number', 'if is_awaited l w { some l } else', 'if is_awaited l w { some [] } else'),
 ]
 
 def refused(version):

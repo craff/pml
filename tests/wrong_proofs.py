@@ -96,6 +96,18 @@ VERSIONS = [
     ("lib/matrix_vector.pml", 'par_init_law: another element',
      'vector_get n (par_init n size f) i ≡ f i = fun n size f i {',
      'vector_get n (par_init n size f) i ≡ f 0u64 = fun n size f i {'),
+    ("examples/lu_cells.pml", 'lu_cells: the factors are not divided',
+     'i j (sized j) {} /ᶠ c j j } else { reduced n a c i j (sized i) {} } }',
+     'i j (sized j) {} } else { reduced n a c i j (sized i) {} } }'),
+    ("examples/lu_cells.pml", 'lu_cells: one product is missing in the upper part',
+     'i j (sized j) {} /ᶠ c j j } else { reduced n a c i j (sized i) {} } }',
+     'i j (sized j) {} /ᶠ c j j } else { reduced n a c i j (sized 0u64) {} } }'),
+    ("examples/lu_error.pml", 'the subtractions have no error',
+     '{ p.count *ₙ weight a p r +ₙ product_bound p }', '{ product_bound p }'),
+    ("examples/lu_error.pml", 'the division has no error',
+     '≤ₙ upper_bound a p r +ₙ ((weight a p r +ₙ s) +ₙ bits64 {} *ₙ abs d)', '≤ₙ upper_bound a p r'),
+    ("examples/lu_error.pml", 'a number may be divided by 0',
+     '⇒ 1 ≤ₙ abs (f64_value y) = fun x y h {', '⇒ 2 ≤ₙ abs (f64_value y) = fun x y h {'),
 ]
 
 failed = False

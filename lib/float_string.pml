@@ -356,9 +356,11 @@ val of_decimal : format ⇒ bignat ⇒ int64 ⇒ uint64 = fun f n e {
 }
 
 val rec is_prefix : chars ⇒ chars ⇒ bool = fun l r {
-  case l {
-    []     → case r { [] → true | _ :: _ → false }
-    c :: l → case r { [] → false | d :: r → if lowercase d =?₈ c { is_prefix l r } else { false } }
+  case (l, r) {
+    ([], [])         → true
+    ([], _ :: _)     → false
+    (c :: l, [])     → false
+    (c :: l, d :: r) → if lowercase d =?₈ c { is_prefix l r } else { false }
   }
 }
 
@@ -381,11 +383,9 @@ val read_unsigned : format ⇒ chars ⇒ option⟨uint64⟩ = fun f l {
   if is_prefix ('i' :: 'n' :: 'f' :: []) l { Some[inf] } else {
     if is_prefix ('n' :: 'a' :: 'n' :: []) l { Some[inf + 1u64] } else {
       case l {
-        []     → None
-        a :: m → case m {
-          []     → read_decimal f l
-          b :: r → if a =?₈ '0' && lowercase b =?₈ 'x' { read_hexadecimal f r } else { read_decimal f l }
-        }
+        []            → None
+        a :: []       → read_decimal f l
+        a :: b :: r → if a =?₈ '0' && lowercase b =?₈ 'x' { read_hexadecimal f r } else { read_decimal f l }
       }
     }
   }

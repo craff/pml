@@ -25,12 +25,10 @@ type middle⟨k⟩ = ∃c, { c : c∈int ; small : abs c +ₙ abs c ≤ₙ abs k
 type parity⟨n⟩ = ∃h, { h : h∈nat ; cases : [ Even of n ≡ h +ₙ h ; Odd of n ≡ S[h +ₙ h] ] }
 val rec half_nat : ∀n∈nat, parity⟨n⟩ = fun n {
   case n {
-    Zero → { h = 0, cases = Even }
-    S[m] → case m {
-      Zero → { h = 0, cases = Odd }
-      S[p] → let r = half_nat p; let h = r.h; add_n_succ h h;
-             case r.cases { Even → { h = S[h], cases = Even } | Odd → { h = S[h], cases = Odd } }
-    }
+    Zero    → { h = 0, cases = Even }
+    S[Zero] → { h = 0, cases = Odd }
+    S[S[p]] → let r = half_nat p; let h = r.h; add_n_succ h h;
+              case r.cases { Even → { h = S[h], cases = Even } | Odd → { h = S[h], cases = Odd } }
   }
 }
 val opp_sub : ∀m n∈int, opp (m - n) ≡ opp m - opp n = fun m n { add_opp_opp m (opp n) }
@@ -243,7 +241,11 @@ val two_mul : ∀g∈nat, 2 *ₙ g ≡ g +ₙ g = fun g { add_n_zero g; qed }
 val mantissa_bound : ∀b r∈nat, (b +ₙ r) +ₙ (b +ₙ r) ≤ₙ 2 +ₙ (b +ₙ S[b]) ⇒ r ≤ₙ 1 = fun b r h {
   swap4 b r; let d = b +ₙ b; add_n_succ b b; add_n_succ d 2; add_n_succ d 1; add_n_succ d 0; add_n_zero d;
   let z = r +ₙ r; let y = b +ₙ r; show (d +ₙ z) ≤ₙ (d +ₙ 3); cancel_add d z 3 {};
-  case r { Zero → qed | S[p] → case p { Zero → qed | S[q] → add_n_succ q S[q]; add_n_succ q q; let m = q +ₙ q; ✂ } } }
+  case r {
+    Zero    → qed
+    S[Zero] → qed
+    S[S[q]] → add_n_succ q S[q]; add_n_succ q q; let m = q +ₙ q; ✂
+  } }
 
 val sub_common : ∀a c d∈int, (a + d) - (c + d) ≡ a - c = fun a c d {
   add_opp_opp c d; add_commutative (opp c) (opp d); add_associative a d (opp d + opp c);

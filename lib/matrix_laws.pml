@@ -264,8 +264,12 @@ val rec par_rows_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀o, ∀d∈s
 //// Matrices /////////////////////////////////////////////////////////////////
 
 val rec lt_succ_leq : ∀m n∈nat, m <ₙ S[n] ⇒ m ≤ₙ n = fun m n h {
-  case m { Zero → zero_leq n
-         | S[p] → case n { Zero → case p { Zero → ✂ | S[_] → ✂ } | S[q] → use lt_succ_leq p q {}; qed } } }
+  case (m, n) {
+    (Zero, _)       → zero_leq n
+    (S[Zero], Zero) → ✂
+    (S[S[_]], Zero) → ✂
+    (S[p], S[q])    → use lt_succ_leq p q {}; qed
+  } }
 val rec cancel_left : ∀c a b∈nat, c +ₙ a ≤ₙ c +ₙ b ⇒ a ≤ₙ b = fun c a b h {
   case c { Zero → qed | S[c] → use cancel_left c a b {}; qed } }
 val rec succ_not_leq : ∀n∈nat, (S[n] ≤ₙ n) ≡ false = fun n {

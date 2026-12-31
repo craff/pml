@@ -117,26 +117,21 @@ val rec equiv_pop :
   fun f {
     let a such that f : list2⟨a⟩;
     let (s1,s2) = f;
-    case s2 {
-      x::s2' →
-        deduce fifo_pair.pop f ≡ Some[(x,(s1,s2'))];
-        deduce translate⟨f⟩ ≡ app s1 (rev (x::s2'));
-        deduce translate_opt⟨fifo_pair.pop f⟩ ≡ Some[(x,app s1 (rev s2'))];
-        deduce fifo_simple.pop translate⟨f⟩
-          ≡ take_last (app s1 (rev (x::s2')));
-        use lemma1 x s1 s2'
-      [] →
-        case s1 {
-          []      → {}
-          x1::s1' →
-            let _ = rev s1;
-            deduce fifo_pair.pop f ≡ fifo_pair.pop ([], rev s1);
-            deduce translate⟨f⟩ ≡ app s1 [];
-            deduce translate⟨([], rev s1)⟩ ≡ app [] (rev (rev s1));
-            show translate⟨f⟩ ≡ translate⟨([], rev s1)⟩
-              using lemma2 s1;
-            use equiv_pop ([], rev s1)
-        }
+    case (s2, s1) {
+      (x::s2', _)   → deduce fifo_pair.pop f ≡ Some[(x,(s1,s2'))];
+                      deduce translate⟨f⟩ ≡ app s1 (rev (x::s2'));
+                      deduce translate_opt⟨fifo_pair.pop f⟩ ≡ Some[(x,app s1 (rev s2'))];
+                      deduce fifo_simple.pop translate⟨f⟩
+                        ≡ take_last (app s1 (rev (x::s2')));
+                      use lemma1 x s1 s2'
+      ([], [])      → {}
+      ([], x1::s1') → let _ = rev s1;
+                      deduce fifo_pair.pop f ≡ fifo_pair.pop ([], rev s1);
+                      deduce translate⟨f⟩ ≡ app s1 [];
+                      deduce translate⟨([], rev s1)⟩ ≡ app [] (rev (rev s1));
+                      show translate⟨f⟩ ≡ translate⟨([], rev s1)⟩
+                        using lemma2 s1;
+                      use equiv_pop ([], rev s1)
     }
   }
 

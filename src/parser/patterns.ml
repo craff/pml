@@ -99,13 +99,19 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                let args = List.filter_map (fun l ->
                  match get l with Cons(d,p) when d.elt = c.elt -> Some p | _ -> None) lines in
                let has_arg = List.exists (fun p -> p <> None) args in
-               (* the name of the user if there is only one *)
+               (* the name of the user, if all the lines of this branch give the same one *)
+               let name l = match get l with
+                 | Cons(_, Some (Var(x,None))) when x.elt <> "_" -> Some x.elt
+                 | _                                             -> None in
+               let reaches l = match get l with Cons(d,_) -> d.elt = c.elt | _ -> true in
                let x = match args with
-                 | [Some (Var(x,None))] when x.elt <> "_" -> x
-                 | _                                      -> new_var c.pos in
+                 | Some (Var(x,_))::_ when List.for_all (fun l -> name l = Some x.elt)
+                                             (List.filter reaches lines) -> x
+                 | _                                                     -> new_var c.pos in
                let line l = match get l with
                  | Cons(d,p) when d.elt = c.elt ->
-                    Some { l with patterns = replace i (if has_arg then [Option.value p ~default:any] else []) l.patterns }
+                    let p = if name l = Some x.elt then any else Option.value p ~default:any in
+                    Some { l with patterns = replace i (if has_arg then [p] else []) l.patterns }
                  | Var _ as p                   ->
                     let l = bind v p l in
                     Some { l with patterns = replace i (if has_arg then [any] else []) l.patterns }
@@ -134,11 +140,20 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
        (List.map (fun (_,v,_) -> v) fs, List.map (fun (l,t) -> (fields l, t)) lines)
     | _ -> (values, lines)
   in
-  (* the values have new names: a variable of a pattern may have the name of one of them *)
-  let names = List.map (fun v -> (new_var v.pos, v)) values in
+  (* a value has a new name if it is not a variable, or if a pattern has a variable with this name *)
+  let rec has x p = match p with
+    | Var(y,_)         -> y.elt = x
+    | Cons(_,p)        -> (match p with Some p -> has x p | None -> false)
+    | Record fs        -> List.exists (fun (_,p) -> has x p) fs in
+  let is_free v = match v.elt with
+    | EVari(x,_) -> not (List.exists (fun (ps,_) -> List.exists (has x.elt) ps) lines)
+    | _          -> false in
+  let values = List.map (fun v -> if is_free v then (v, None) else
+    let x = new_var v.pos in (evari None x, Some (x, v))) values in
+  let names = List.filter_map snd values in
   let lines = List.map (fun (patterns, term) -> { patterns; vars = []; term; used = ref false }) lines in
-  let t = match lines_to (List.map (fun (x,_) -> evari None x) names) lines with
+  let t = match lines_to (List.map fst values) lines with
     | Some t -> t
-    | None   -> in_pos _loc (ECase(List.hd values, ref `T, [])) in
+    | None   -> in_pos _loc (ECase(fst (List.hd values), ref `T, [])) in
   List.iter (fun l -> if not !(l.used) then raise (Unused_pattern l.term.pos)) lines;
   List.fold_right (fun (x,v) t -> let_binding _loc `Non (`LetArgVar(x,None)) v t) names t

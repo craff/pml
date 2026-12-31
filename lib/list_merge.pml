@@ -9,12 +9,10 @@ include lib.list_insert_sort
 // An element of the first list is before the equal ones of the second list.
 val rec merge : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ =
   fun o l1 l2 {
-    case l1 {
-      []     → l2
-      x1::r1 → case l2 {
-        []     → l1
-        x2::r2 → if o.cmp x1 x2 { x1 :: merge o r1 l2 } else { x2 :: merge o l1 r2 }
-      }
+    case (l1, l2) {
+      ([], _)          → l2
+      (x1::r1, [])     → l1
+      (x1::r1, x2::r2) → if o.cmp x1 x2 { x1 :: merge o r1 l2 } else { x2 :: merge o l1 r2 }
     }
   }
 
@@ -24,26 +22,22 @@ val merge_nil : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, merge o 
 val rec insert_merge : ∀a, ∀o∈total_preorder⟨a⟩, ∀x∈a, ∀l1 l2∈list⟨a⟩,
     insert o x (merge o l1 l2) ≡ merge o (insert o x l1) l2 =
   fun o x l1 l2 {
-    case l1 {
-      []     → case l2 {
-        []     → qed
-        x2::r2 → if o.cmp x x2 { qed } else { use insert_merge o x [] r2; qed } }
-      x1::r1 → case l2 {
-        []     → use merge_nil o (insert o x l1); qed
-        x2::r2 →
-          if o.cmp x1 x2 {
-            if o.cmp x x1 { use o.trans x x1 x2 {} {}; qed }
-            else { use insert_merge o x r1 l2; qed }
-          } else {
-            if o.cmp x x2 {
-              use o.total x1 x2;
-              use o.trans x x2 x1 {} {}; qed
-            } else {
-              use insert_merge o x l1 r2;
-              if o.cmp x x1 { qed } else { qed }
-            }
-          }
-      }
+    case (l1, l2) {
+      ([], [])         → qed
+      ([], x2::r2)     → if o.cmp x x2 { qed } else { use insert_merge o x [] r2; qed }
+      (x1::r1, [])     → use merge_nil o (insert o x l1); qed
+      (x1::r1, x2::r2) → if o.cmp x1 x2 {
+                           if o.cmp x x1 { use o.trans x x1 x2 {} {}; qed }
+                           else { use insert_merge o x r1 l2; qed }
+                         } else {
+                           if o.cmp x x2 {
+                             use o.total x1 x2;
+                             use o.trans x x2 x1 {} {}; qed
+                           } else {
+                             use insert_merge o x l1 r2;
+                             if o.cmp x x1 { qed } else { qed }
+                           }
+                         }
     }
   }
 

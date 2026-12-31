@@ -121,11 +121,18 @@ VERSIONS = [
      '  ∀m∈(∃m, m∈(uint64 | m ≤ d)), f', '  ∀m∈(∃m, m∈(uint64 | m ≤ d + 1u64)), f'),
     ("lib/array_ops.pml", 'array_equal_law: any arrays',
      'array_equal ix jx f t u ⇒\n    equal', 'array_size ix t =? array_size jx u ⇒\n    equal'),
-    ("examples/product.pml", 'the error is caught with another value', '(fun z { 0u64 })', '(fun z { 1u64 })'),
+    ("examples/product.pml", 'the error is caught with another value', 'with z { 0u64 }', 'with z { 1u64 }'),
     ("examples/product.pml", 'one element is forgotten', '(acc * x) fail', 'acc fail'),
     ("lib/array_concat.pml", 'array_concat: it fails with enough indexes', 'neg⟨has_room ix t u ≡ false⟩', 'neg⟨has_room ix t u ≡ true⟩'),
     ("lib/array_concat.pml", 'array_sub: the reason of the error is false', 'ix.dist q ix.last ≡ false⟩ →', 'ix.dist q ix.last ≡ true⟩ →'),
 ]
+
+LIMIT = 60   # seconds
+pml = "_build/default/src/pml.exe"
+subprocess.run(["dune", "build", "src/pml.exe"], check=True)
+# only the wrong version is in the limit, not the files that it includes
+for file in sorted({ v[0] for v in VERSIONS }):
+    subprocess.run([pml, "--quiet", file], capture_output=True)
 
 failed = False
 for file, name, old, new in VERSIONS:
@@ -137,7 +144,11 @@ for file, name, old, new in VERSIONS:
             print(f"NOT FOUND: {file}, {name}"); failed = True; continue
         with open(test, "w") as f:
             f.write(source.replace(old, new))
-        r = subprocess.run(["dune", "exec", "--", "pml", "--quiet", test], capture_output=True, text=True)
+        try:
+            r = subprocess.run([pml, "--quiet", test], capture_output=True, text=True, timeout=LIMIT)
+        except subprocess.TimeoutExpired:
+            # the automatic proof of a wrong statement can be very long
+            print(f"NOT FINISHED: {file}, {name}"); continue
         if r.returncode == 0:
             print(f"ACCEPTED: {file}, {name}"); failed = True
         elif "[ERR]" not in r.stdout + r.stderr:

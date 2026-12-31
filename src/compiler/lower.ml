@@ -119,6 +119,7 @@ let used_vars : (valu -> Temporal.reuse option) -> (string * glob list) list -> 
     | Oper(_,_,vs,_)  -> List.iter valu vs
     | Nat(v,_,_)      -> valu v
     | Arr(_,_,_,vs,_) -> List.iter valu vs
+    | Ext(_,vs)      -> List.iter (fun (_,v) -> valu v) vs
     | Prnt _
     | Clock _
     | Fail _          -> ()
@@ -687,6 +688,21 @@ let print : info -> out_channel -> unit = fun info ch ->
          numbers [List.hd os] (fun raws ->
            result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; pieces = None; from = Flow.Non; alloc = `Yes }))
     | Arr(i,kd,o,vs,node) -> array k i kd o vs node
+    | Ext(e,vs)    ->
+       let x = name k and r = temp () in
+       let rec args l k = match l with
+         | []                                -> k []
+         | (Prim.Number _, _, o)::l          ->
+            numbers [o] (fun os -> args l (fun l -> k ((List.hd os, None)::l)))
+         | (Prim.Table (kind,_), (i,_), o)::l ->
+            let a = repr.array i in
+            if a.elements <> Numbers kind then
+              (Output.err_msg "%s: the elements of this array are not kept as in C." e.code; exit 1);
+            args l (fun l -> k ((o, Some a)::l))
+       in
+       values (List.map snd vs) (fun os ->
+         args (List.map2 (fun (a,v) o -> (a,v,o)) (List.combine e.args vs) os) (fun l ->
+           Seq(Call_c(r, e, l), box (Prim.result Prim.u64 (Prim.Extern e)) x r (fun () -> return k (Loc x)))))
     | Fail s       -> Abort s
 
   (* Read the raw integers. *)
@@ -781,6 +797,11 @@ let print : info -> out_channel -> unit = fun info ch ->
                   let (y, z) = (temp (), temp ()) in
                   Seq(Fit(y, z, t, p, r), set (Loc y) [Loc z; r])
                | _      -> set t l)))
+      | (Modify, [t])           ->
+         let copy = match update (List.hd vs) with
+           | None   -> Copy_array(x, a, t)
+           | Some _ -> Write(x, t, []) in
+         Seq(copy, return ())
       | (Make, [lo;hi;v])       ->
          numbers [lo; hi] (fun l ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in

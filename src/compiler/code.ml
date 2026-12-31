@@ -109,6 +109,8 @@ type instr =
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op                       (** block with a raw integer *)
+  | Call_c of string * Prim.extern * (op * Repr.array option) list
+  (** function of C: raw integers and arrays *)
   | Prim  of string * Prim.kind * Prim.op * op list * (op * op) option
   (** Operation on raw integers. For a test, the values of the result. *)
 
@@ -273,6 +275,7 @@ let uses : string -> code -> bool = fun x c ->
     | Fit(_,_,a,b,c)          -> op a || op b || op c
     | Fill_small(y,_,_,o)     -> y = x || op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
+    | Call_c(_,_,l)             -> List.exists (fun (o,_) -> op o) l
     | Prim(_,_,_,os,None)       -> List.exists op os
     | Prim(_,_,_,os,Some(t,f))  -> List.exists op (t::f::os)
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
@@ -345,7 +348,6 @@ let rec run c = match c with
 let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
-  | Seq(Prim(_,_,Extern { nondet = true; _ },_,_) as i, c) -> Seq(i, sink c)
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_,_) | Dyn_raw(x,_,_)
          | Arg_raw(x,_) | Load_small(x,_,_,_,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
      let c = sink c in

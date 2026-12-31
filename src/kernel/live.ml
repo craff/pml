@@ -28,6 +28,7 @@ let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
   let erasable = erasable pure in
   match t with
   | TOper(_,Prim.Extern e,_,_)   -> not e.nondet
+  | TOper(_,Prim.(Array Modify),_,_) -> false
   | TValu _ | TProj _ | TOper _  -> true
   | TAppl(_,TValu(VLAbs(_,b)),u) -> erasable u && erasable (snd (unbind b))
   | TAppl(k,t,u)                 -> pure k && erasable t && erasable u

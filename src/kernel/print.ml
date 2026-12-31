@@ -58,6 +58,7 @@ let hint fn ch = function
   | Eval            -> fprintf ch "eval"
   | Sugar           -> fprintf ch "sugar"
   | Axiom           -> fprintf ch "axiom"
+  | Trust _         -> fprintf ch "C"
   | Close(true,ls)  -> fprintf ch "close %t;"
                          (fun ch -> List.iter fn ls)
   | Close(false,ls) -> fprintf ch "open %t;"

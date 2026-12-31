@@ -1,5 +1,6 @@
 (** The code in C for the functions of C that a program uses. All the numbers are given in 64 bits,
-    as in {!Prim.wrap}: a small function converts them. It is inlined in the program. *)
+    as in {!Prim.wrap}: a small function converts them. It is not inlined: the calls to C must not have an
+    entry in the tables of the GC. *)
 
 open Prim
 
@@ -10,7 +11,8 @@ let c_type k = match k.opaque with Some o -> o.c_type | None -> if k.float then 
 
 let headers es =
   let of_type k = Option.map (fun (o : opaque) -> o.header) k.opaque in
-  let fn (e : extern) = e.header :: List.filter_map of_type (Option.to_list e.res @ e.args) in
+  let kind = function Number k | Table (k,_) -> k in
+  let fn (e : extern) = e.header :: List.filter_map of_type (Option.to_list e.res @ List.map kind e.args) in
   let hs = List.sort_uniq compare (List.concat_map fn es) in
   "#include <stdint.h>\n" ^ String.concat "" (List.map (Printf.sprintf "#include \"%s\"\n") hs)
 
@@ -18,7 +20,9 @@ let numbered l = List.mapi (fun i k -> (Printf.sprintf "x%d" i, k)) l
 
 let code es =
   let bits k = Printf.sprintf "union { uint%d_t n; %s x; }" k.bits (c_type k) in
-  let arg (x,k) =
+  let arg (x,a) = match a with
+    | Table _  -> x
+    | Number k ->
     if k.float || k.opaque <> None then Printf.sprintf "((%s){ .n = %s }).x" (bits k) x
     else Printf.sprintf "(%s)%s" (c_type k) x in
   let stub e =
@@ -26,19 +30,24 @@ let code es =
     let call = if e.is_call then
         Printf.sprintf "%s(%s)" e.code (String.concat ", " (List.map arg args))
       else e.code in
-    let body = match e.res with
-      | None                 -> call ^ "; return 0;"
+    let (call, result) = match e.res with
+      | None                 -> (call, "0")
       | Some k when k.float  ->
          (* there is only one [nan] *)
-         Printf.sprintf "%s r = %s; return r != r ? 0x%LXu : ((%s){ .x = r }).n;" (c_type k) call
-           (of_float k nan) (bits k)
+         (Printf.sprintf "%s r = %s" (c_type k) call,
+          Printf.sprintf "r != r ? 0x%LXu : ((%s){ .x = r }).n" (of_float k nan) (bits k))
       | Some { opaque = Some o; _ } ->
-         Printf.sprintf "union { uint64_t n; %s x; } r = { .n = 0 }; r.x = %s; return r.n;" o.c_type call
+         (Printf.sprintf "union { uint64_t n; %s x; } r = { .n = 0 }; r.x = %s" o.c_type call, "r.n")
       | Some k               ->
-         Printf.sprintf "%s r = %s; return %sr;" (c_type k) call (if k.signed then "(int64_t)" else "") in
+         (Printf.sprintf "%s r = %s" (c_type k) call, if k.signed then "(int64_t)r" else "r") in
+    (* clang does not know that the program writes and reads the arrays: this forbids to move
+       these accesses *)
+    let is_table = function Table _ -> true | Number _ -> false in
+    let fence = if List.exists is_table e.args then "__asm__ volatile(\"\" : : : \"memory\"); " else "" in
     let params = if args = [] then "void" else
-      String.concat ", " (List.map (fun (x,_) -> "uint64_t " ^ x) args) in
-    Printf.sprintf "API uint64_t %s(%s) { %s }\n" (name e) params body
+      String.concat ", " (List.map (fun (x,a) ->
+        (match a with Number _ -> "uint64_t " | Table _ -> "void *") ^ x) args) in
+    Printf.sprintf "__attribute__((noinline)) API uint64_t %s(%s) { %s%s; %sreturn %s; }\n" (name e) params fence call fence result
   in
   headers es ^ "#ifdef _WIN32\n#define API __attribute__((sysv_abi))\n#else\n#define API\n#endif\n"
   ^ String.concat "" (List.map stub es)
@@ -48,17 +57,22 @@ let check es =
   let kind k = match k.opaque with
     | Some o -> Printf.sprintf "opaque<%s>" o.c_type
     | None   -> Printf.sprintf "number<%d, %b, %b>" k.bits k.signed k.float in
+  let arg = function
+    | Number k     -> kind k
+    | Table (k, w) -> Printf.sprintf "%s<%s>" (if w then "written" else "table") (kind k) in
   let test e =
     let res = match e.res with Some k -> kind k | None -> "nothing" in
     if e.is_call then
       Printf.sprintf "constexpr bool t_%s = function<%s>::check(&%s);\n" (name e)
-        (String.concat ", " (res :: List.map kind e.args)) e.code
+        (String.concat ", " (res :: List.map arg e.args)) e.code
     else
       Printf.sprintf "constexpr bool t_%s = same<%s, decltype(value(%s))>();\n" (name e) res e.code
   in
   headers es ^ {|
 template<int bits, bool is_signed, bool is_float> struct number { };
 template<class T> struct opaque { };
+template<class T> struct table { };
+template<class T> struct written { };
 struct nothing { };
 template<class P, class C> struct agree;
 template<int bits, bool is_signed, bool is_float, class C>
@@ -72,6 +86,21 @@ template<class T, class C> struct agree<opaque<T>, C> {
   static_assert(__is_same(T, C), "not the same type in PML and in C");
   static_assert(sizeof(T) <= 8, "this type is too large");
 };
+// [void] and [char] are used for the arrays of bytes
+template<class K, class C> struct element : agree<K, C> { };
+template<bool s> struct element<number<8, s, false>, char> { };
+template<class K> struct element<K, void> { };
+template<class K, class C> struct agree<table<K>, C> {
+  static_assert(sizeof(C) == 0, "an array in PML, but not in C, or C may change it: it must then be in the result");
+};
+template<class K, class C> struct agree<table<K>, const C *> : element<K, C> { };
+template<class K, class C> struct agree<written<K>, C> {
+  static_assert(sizeof(C) == 0, "an array which is changed in PML, but not in C");
+};
+template<class K, class C> struct agree<written<K>, const C *> {
+  static_assert(sizeof(C) == 0, "C does not change this array: it must not be in the result");
+};
+template<class K, class C> struct agree<written<K>, C *> : element<K, C> { };
 template<class C> struct agree<nothing, C> {
   static_assert(__is_void(C), "this function of C has a result");
 };

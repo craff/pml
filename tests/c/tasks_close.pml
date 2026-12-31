@@ -11,6 +11,7 @@ include lib.error
 include lib.file
 include lib.socket
 include lib.poll
+include lib.scheduler
 include lib.tasks
 
 val read_one : out → connection → fails⟨task_error⟩ →ꜝ out = fun out c fail {

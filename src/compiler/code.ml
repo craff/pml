@@ -345,6 +345,7 @@ let rec run c = match c with
 let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
+  | Seq(Prim(_,_,Extern { nondet = true; _ },_,_) as i, c) -> Seq(i, sink c)
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_,_) | Dyn_raw(x,_,_)
          | Arg_raw(x,_) | Load_small(x,_,_,_,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
      let c = sink c in

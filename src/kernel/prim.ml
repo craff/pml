@@ -15,6 +15,7 @@ type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
                      floating point number, the nearest one. From a floating point number to
                      an integer, the integral part, or the nearest bound, and 0 for [nan]. *)
   | Array of array_op
+  | Extern of extern  (** a function of C: it is only computed by the compiled programs *)
 
 (** Operations on arrays, which have two bounds. The type of the indexes is the kind for
     [Make], [Init] and [New], and it is the one of the array for the others. *)
@@ -35,6 +36,14 @@ and array_op =
   | Join         (** two parts that meet, the first index of each of them, and the last index of
                      the second one *)
   | Whole        (** array, from a part and its bounds *)
+
+and extern =
+  { header  : string
+  ; code    : string      (** name of the function, or expression without arguments *)
+  ; is_call : bool
+  ; args    : kind list
+  ; res     : kind option (** [None] for [void]: the result is then a useless [uint64] *)
+  ; nondet  : bool }
 
 (** An array, or a part of an array. *)
 type shape = Array_ | Part
@@ -84,7 +93,7 @@ let ops_of k =
   @ (if List.mem k [u64; { u64 with bits = 32 }] then [("as_float", Bits)] else [])
   @ List.filter (fun (_,o) -> not (k.float && o = Rem)) ops
 
-let op_name k o =
+let op_name k o = match o with Extern e -> e.code | _ ->
   let is_o (_,o') = o = o' in
   match List.find_opt is_o array_ops with Some (s,_) -> s | None ->
   kind_name k ^ "_" ^ fst (List.find is_o (ops_of k))
@@ -107,6 +116,7 @@ let arity = function
 let result k o = match o with
   | Cast k' -> k'
   | Bits    -> { k with float = not k.float }
+  | Extern { res = Some k'; _ } -> k'
   | _       -> k
 
 (** {5 Floating point numbers}

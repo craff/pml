@@ -47,7 +47,7 @@ book_tests: lib $(TEXPML)
 
 # Test target.
 .PHONY: tests
-TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*")
+TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*" ! -path "tests/c/refused/*")
 tests: lib $(TEST_FILES)
 	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
 
@@ -56,6 +56,7 @@ tests: lib $(TEST_FILES)
 compile_tests: tests
 	tests/compile.sh tests/compute/*.pml
 	tests/annotations.sh
+	tests/c.sh
 	tests/wrong_proofs.py
 
 .PHONY: all

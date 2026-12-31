@@ -80,9 +80,10 @@ extern "winsock2.h" val c_must_wait : ∀e∈int64, int32 = "e == -WSAEWOULDBLOC
 extern "sys/socket.h" type socket = int
 extern "sys/socket.h" val socket_number : ∀s∈socket, int64 = "s + 0LL"
 
-extern "sys/socket.h netinet/in.h netinet/tcp.h stdint.h fcntl.h unistd.h errno.h" val c_start :
+extern "sys/socket.h netinet/in.h netinet/tcp.h stdint.h fcntl.h unistd.h errno.h signal.h" val c_start :
   ∀high low∈uint64, ∀port∈uint16, ∀server∈int32, {} ⇒ꜝ socket =
-  "({ int v4 = !high && low >> 32 == 0xffff, one = 1, no = 0, s = socket(v4 ? AF_INET : AF_INET6, SOCK_STREAM, 0);
+  "({ if (server) signal(SIGPIPE, SIG_IGN);   /* for sendfile, when the client is gone */
+      int v4 = !high && low >> 32 == 0xffff, one = 1, no = 0, s = socket(v4 ? AF_INET : AF_INET6, SOCK_STREAM, 0);
       union { struct sockaddr_in v4; struct sockaddr_in6 v6; } a = {0};
       if (v4) { a.v4.sin_family = AF_INET; a.v4.sin_port = htons(port); a.v4.sin_addr.s_addr = htonl((uint32_t)low); }
       else {
@@ -121,6 +122,12 @@ extern "sys/socket.h" val c_end_sending : ∀s∈socket, {} ⇒ꜝ int32 = "shut
 extern "unistd.h" val c_close_socket : ∀s∈socket, {} ⇒ꜝ int32 = "close(s)"
 
 extern "errno.h" val c_must_wait : ∀e∈int64, int32 = "e == -EAGAIN || e == -EWOULDBLOCK || e == -EINTR ? 1 : 0"
+#endif
+
+// Send at most [n] bytes of the file [f] from the position [p]: the system does not copy them in the program.
+#if linux
+extern "sys/sendfile.h sys/socket.h errno.h" val c_send_file : ∀s∈socket, ∀f∈fd, ∀p n∈uint64, {} ⇒ꜝ count⟨n⟩ =
+  "({ off_t o = (off_t)p; ssize_t r = sendfile(s, f, &o, n < 0x40000000 ? n : 0x40000000); r < 0 ? -errno : r; })"
 #endif
 
 val must_wait : int64 ⇒ bool = fun e { if c_must_wait e =?ᵢ₃₂ 0i32 { false } else { true } }

@@ -122,6 +122,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       did it before #159, which proved false. No known program needs it.
 - [ ] `val rec g : nat ⇒ list⟨nat⟩ → nat = fun n l { case n { 0 → n | S[p] → g p (p :: l) } }` is refused: the size of the
       elements must be larger than the one of `p` and the ones of `l`, and there is no maximum. The size `∞` would do.
+- [ ] `val rec f : st ⇒ nat = fun w { f { l = 1 :: w.l, n = w.n } }` is not refused: the check never ends (`equiv.ml`).
 - [ ] A field of a record that is computed (`{ a = if … }`) does not know the type of the record: a `let` with its type is
       needed. The numbers such as `1000000` use the variables `zero`, `succ` and `dble` of the program, if there are some.
 - [ ] `par_sort`: with 8 threads, half of the time is the last merges, `split` and `hash`, by one thread.

@@ -9,7 +9,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 1 | [#164](https://github.com/craff/pml/pull/164) | ✅ merge | delim : ce qui vient de l'extérieur doit avoir un type pur (preuve de faux) | `master` | +406 −36 |
 | 2 | [#181](https://github.com/craff/pml/pull/181) |  | CI : seulement le dernier commit de chaque branche | `master` | +5 −0 |
 | 3 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
-| 4 | [#186](https://github.com/craff/pml/pull/186) | 👀 look first | Tailles : la plus petite quand on ne sait rien | `master` | +30 −0 |
+| 4 | [#186](https://github.com/craff/pml/pull/186) | ✅ merge | Tailles : la plus petite quand on ne sait rien | `master` | +45 −16 |
 | 5 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
 | 6 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 7 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
@@ -175,7 +175,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#183** 👀 look first: the collector: a list being built after a collection is not promoted block by block. Read `publish` and its three calls.
 - **#184** 👀 look first: the collector: the minor collections never wait. Read `doubt`: the values given to the other threads.
 - **#185** 👀 look first: the scheduler, in PML: the names and the way `out` is given from call to call.
-- **#186** 👀 look first: how unknown sizes are chosen, in `ordinal.ml` only: no rule changes. A review is running.
+- **#186** ✅ merge: no loop and no proof of false in 900 attacks. A lost case was found, and is corrected.
 - **#187** ✅ merge: benchmarks only.
 - **#188** 👀 look first: the collector: read `pml_call_c`, 12 lines.
 

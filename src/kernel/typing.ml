@@ -70,6 +70,8 @@ exception Subtype_msg of pos * string
 let subtype_msg : pos -> string -> 'a =
   fun pos msg -> raise (Subtype_msg(pos, msg))
 
+exception Effect_clash of pos
+
 exception Subtype_error of term * prop * prop * exn
 let subtype_error : term -> prop -> prop -> exn -> 'a =
   fun t a b e ->
@@ -210,7 +212,7 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; pretty    = []
   ; memo      = (fst memo, [])
   ; proofs    = make_proofs (snd memo)
-  (* Loop and CallCC not allowed at toplevel *)
+  (* No effect at toplevel, see [type_check] for the exception *)
   ; totality  = Effect.(known[])
   ; flow      = None }
 
@@ -928,7 +930,7 @@ let rec subtype =
       | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) when t_is_val ->
          (* check that totality and lazy agree *)
          log_sub "effect test";
-         if not (Effect.sub t1 t2) then subtype_msg a.pos "Arrow clash";
+         if not (Effect.sub t1 t2) then raise (Effect_clash a.pos);
          if l1 < l2 then subtype_msg a.pos "Lazy clash";
          log_sub "effect agree";
          Flow.sub f1 f2;
@@ -2272,9 +2274,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                let p2 = type_term ctx_u u a in
                (* If the typing of u was total,
                we can use strong application *)
-               let strong = Effect.(absent CallCC ctx_u.totality) in
+               let strong = Effect.(not (know_present NonDet ctx_u.totality)
+                                    && absent CallCC ctx_u.totality
+                                    && absent NonDet ctx_u.totality) in
                if not Effect.(sub ctx_u.totality tot) then
-                 subtype_msg f.pos "Arrow clash";
+                 raise (Effect_clash f.pos);
                (* type check f *)
                let p1 = check_f ctx strong a in
                (p1,p2,strong)
@@ -2449,6 +2453,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = type_term ctx u c in
        Typ_Delm(p)
     | Clck(v) ->
+       if not Effect.(present NonDet ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect NonDet);
        List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
        let a = new_uvar ctx P in
        let p = subtype ctx t (ac_right a v) c in
@@ -2603,12 +2609,13 @@ let get_memo name memo =
   | None -> (None, None)
   | Some memo -> fn [] memo
 
-let type_check : val_memo option -> term -> prop
+let type_check : totality:Effect.t -> val_memo option -> term -> prop
                  -> prop * typ_proof * val_memo =
-  fun memo t a ->
+  fun ~totality memo t a ->
   let st = Timed.Time.save () in
+  let st' = UTimed.Time.save () in
   try
-    let ctx = empty_ctxt ?memo () in
+    let ctx = { (empty_ctxt ?memo ()) with totality } in
     let prf = type_term ctx t a in
     List.iter (fun f -> f ()) (List.rev !(ctx.add_calls));
     if not (Scp.scp ctx.callgraph) then loops t;
@@ -2618,7 +2625,23 @@ let type_check : val_memo option -> term -> prop
     reset_tbls ();
     Timed.Time.rollback st;
     (Norm.whnf a, prf, (fst ctx.memo, new_proofs ctx.proofs))
-  with e -> reset_tbls (); Timed.Time.rollback st; raise e
+  with e -> reset_tbls (); UTimed.Time.rollback st'; Timed.Time.rollback st; raise e
+
+(* Is it an error because of an effect ? *)
+let rec effect_error = function
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> effect_error e
+  | Illegal_effect _ | Effect_clash _          -> true
+  | _                                          -> false
+
+(* The value of a term which is not deterministic would be the one of the proofs, but not
+   the one of the program: at toplevel, we can only run it, with the type [{}]. *)
+let type_check : val_memo option -> term -> prop -> prop * typ_proof * val_memo =
+  fun memo t a ->
+  try type_check ~totality:Effect.bot memo t a with e when effect_error e ->
+    match (Norm.whnf a).elt with
+    | Memb({elt = Valu{elt = Reco(m); _}; _}, _) when A.is_empty m ->
+       type_check ~totality:Effect.(known [NonDet]) memo t a
+    | _ -> raise e
 
 let use_memo = ref true
 

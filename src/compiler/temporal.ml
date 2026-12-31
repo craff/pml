@@ -694,7 +694,9 @@ let analyse : all:bool -> info -> calls
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
-    is_elements l || is_inside l || l = all_fields || not (is_write l) && l <> thread && l.[String.length l - 1] <> ']'
+    is_elements l || is_inside l || l = all_fields
+    (* an array has no field: it is another value of the same variable *)
+    || c.block <> array && not (is_write l) && l <> thread && l.[String.length l - 1] <> ']'
     && List.mem (Layout.field info.layout c.node l) changes
   in
   let use c p changes =

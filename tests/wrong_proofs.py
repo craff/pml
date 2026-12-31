@@ -110,13 +110,6 @@ VERSIONS = [
      '⇒ 1 ≤ₙ abs (f64_value y) = fun x y h {', '⇒ 2 ≤ₙ abs (f64_value y) = fun x y h {'),
 ]
 
-LIMIT = 60   # seconds
-pml = "_build/default/src/pml.exe"
-subprocess.run(["dune", "build", "src/pml.exe"], check=True)
-# only the wrong version is in the limit, not the files that it includes
-for file in sorted({ v[0] for v in VERSIONS }):
-    subprocess.run([pml, "--quiet", file], capture_output=True)
-
 failed = False
 for file, name, old, new in VERSIONS:
     with open(file) as f:
@@ -127,11 +120,7 @@ for file, name, old, new in VERSIONS:
             print(f"NOT FOUND: {file}, {name}"); failed = True; continue
         with open(test, "w") as f:
             f.write(source.replace(old, new))
-        try:
-            r = subprocess.run([pml, "--quiet", test], capture_output=True, text=True, timeout=LIMIT)
-        except subprocess.TimeoutExpired:
-            # the automatic proof of a wrong statement can be very long
-            print(f"NOT FINISHED: {file}, {name}"); continue
+        r = subprocess.run(["dune", "exec", "--", "pml", "--quiet", test], capture_output=True, text=True)
         if r.returncode == 0:
             print(f"ACCEPTED: {file}, {name}"); failed = True
         elif "[ERR]" not in r.stdout + r.stderr:

@@ -55,8 +55,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Arrays given to C, only read or changed in place (#173), and expressions of C (#176).
 - [x] Files (#177), on Unix and on Windows. To do: append, seek, standard input and output, directories.
 - [x] A definition that depends on the system: `#if` (#172).
-- [ ] Sockets, with one interface for Linux, macOS, FreeBSD and Windows from the beginning: `epoll`, `kqueue`,
-      completion ports.
+- [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
+- [ ] A thread that waits in C must be known by the collector, as the ones that sleep: the others wait for it today. The
+      events are then kept in a block of C, because the arrays may move.
+- [ ] IPv6, and the names of machines.
 - [ ] A scheduler in PML for the tasks that wait (`examples/scheduler.pml` is a beginning).
 - [ ] PMLHttp: one static page.
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.

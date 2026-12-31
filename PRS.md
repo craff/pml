@@ -128,6 +128,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 120 | [#177](https://github.com/craff/pml/pull/177) | 👀 look first | lib/file.pml : lire et écrire des fichiers | `runtime/c-expressions` (#176) | +202 −10 |
 | 121 | [#178](https://github.com/craff/pml/pull/178) | ✅ merge | Compilateur : les bornes d'un tableau ne dépendent pas de ses éléments | `lib/files` (#177) | +39 −14 |
 | 122 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +27 −11 |
+| 123 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
 
 ## Reviews
 
@@ -169,6 +170,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#177** 👀 look first: `lib/file.pml`: the names, and the types of the functions of C, which are axioms.
 - **#178** ✅ merge: arrays: the functions on the bounds do not mix the elements. Only `repr.ml`.
 - **#179** 👀 look first: the collector: a thread waits for the copies of the others only if it may have seen one. Read the reason in the text of the PR.
+- **#180** 👀 look first: the sockets: the types of the functions of C are axioms, and the code in C for Windows is long.
 
 ## Branches to delete
 

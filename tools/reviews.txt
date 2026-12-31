@@ -46,3 +46,4 @@
 177 | look | `lib/file.pml`: the names, and the types of the functions of C, which are axioms.
 178 | ok | arrays: the functions on the bounds do not mix the elements. Only `repr.ml`.
 179 | look | the collector: a thread waits for the copies of the others only if it may have seen one. Read the reason in the text of the PR.
+180 | look | the sockets: the types of the functions of C are axioms, and the code in C for Windows is long.

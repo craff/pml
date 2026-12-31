@@ -1505,8 +1505,13 @@ let expr_def : strloc -> (strloc * raw_sort option) list -> raw_sort option
   expr_def id args s e
 
 (* An empty array has the bounds 1 and 0. *)
+exception Too_many_elements of pos
+
 let array _loc first l =
   let (k, n) = match first with Some b -> b | None -> (Prim.u64, 0L) in
+  let last = Int64.(add n (of_int (List.length l - 1))) in
+  if l <> [] && (Prim.wrap k last <> last || Prim.compare_numb k last n < 0) then
+    raise (Too_many_elements _loc);
   in_pos _loc (EArry(k, (if l = [] then 1L else n), List.map (fun v -> (v, ref `T)) l))
 
 let str _loc k s =

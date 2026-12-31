@@ -313,6 +313,15 @@ val distance_leq : ∀p n i∈uint64, p ≤ i ⇒ i ≤ p + n ⇒ i - p ≤ n =
     }
   }
 
+// What remains of [n] elements from [p], before [l], after the first [m] ones.
+val rest_leq : ∀p n m l∈uint64, p ≤ l ⇒ n ≤ l - p ⇒ m ≤ n ⇒ (p + m ≤ l && n - m ≤ l - (p + m)) =
+  fun p n m l h1 h2 h3 {
+    use leq_trans64 m n (l - p) {} {}; use shift_leq p l m {} {};
+    let q = l - (p + m);
+    use sub_add l (p + m); use add_comm p m; use add_assoc q m p; use add_sub (q + m) p; use add_comm q m;
+    show n ≤ m + q; use distance_leq m q n {} {}; qed
+  }
+
 val sub_zero64 : ∀x∈uint64, x - 0u64 ≡ x = fun x { use add_zero x; use add_sub x 0u64; qed }
 val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
   fun x { use add_zero x; use add_comm x 0u64; use add_sub 0u64 x; qed }

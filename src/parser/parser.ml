@@ -850,6 +850,7 @@ and pattern_atom =
       (if x.elt.[0] >= 'A' && x.elt.[0] <= 'Z' then Lex.give_up (); Patterns.Var(x, None))
   ; '[' ']'                                 => Patterns.Cons(in_pos _pos "Nil", None)
   ; "0"                                     => Patterns.Cons(in_pos _pos "Zero", None)
+  ; (n::numb)                               => (if (fst n).Prim.float then Lex.give_up (); Patterns.Number(in_pos _pos n))
   ; (c::luid)                               => Patterns.Cons(c, None)
   ; (c::lbid) '[' (p::pattern_inner) ']'    => Patterns.Cons(c, Some p)
   ; '{' (fs::~+ [comma] pattern_field) '}'  => Patterns.Record fs
@@ -1209,6 +1210,10 @@ and handle_file : bool -> string -> unit = fun nodep fn ->
      exit 1
   | Patterns.Unused_pattern(p) ->
      err_msg "This line is never chosen: the ones before accept everything.";
+     err_msg "  %a" print_err_pos p;
+     exit 1
+  | Patterns.Missing_numbers(p) ->
+     err_msg "There is no line for the other numbers: add one with a variable, or with _.";
      err_msg "  %a" print_err_pos p;
      exit 1
   | Env.Unknown_constructors(l) ->

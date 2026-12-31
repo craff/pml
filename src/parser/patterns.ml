@@ -7,8 +7,10 @@ type pattern =
   | Var    of strloc * raw_ex option          (** [_] is a name too *)
   | Cons   of strloc * pattern option
   | Record of (strloc * pattern) list         (** tuples also *)
+  | Number of (Prim.kind * int64) loc         (** a machine integer *)
 
 exception Mixed_patterns of strloc   (** a constructor, where another line has a record *)
+exception Missing_numbers of pos     (** no line for the other numbers *)
 exception Unused_pattern of pos      (** this line is never chosen *)
 
 (** Without a pattern inside: [Raw.pattern_matching] is enough. *)
@@ -24,6 +26,9 @@ let rec position p = match p with
   | Cons(c,_)         -> c.pos
   | Record((_,p)::_)  -> position p
   | Record []         -> no_pos
+  | Number n          -> n.pos
+
+let mixed p = raise (Mixed_patterns (in_pos (position p) (match p with Cons(c,_) -> c.elt | _ -> "number")))
 
 (** A line: the patterns which remain for each column, the variables which are already known, and
     the term. *)
@@ -77,7 +82,7 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                    | Some (_,p) -> p
                    | None       -> any) labels)
                | Var _ as p -> ([bind v p line], List.map (fun _ -> any) labels)
-               | Cons(c,_)  -> raise (Mixed_patterns c)
+               | Cons _ | Number _ as p -> mixed p
              in
              let line l = match fields l with
                | ([l], ps) -> { l with patterns = replace i ps l.patterns }
@@ -90,6 +95,21 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                  | _         -> None in
                in_pos (position (List.hd (List.filter_map field lines))) (EProj(v, ref `T, l)) in
              lines_to (replace i (List.map project labels) values) (List.map line lines)
+          | Number n   ->
+             let is_not l = match get l with Number m -> m.elt <> n.elt | _ -> true in
+             let line l = match get l with
+               | Number m when m.elt = n.elt -> Some { l with patterns = replace i [] l.patterns }
+               | Number _                    -> None
+               | Var _ as p                  -> let l = bind v p l in Some { l with patterns = replace i [] l.patterns }
+               | p                           -> mixed p
+             in
+             let (k,_) = n.elt in
+             let app t u = in_pos n.pos (EAppl(t, u, NoLz)) in
+             let test = app (app (in_pos n.pos (EOper(Prim.op_name k Prim.Eq))) v)
+                          (in_pos n.pos (ENumb(fst n.elt, snd n.elt))) in
+             (match (lines_to (replace i [] values) (List.filter_map line lines), lines_to values (List.filter is_not lines)) with
+              | (Some t, Some u) -> Some (if_then_else n.pos test t u)
+              | _                -> raise (Missing_numbers n.pos))
           | Cons(c0,_) ->
              let add cs line = match get line with
                | Cons(c,_) when not (List.exists (fun d -> d.elt = c.elt) cs) -> cs @ [c]
@@ -117,6 +137,7 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
                     Some { l with patterns = replace i (if has_arg then [any] else []) l.patterns }
                  | Cons _                       -> None
                  | Record _                     -> raise (Mixed_patterns c)
+                 | Number _ as p                -> mixed p
                in
                let values = replace i (if has_arg then [evari None x] else []) values in
                let arg = if has_arg then Some (x, None) else None in
@@ -143,6 +164,7 @@ let translate _loc : (string list -> string list) -> raw_ex list -> (pattern lis
   (* a value has a new name if it is not a variable, or if a pattern has a variable with this name *)
   let rec has x p = match p with
     | Var(y,_)         -> y.elt = x
+    | Number _         -> false
     | Cons(_,p)        -> (match p with Some p -> has x p | None -> false)
     | Record fs        -> List.exists (fun (_,p) -> has x p) fs in
   let is_free v = match v.elt with

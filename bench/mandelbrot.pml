@@ -31,14 +31,9 @@ val rec #loop lines : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ uint64 = fun d sum {
   }
 }
 val print_digit : uint64 ⇒ {} = fun d {
-  if d < 5u64 {
-    if d < 2u64 { if d =? 0u64 { print "0" } else { print "1" } }
-    else { if d =? 2u64 { print "2" } else { if d =? 3u64 { print "3" } else { print "4" } } }
-  } else {
-    if d < 7u64 { if d =? 5u64 { print "5" } else { print "6" } }
-    else { if d =? 7u64 { print "7" } else { if d =? 8u64 { print "8" } else { print "9" } } }
-  }
-}
+  case d {
+    0u64 → print "0" | 1u64 → print "1" | 2u64 → print "2" | 3u64 → print "3" | 4u64 → print "4"
+    5u64 → print "5" | 6u64 → print "6" | 7u64 → print "7" | 8u64 → print "8" | _    → print "9" } }
 val rec print_digits : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ {} = fun k n {
   case k {
     0u64 → {}

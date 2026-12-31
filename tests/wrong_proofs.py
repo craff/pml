@@ -123,7 +123,7 @@ VERSIONS = [
      '  ∀m∈(∃m, m∈(uint64 | m ≤ d)), f', '  ∀m∈(∃m, m∈(uint64 | m ≤ d + 1u64)), f'),
     ("lib/array_ops.pml", 'array_equal_law: any arrays',
      'array_equal ix jx f t u ⇒\n    equal', 'array_size ix t =? array_size jx u ⇒\n    equal'),
-    ("examples/product.pml", 'the error is caught with another value', '(fun z { 0u64 })', '(fun z { 1u64 })'),
+    ("examples/product.pml", 'the error is caught with another value', 'with z { 0u64 }', 'with z { 1u64 }'),
     ("examples/product.pml", 'one element is forgotten', '(acc * x) fail', 'acc fail'),
     ("lib/array_concat.pml", 'array_concat: it fails with enough indexes', 'neg⟨has_room ix t u ≡ false⟩', 'neg⟨has_room ix t u ≡ true⟩'),
     ("lib/array_concat.pml", 'array_sub: the reason of the error is false', 'ix.dist q ix.last ≡ false⟩ →', 'ix.dist q ix.last ≡ true⟩ →'),

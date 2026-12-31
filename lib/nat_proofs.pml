@@ -147,62 +147,41 @@ include lib.comparison
 
 val rec succ_gr : ∀n m∈nat, compare n m ≡ Gr ⇒ compare S[n] m ≡ Gr =
   take n m; suppose compare n m ≡ Gr;
-  case n {
-    Zero →
-      case m {
-        Zero → ✂
-        S[l] → ✂
-      }
-    S[k] →
-      case m {
-        Zero → qed
-        S[l] → deduce compare k l ≡ Gr;
-               use succ_gr k l {}; qed
-      }
+  case (n, m) {
+    (Zero, Zero) → ✂
+    (Zero, S[l]) → ✂
+    (S[k], Zero) → qed
+    (S[k], S[l]) → deduce compare k l ≡ Gr;
+                   use succ_gr k l {}; qed
   }
 
 val rec succ_ls : ∀n m∈nat, compare n m ≡ Ls ⇒ compare n S[m] ≡ Ls =
   take n m; suppose compare n m ≡ Ls;
-  case n {
-    Zero → {}
-    S[k] →
-      case m {
-        Zero → ✂
-        S[l] → deduce compare k l ≡ Ls;
-               use succ_ls k l {}; qed
-      }
+  case (n, m) {
+    (Zero, _)    → {}
+    (S[k], Zero) → ✂
+    (S[k], S[l]) → deduce compare k l ≡ Ls;
+                   use succ_ls k l {}; qed
   }
 
 val rec succ_eq_r : ∀n m∈nat, compare n m ≡ Eq ⇒ compare n S[m] ≡ Ls =
   take n m; suppose compare n m ≡ Eq;
-  case n {
-    Zero →
-      case m {
-        Zero → {}
-        S[l] → ✂
-      }
-    S[k] →
-      case m {
-        Zero → ✂
-        S[l] → deduce compare k l ≡ Eq;
-               use succ_eq_r k l {}; qed
-      }
+  case (n, m) {
+    (Zero, Zero) → {}
+    (Zero, S[l]) → ✂
+    (S[k], Zero) → ✂
+    (S[k], S[l]) → deduce compare k l ≡ Eq;
+                   use succ_eq_r k l {}; qed
   }
 
 val rec succ_eq_l : ∀n m∈nat, compare n m ≡ Eq ⇒ compare S[n] m ≡ Gr =
   take n m; suppose compare n m ≡ Eq;
-  case n {
-    Zero →
-      case m {
-        Zero → {}
-        S[l] → ✂
-      }
-    S[k] →
-      case m {
-        Zero → ✂
-        S[l] → deduce compare k l ≡ Eq;
-               use succ_eq_l k l {}; qed
-      }
+  case (n, m) {
+    (Zero, Zero) → {}
+    (Zero, S[l]) → ✂
+    (S[k], Zero) → ✂
+    (S[k], S[l]) → deduce compare k l ≡ Eq;
+                   use succ_eq_l k l {}; qed
   }
 
 val rec compare_refl : ∀n∈nat, compare n n ≡ Eq =
@@ -214,31 +193,21 @@ val rec compare_refl : ∀n∈nat, compare n n ≡ Eq =
 
 val rec compare_eq : ∀n m∈nat, compare n m ≡ Eq ⇒ n ≡ m =
   take n m; suppose compare n m ≡ Eq;
-  case n {
-    Zero →
-      case m {
-        Zero → {}
-        S[l] → ✂
-      }
-    S[k] →
-      case m {
-        Zero → ✂
-        S[l] → deduce compare k l ≡ Eq;
-               use compare_eq k l {}; qed
-      }
+  case (n, m) {
+    (Zero, Zero) → {}
+    (Zero, S[l]) → ✂
+    (S[k], Zero) → ✂
+    (S[k], S[l]) → deduce compare k l ≡ Eq;
+                   use compare_eq k l {}; qed
   }
 
 val rec compare_sym : ∀n m∈nat, compare n m ≡ inverse (compare m n) =
   take n m;
-  case n {
-    0     → case m {
-      0     → qed
-      S[m'] → qed
-    }
-    S[n'] → case m {
-      0     → qed
-      S[m'] → compare_sym n' m'
-    }
+  case (n, m) {
+    (0, 0)         → qed
+    (0, S[m'])     → qed
+    (S[n'], 0)     → qed
+    (S[n'], S[m']) → compare_sym n' m'
   }
 
 // ordering
@@ -273,33 +242,21 @@ val geq_gt : ∀a b∈nat, a ≥ b ≡ not (b > a) =
 val rec leq_trans : ∀a b c∈nat, a ≤ b ⇒ b ≤ c ⇒ a ≤ c =
   take a b c; suppose a ≤ b, b ≤ c;
   set auto 1 0;
-  case a {
-    0     → qed
-    S[a1] →
-      case b {
-        0     → ✂
-        S[b1] →
-          case c {
-            0     → ✂
-            S[c1] → leq_trans a1 b1 c1 {} {}
-          }
-      }
+  case (a, b, c) {
+    (0, _, _)             → qed
+    (S[a1], 0, _)         → ✂
+    (S[a1], S[b1], 0)     → ✂
+    (S[a1], S[b1], S[c1]) → leq_trans a1 b1 c1 {} {}
   }
 
 val rec lt_trans : ∀a b c∈nat, a < b ⇒ b < c ⇒ a < c =
   take a b c; suppose a < b, b < c;
   set auto 2 0;
-  case a {
-    0     → qed
-    S[a1] →
-      case b {
-        0     → ✂
-        S[b1] →
-          case c {
-            0     → ✂
-            S[c1] → lt_trans a1 b1 c1 {} {}
-          }
-      }
+  case (a, b, c) {
+    (0, _, _)             → qed
+    (S[a1], 0, _)         → ✂
+    (S[a1], S[b1], 0)     → ✂
+    (S[a1], S[b1], S[c1]) → lt_trans a1 b1 c1 {} {}
   }
 
 val rec geq_trans : ∀a b c∈nat, a ≥ b ⇒ b ≥ c ⇒ a ≥ c =
@@ -326,34 +283,25 @@ val geq_anti : ∀a b∈nat, a ≥ b ⇒ b ≥ a ⇒ a ≡ b =
 // addition is increasing
 val rec leq_add : ∀a1 b1 a2 b2∈nat, a1 ≤ a2 ⇒ b1 ≤ b2 ⇒ a1 + b1 ≤ a2 + b2 =
   take a1 b1 a2 b2; suppose a1 ≤ a2; suppose b1 ≤ b2;
-  case a1 {
-    0     →
-      case a2 {
-        0     → qed
-        S[p2] → show leq 0 p2 using zero_leq p2;
-                use leq_add a1 b1 p2 b2 {} {};
-                use succ_leq b1 (p2 + b2) {}
-      }
-    S[p1] →
-      case a2 {
-        0     → ✂
-        S[p2] → use leq_add p1 b1 p2 b2 {} {}
-      }
+  case (a1, a2) {
+    (0, 0)         → qed
+    (0, S[p2])     → show leq 0 p2 using zero_leq p2;
+                     use leq_add a1 b1 p2 b2 {} {};
+                     use succ_leq b1 (p2 + b2) {}
+    (S[p1], 0)     → ✂
+    (S[p1], S[p2]) → use leq_add p1 b1 p2 b2 {} {}
   }
 
 // multiplication is increasing
 val rec leq_mul : ∀a1 b1 a2 b2∈nat, a1 ≤ a2 ⇒ b1 ≤ b2 ⇒ a1 * b1 ≤ a2 * b2 =
   take a1 b1 a2 b2; suppose a1 ≤ a2; suppose b1 ≤ b2;
-  case a1 {
-    0     → zero_leq (a2 * b2)
-    S[p1] →
-      case a2 {
-        0     → ✂
-        S[p2] → showing b1 + p1 * b1 ≤ b2 + p2 * b2;
-                deduce p1 ≤ p2 ≡ a1 ≤ a2;
-                use leq_mul p1 b1 p2 b2 {} {};
-                use leq_add b1 (p1 * b1) b2 (p2 * b2) {} {}
-      }
+  case (a1, a2) {
+    (0, _)         → zero_leq (a2 * b2)
+    (S[p1], 0)     → ✂
+    (S[p1], S[p2]) → showing b1 + p1 * b1 ≤ b2 + p2 * b2;
+                     deduce p1 ≤ p2 ≡ a1 ≤ a2;
+                     use leq_mul p1 b1 p2 b2 {} {};
+                     use leq_add b1 (p1 * b1) b2 (p2 * b2) {} {}
   }
 
 // max is smaller than sum

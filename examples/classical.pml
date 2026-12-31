@@ -6,12 +6,9 @@ include lib.nat
 val rec is_odd : nat ⇒ bool =
   fun n {
     case n {
-      Zero → false
-      S[p] →
-        case p {
-          Zero → true
-          S[p] → is_odd p
-        }
+      Zero    → false
+      S[Zero] → true
+      S[S[p]] → is_odd p
     }
   }
 

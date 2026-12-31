@@ -28,24 +28,20 @@ val rec big_is_zero : bignat ⇒ bool = fun l {
 
 // The highest digits decide: [c] is the result for the lowest ones.
 val rec big_compare_from : bignat ⇒ bignat ⇒ cmp ⇒ cmp = fun a b c {
-  case a {
-    []      → if big_is_zero b { c } else { Ls }
-    x :: a1 → case b {
-      []      → if big_is_zero a { c } else { Gr }
-      y :: b1 → big_compare_from a1 b1 (if x < y { Ls } else { if x =? y { c } else { Gr } })
-    }
+  case (a, b) {
+    ([], _)            → if big_is_zero b { c } else { Ls }
+    (x :: a1, [])      → if big_is_zero a { c } else { Gr }
+    (x :: a1, y :: b1) → big_compare_from a1 b1 (if x < y { Ls } else { if x =? y { c } else { Gr } })
   }
 }
 val big_compare : bignat ⇒ bignat ⇒ cmp = fun a b { big_compare_from a b Eq }
 
 // a + b + c
 val rec big_add_carry : bignat ⇒ bignat ⇒ uint64 ⇒ bignat = fun a b c {
-  case a {
-    []      → big_mul_add b 1u64 c
-    x :: a1 → case b {
-      []      → big_mul_add a 1u64 c
-      y :: b1 → let z = x + y + c; low32 z :: big_add_carry a1 b1 (high32 z)
-    }
+  case (a, b) {
+    ([], _)            → big_mul_add b 1u64 c
+    (x :: a1, [])      → big_mul_add a 1u64 c
+    (x :: a1, y :: b1) → let z = x + y + c; low32 z :: big_add_carry a1 b1 (high32 z)
   }
 }
 val big_add : bignat ⇒ bignat ⇒ bignat = fun a b { big_add_carry a b 0u64 }

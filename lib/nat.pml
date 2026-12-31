@@ -65,12 +65,10 @@ infix (-) = minus priority 3 left associative
 
 val rec (-) : ∀s, nat^s ⇒ nat ⇒ nat^s =
   fun n m {
-    case n {
-      0    → 0
-      S[p] → case m {
-        0    → n
-        S[q] → p - q
-      }
+    case (n, m) {
+      (0, _)       → 0
+      (S[p], 0)    → n
+      (S[p], S[q]) → p - q
     }
   }
 
@@ -80,15 +78,11 @@ include lib.comparison
 // Comparison function.
 val rec compare : ∀n m∈nat, dcmp⟨n,m⟩ =
   fun n m {
-    case n {
-      0    → case m {
-        0    → Eq
-        S[_] → Ls
-      }
-      S[n] → case m {
-        0    → Gr
-        S[m] → compare n m
-      }
+    case (n, m) {
+      (0, 0)       → Eq
+      (0, S[_])    → Ls
+      (S[n], 0)    → Gr
+      (S[n], S[m]) → compare n m
     }
   }
 
@@ -127,12 +121,10 @@ val max : nat ⇒ nat ⇒ nat =
 // Ackermann's function.
 val rec ack : nat ⇒ nat ⇒ nat =
   fun m n {
-    case m {
-      0    → succ n
-      S[p] → case n {
-        0    → ack p 1
-        S[q] → ack p (ack m q)
-      }
+    case (m, n) {
+      (0, _)       → succ n
+      (S[p], 0)    → ack p 1
+      (S[p], S[q]) → ack p (ack m q)
     }
   }
 
@@ -175,17 +167,13 @@ val rec sub_size : ∀o1 o2, ∀n∈nat^(o1+ₒ1), ∀m∈[S of nat^o2],
         let rec sub_aux : ∀o1 o2, ∀n∈nat^(o1+ₒ1), ∀m∈nat^o2,
                       either⟨n∈nat^o2 | n < S[m], {p∈nat^o1 | n ≡ S[m] + p}⟩ =
           fun n m {
-            case n {
-              0     → InL[Zero]
-              S[n'] →
-                case m {
-                  0     → InR[n']
-                  S[m'] →
-                    case sub_aux n' m' {
-                      InL[r] → InL[S[r]]
-                      InR[d] → InR[d]
-                    }
-                }
+            case (n, m) {
+              (0, _)         → InL[Zero]
+              (S[n'], 0)     → InR[n']
+              (S[n'], S[m']) → case sub_aux n' m' {
+                                 InL[r] → InL[S[r]]
+                                 InR[d] → InR[d]
+                               }
             }
           };
         sub_aux n m'
@@ -210,16 +198,13 @@ val rec (%) : ∀o, nat ⇒ [S of nat^o] ⇒ nat^o =
 val rec div2 : ∀o, nat^(o+ₒ2) ⇒ nat^(o+ₒ1) =
   fun n {
     case n {
-      Zero → Zero
-      S[n'] →
-        case n' {
-          Zero → Zero
-          S[n''] → case n'' {
-            Zero → n''
-            S[m] →
-              let x = div2 S[m];
-              S[x] }
-        }
+      Zero      → Zero
+      S[Zero]   → Zero
+      S[S[n'']] → case n'' {
+                  Zero → n''
+                  S[m] →
+                    let x = div2 S[m];
+                    S[x] }
     }
   }
 
@@ -241,12 +226,9 @@ val rec (/) : nat ⇒ [S of nat] ⇒ nat =
 // gcd. Note: if we add a max on ord, we could have the size information
 val rec gcd : nat ⇒ nat ⇒ nat =
   fun n m {
-    case n {
-      0     → m
-      S[n'] →
-        case m {
-          0     → n
-          S[m'] → gcd (m % S[n']) n
-            }
-        }
+    case (n, m) {
+      (0, _)         → m
+      (S[n'], 0)     → n
+      (S[n'], S[m']) → gcd (m % S[n']) n
+    }
     }

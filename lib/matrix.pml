@@ -23,9 +23,10 @@ type shape⟨n:τ,m:τ⟩ = (({} | (0u64 < m + 1u64) ≡ true) | (n * (m + 1u64)
   | (n * (m + 1u64) ≤ n * (m + 1u64) + m) ≡ true
 
 val rec nat_mono : ∀a b m∈nat, a ≤ₙ b ⇒ m ≤ₙ (b +ₙ m) -ₙ a = fun a b m h {
-  case a {
-    Zero → use leq_add_l b m; let s = b +ₙ m; case s { Zero → qed | S[_] → qed }
-    S[a] → case b { Zero → ✂ | S[b] → use nat_mono a b m {}; qed }
+  case (a, b) {
+    (Zero, _)    → use leq_add_l b m; let s = b +ₙ m; case s { Zero → qed | S[_] → qed }
+    (S[a], Zero) → ✂
+    (S[a], S[b]) → use nat_mono a b m {}; qed
   }
 }
 
@@ -51,9 +52,10 @@ val rec mul_smaller : ∀d∈nat, ∀i n∈uint64, ∀w∈pos64, to_nat n ≡ d 
   }
 
 val rec minus_split : ∀a b∈nat, a ≤ₙ b ⇒ b ≡ (b -ₙ a) +ₙ a = fun a b h {
-  case a {
-    Zero → use add_n_zero b; case b { Zero → qed | S[_] → qed }
-    S[a] → case b { Zero → ✂ | S[b] → use minus_split a b {}; use add_n_succ (b -ₙ a) a; qed }
+  case (a, b) {
+    (Zero, _)    → use add_n_zero b; case b { Zero → qed | S[_] → qed }
+    (S[a], Zero) → ✂
+    (S[a], S[b]) → use minus_split a b {}; use add_n_succ (b -ₙ a) a; qed
   }
 }
 // If [r + m] does not overflow, neither does [q + m].

@@ -17,12 +17,10 @@ val rec cancel_add : ∀c a b∈nat, c +ₙ a ≤ₙ c +ₙ b ⇒ a ≤ₙ b = f
 
 // Two numbers are ordered, with their difference.
 val rec difference : ∀a b∈nat, a ≤ₙ b ⇒ ∃d, d∈(nat | b ≡ d +ₙ a) = fun a b h {
-  case a {
-    Zero → add_n_zero b; b
-    S[a] → case b {
-      Zero → ✂
-      S[b] → let d = difference a b {}; add_n_succ d a; d
-    }
+  case (a, b) {
+    (Zero, _)    → add_n_zero b; b
+    (S[a], Zero) → ✂
+    (S[a], S[b]) → let d = difference a b {}; add_n_succ d a; d
   }
 }
 val cancel_mul : ∀g a b∈nat, 1 ≤ₙ g ⇒ a *ₙ g ≤ₙ b *ₙ g ⇒ a ≤ₙ b = fun g a b hg h {

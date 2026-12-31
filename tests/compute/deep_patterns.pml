@@ -32,6 +32,11 @@ val rec print_tree : tree ⇒ {} = fun t {
                      | Black[c] → print_tree c.l; print_nat c.x; print " "; print_tree c.r }
 }
 val rec fill : nat ⇒ tree ⇒ tree = fun n t { case n { 0 → t | S[p] → fill p (black (insert n (black (insert (30 - n) t)))) } }
+// The variables of a line do not change the ones of the other lines, nor the values.
+val outside : nat ⇒ nat ⇒ nat ⇒ nat = fun a b n { case (a, b) { (S[n], 0) → n | _ → n } }
+val exchange : nat ⇒ nat ⇒ nat = fun n m { case (n, m) { (S[m], S[n]) → 10 * m + n | _ → 5 } }
+
 val main : {} = let t = fill 12 Leaf; print_tree t; print "\n"; println_nat (depth t)
 val rec last : list⟨nat⟩ ⇒ nat = fun l { case l { [] → 9 | x :: [] → x | x :: y :: l → last (y :: l) } }
-val _ : {} = println_nat (last (3 :: 5 :: 4 :: []))
+val _ : {} = println_nat (last (3 :: 5 :: 4 :: [])); print "\n";
+  println_nat (outside 3 0 7); println_nat (outside 3 1 7); println_nat (outside 0 0 7); println_nat (exchange 2 4)

@@ -44,9 +44,10 @@ book_tests: lib $(TEXPML)
 
 # Test target.
 .PHONY: tests
-TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*")
+TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/refused/*")
 tests: lib $(TEST_FILES)
 	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEST_FILES)
+	tests/refused.sh
 
 # Compile programs and run them (needs LLVM).
 .PHONY: compile_tests

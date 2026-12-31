@@ -53,7 +53,7 @@ val rec isort_app : ∀a, ∀o∈total_preorder⟨a⟩, ∀l1 l2∈list⟨a⟩,
 //// Insertion from the end /////////////////////////////////////////////////
 
 // A larger element stays after the new one.
-val rec merge_last : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀v e∈a, o.cmp v e ≡ false ⇒
+val rec merge_last : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀v e∈a, ¬ o.cmp v e ⇒
     merge o (l @ (v::[])) (e::[]) ≡ merge o l (e::[]) @ (v::[]) =
   fun o l v e h {
     case l {

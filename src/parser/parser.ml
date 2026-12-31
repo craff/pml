@@ -455,8 +455,8 @@ and [@cache] prop_mem =
 
 and [@cache] prop_rest =
   (* Proposition (restriction) *)
-    (a::expr (Prp M)) rest (e::cond true false)
-      => in_pos _pos (ERest(Some a,e))
+    (a::expr (Prp M)) (es::~+ (rest (e::cond true false) => e))
+      => List.fold_left (fun a e -> in_pos _pos (ERest(Some a,e))) a es
   (* Proposition (implication) *)
   ; (e::cond true false) simpl (a::expr (Prp M))
       => in_pos _pos (EImpl(e, Some a))
@@ -466,7 +466,10 @@ and [@cache] prop_full =
     (a::expr (Prp P)) (t::impl) (b::prop)
     => in_pos _pos (EFunc(t,a,b,NoLz))
   ; (a::expr (Prp P)) "⊂" (b::expr (Prp P))
-    => in_pos _pos (ESubt(a,b))
+    => (match a.elt with
+        (* [assert ¬ A ⊂ B] *)
+        | ERest(None, EEquiv(_,true,{elt = ECons({elt = "false"; _}, None); _})) -> Lex.give_up ()
+        | _ -> in_pos _pos (ESubt(a,b)))
   ; _lazy_ (d::nondet) langle (b::prop) rangle
       => (let absent = if d = [] then Effect.[CallCC; NonDet] else [CallCC] in
           let t = Effect.create ~present:d ~absent () in
@@ -767,6 +770,8 @@ and [@cache] cond opt any =
             => EEquiv(t,b,u)
   ; (t::expr (Trm I)) cvg
             => ENoBox(t)
+  ; neg_sym (t::expr (Trm I))
+            => EEquiv(t,true,none (ECons(none "false", None)))
 
 and ho_args = langle (l:: ~+ [comma] any) rangle => l
 

@@ -236,7 +236,7 @@ val rec add_increasing : ∀m n p q∈int, le m n ⇒ le p q ⇒ le (m + p) (n +
 
 val le_reflexive : ∀m∈int, le m m = fun m { add_inv2 m }
 
-val not_le_is_gt : ∀m n∈int, le m n ≡ false ⇒ gt m n = fun m n _ {
+val not_le_is_gt : ∀m n∈int, ¬ le m n ⇒ gt m n = fun m n _ {
   show n - m ≡ opp (m - n) by (add_opp n m; add_opp m n;
                                add_commutative n (opp m);
                                add_opp_opp m (opp n); opp_idempotent n);
@@ -252,7 +252,7 @@ val lt_is_le : ∀m n∈int, lt m n ⇒ le m n = fun m n _ {
   set auto 2 1; qed
 }
 
-val not_ge_is_lt : ∀m n∈int, ge m n ≡ false ⇒ lt m n =
+val not_ge_is_lt : ∀m n∈int, ¬ ge m n ⇒ lt m n =
   fun m n { not_le_is_gt n m }
 
 val gt_is_ge : ∀m n∈int, gt m n ⇒ ge m n = fun m n { lt_is_le n m }

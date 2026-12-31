@@ -16,7 +16,7 @@ val rec mem : uint64 ⇒ nat ⇒ uint64 ⇒ bool = fun p n q {
 val rec simple : uint64 ⇒ nat ⇒ bool = fun p n {
   case n { Zero → true | S[n] → if mem (p + 1u64) n p { false } else { simple (p + 1u64) n } }
 }
-type apart⟨p,n,q,m⟩ = ∀i∈uint64, mem p n i ⇒ mem q m i ≡ false
+type apart⟨p,n,q,m⟩ = ∀i∈uint64, mem p n i ⇒ ¬ mem q m i
 type within⟨p,n,t⟩ = ∀i∈uint64, mem p n i ⇒ inside t i
 
 // The contents of a region. The value [d] is for the indexes which are not in the array.
@@ -37,7 +37,7 @@ val cell_same : ∀a, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀k∈index⟨uint6
     cell d (array_update t k x) k ≡ x =
   fun d t k x { use inside_set t k x k; use get_set_same t k x; qed }
 val cell_other : ∀a, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀k∈index⟨uint64,t⟩, ∀x∈a, ∀i∈uint64,
-    (i =? k) ≡ false ⇒ cell d (array_update t k x) i ≡ cell d t i =
+    ¬ i =? k ⇒ cell d (array_update t k x) i ≡ cell d t i =
   fun d t k x i h {
     use inside_set t k x i;
     if inside t i {
@@ -137,14 +137,14 @@ val start_lt : ∀p∈uint64, ∀n∈nat, ∀m∈uint64, to_nat p +ₙ S[n] ≤�
   fun p n m h { use nat_lt_succ (to_nat p) n (to_nat m) {}; use lt_nat p m; qed }
 val to_nat_next : ∀p∈uint64, p < p + 1u64 ⇒ to_nat (p + 1u64) ≡ S[to_nat p] =
   fun p h { use lt_pos p (p + 1u64) {}; use to_nat_succ (p + 1u64) {}; use add_sub p 1u64; qed }
-val nat_lt_neq : ∀m n∈nat, m <ₙ n ⇒ nat_eq m n ≡ false =
+val nat_lt_neq : ∀m n∈nat, m <ₙ n ⇒ ¬ nat_eq m n =
   fun m n h { case compare m n { Ls → qed | Eq → ✂ | Gr → ✂ } }
-val lt_neq64 : ∀x y∈uint64, x < y ⇒ (x =? y) ≡ false =
+val lt_neq64 : ∀x y∈uint64, x < y ⇒ ¬ x =? y =
   fun x y h { use lt_nat x y; use eq_nat x y; use nat_lt_neq (to_nat x) (to_nat y) {}; qed }
 
 // The region from 0 to [m].
 val rec mem_low : ∀n∈nat, ∀p i∈uint64, i < p ⇒ ∀m∈uint64, to_nat p +ₙ n ≤ₙ to_nat m ⇒
-    mem p n i ≡ false =
+    ¬ mem p n i =
   fun n p i h m hm {
     case n {
       Zero → qed

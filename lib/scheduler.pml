@@ -91,13 +91,13 @@ val waiters : state ⇒ uint64 ⇒ list⟨waiter⟩ = fun w n { find w.waiting 0
 val wait_waiters : ∀r∈{ number : uint64 ; waiter : waiter }, ∀w∈state,
     waiters (next Wait[r] w) r.number ≡ r.waiter :: waiters w r.number = fun r w {
   let u = insert w.waiting 0u64 r.number r.waiter; use insert_find w.waiting 0u64 r.number r.waiter; qed }
-val wait_other : ∀r∈{ number : uint64 ; waiter : waiter }, ∀w∈state, ∀m∈uint64, r.number =? m ≡ false ⇒
+val wait_other : ∀r∈{ number : uint64 ; waiter : waiter }, ∀w∈state, ∀m∈uint64, ¬ r.number =? m ⇒
     waiters (next Wait[r] w) m ≡ waiters w m = fun r w m h {
   let u = insert w.waiting 0u64 r.number r.waiter; use insert_other w.waiting 0u64 r.number m r.waiter {}; qed }
 val wake_waiters : ∀closed∈bool, ∀n∈uint64, ∀w∈state,
     (wake closed n w).ready ≡ resume closed (waiters w n) w.ready = fun closed n w {
   let u = remove w.waiting 0u64 n; let l = resume closed (waiters w n) w.ready; qed }
-val wake_other : ∀closed∈bool, ∀n m∈uint64, ∀w∈state, n =? m ≡ false ⇒
+val wake_other : ∀closed∈bool, ∀n m∈uint64, ∀w∈state, ¬ n =? m ⇒
     waiters (wake closed n w) m ≡ waiters w m = fun closed n m w h {
   let u = remove w.waiting 0u64 n; let l = resume closed (waiters w n) w.ready; use remove_other w.waiting 0u64 n m {}; qed }
 
@@ -108,16 +108,16 @@ val rec is_awaited : list⟨uint64⟩ ⇒ state ⇒ bool = fun l w {
   case l { [] → false | n :: l → case waiters w n { [] → is_awaited l w | _ :: _ → true } } }
 val no_task : list⟨task⟩ ⇒ bool = fun l { case l { [] → true | _ :: _ → false } }
 
-val rec resume_some : ∀closed∈bool, ∀l∈list⟨waiter⟩, ∀r∈list⟨task⟩, no_task r ≡ false ⇒
-    no_task (resume closed l r) ≡ false = fun closed l r h {
+val rec resume_some : ∀closed∈bool, ∀l∈list⟨waiter⟩, ∀r∈list⟨task⟩, ¬ no_task r ⇒
+    ¬ no_task (resume closed l r) = fun closed l r h {
   case l {
     []     → qed
     t :: l → let t : task = if closed { t.closed } else { t.rest }; use resume_some closed l (t :: r) {}; qed } }
-val wake_some : ∀closed∈bool, ∀n∈uint64, ∀w∈state, no_task w.ready ≡ false ⇒
-    no_task (wake closed n w).ready ≡ false = fun closed n w h {
+val wake_some : ∀closed∈bool, ∀n∈uint64, ∀w∈state, ¬ no_task w.ready ⇒
+    ¬ no_task (wake closed n w).ready = fun closed n w h {
   let l = waiters w n; use wake_waiters closed n w; use resume_some closed l w.ready {}; qed }
-val rec wake_all_some : ∀closed∈bool, ∀l∈list⟨uint64⟩, ∀w∈state, no_task w.ready ≡ false ⇒
-    no_task (wake_all closed l w).ready ≡ false = fun closed l w h {
+val rec wake_all_some : ∀closed∈bool, ∀l∈list⟨uint64⟩, ∀w∈state, ¬ no_task w.ready ⇒
+    ¬ no_task (wake_all closed l w).ready = fun closed l w h {
   case l {
     []     → qed
     n :: l → let v = wake closed n w; use wake_some closed n w {}; use wake_all_some closed l v {}; qed } }
@@ -133,7 +133,7 @@ val rec empty_wake : ∀closed∈bool, ∀n∈uint64, ∀w∈state, ∀l∈list�
 
 // If a task waits for one of these numbers, then a task is ready after they are woken up.
 val rec awaited_ready : ∀closed∈bool, ∀l∈list⟨uint64⟩, ∀w∈state, is_awaited l w ⇒
-    no_task (wake_all closed l w).ready ≡ false = fun closed l w h {
+    ¬ no_task (wake_all closed l w).ready = fun closed l w h {
   case l {
     []     → ✂
     n :: l →

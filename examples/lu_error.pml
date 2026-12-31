@@ -211,7 +211,7 @@ val reduced_lower : ∀p∈sums, ∀x∈float64, ∀y∈finite64, ∀a∈int, f6
 //// The theorem //////////////////////////////////////////////////////////////
 
 // The numbers computed by the program, for the row [i] and the column [j] of the matrix [t].
-val lu_upper_error : ∀d n∈uint64, ∀t∈square⟨float64,n⟩, ∀i j∈upto⟨n⟩, u64_lt j i ≡ false ⇒
+val lu_upper_error : ∀d n∈uint64, ∀t∈square⟨float64,n⟩, ∀i j∈upto⟨n⟩, ¬ u64_lt j i ⇒
     f64_finite (lu_result d n t i j) ⇒
     upper_error⟨lu_sums n (lu_result d n t) i j (sized i) {},f64_value (lu_result d n t i j),
                 f64_value (get_cell n t i j)⟩ = fun d n t i j h hf {

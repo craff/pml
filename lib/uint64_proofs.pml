@@ -143,7 +143,7 @@ val half : ∀x∈uint64, 1u64 < x ⇒ (0u64 < x / 2u64 && x / 2u64 < x) =
     qed
   }
 
-val is_one : ∀x∈uint64, 0u64 < x ⇒ (1u64 < x) ≡ false ⇒ x ≡ 1u64 =
+val is_one : ∀x∈uint64, 0u64 < x ⇒ ¬ 1u64 < x ⇒ x ≡ 1u64 =
   fun x h1 h2 {
     use to_nat_zero; use to_nat_one;
     use lt_nat 0u64 x; use lt_nat 1u64 x;

@@ -22,7 +22,7 @@ val (≤ᵢ₆₄) : int64 ⇒ int64 ⇒ bool = primitive int64_leq
 val (<ᵢ₆₄) : int64 ⇒ int64 ⇒ bool = primitive int64_lt
 val (=?ᵢ₆₄) : int64 ⇒ int64 ⇒ bool = primitive int64_eq
 
-type non_zero_i64 = ∃n, n∈(int64 | (n =?ᵢ₆₄ 0i64) ≡ false)
+type non_zero_i64 = ∃n, n∈(int64 | ¬ n =?ᵢ₆₄ 0i64)
 
 val (/ᵢ₆₄) : int64 ⇒ non_zero_i64 ⇒ int64 = primitive int64_div
 val (%ᵢ₆₄) : int64 ⇒ non_zero_i64 ⇒ int64 = primitive int64_rem

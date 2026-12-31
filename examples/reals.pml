@@ -140,12 +140,12 @@ val rec divideBy : ∀o:κ, ∀n∈nat, ∀s∈sbds⟨o+ₒ2,n⟩, sman⟨o⟩ =
       { hd = S, tl = divideBy n (lazy { hd = k, tl = x }) }
     } else {
       let _ : le d n = (
-        deduce ge d n ≡ false;
+        deduce ¬ ge d n;
         show lt d n using not_ge_is_lt d n {};
         show le d n using lt_is_le d n {};
         {});
       let _ : ge d (opp n) = (
-        deduce le d (opp n) ≡ false;
+        deduce ¬ le d (opp n);
         show gt d (opp n) using not_le_is_gt d (opp n) {};
         show ge d (opp n) using gt_is_ge d (opp n) {};
         {}

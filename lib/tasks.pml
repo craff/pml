@@ -84,8 +84,7 @@ val rec wake_up : list⟨event⟩ ⇒ woken ⇒ woken = fun es w {
       case r.value {
         None    → wake_up es w
         Some[t] →
-          let ready : list⟨task⟩ = t :: w.ready;
-          wake_up es { ready = ready, waiting = r.rest, nb = w.nb - 1u64 } } } }
+          wake_up es { ready = t :: w.ready, waiting = r.rest, nb = w.nb - 1u64 } } } }
 
 // Execute all the tasks until they are finished, with at most [k] steps.
 val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ woken → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
@@ -96,9 +95,7 @@ val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ woken → fails⟨io_error�
         t :: ready →
           case start t {
             Done    → run_from k p { ready = ready, waiting = w.waiting, nb = w.nb } fail
-            Fork[f] →
-              let ready : list⟨task⟩ = f.task :: f.rest :: ready;
-              run_from k p { ready = ready, waiting = w.waiting, nb = w.nb } fail
+            Fork[f] → run_from k p { ready = f.task :: f.rest :: ready, waiting = w.waiting, nb = w.nb } fail
             Wait[r] → run_from k p { ready = ready, waiting = put (sized 64u64) w.waiting 0u64 r.number r.rest
                                    , nb = w.nb + 1u64 } fail }
         [] →

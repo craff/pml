@@ -31,6 +31,7 @@ syntax match   Keyword "∀"
 syntax match   Keyword "⇒"
 syntax match   Keyword "→"
 syntax match   Keyword "⇏"
+syntax match   Keyword "ꜝ"
 syntax match   Keyword "↛"
 syntax match   Keyword "×"
 syntax match   Keyword "∈"
@@ -105,6 +106,8 @@ ab -> →
 ab => ⇒
 ab -|> ↛
 ab =|> ⇏
+ab =>! ⇒ꜝ
+ab ->! →ꜝ
 ab *  ×
 ab +o +ₒ
 

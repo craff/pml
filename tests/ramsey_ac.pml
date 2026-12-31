@@ -19,11 +19,11 @@ def next⟨u:ι→ι→ο,a:ι,m:ι⟩ =
 // the numbers that we already have.
 type filter⟨u:ι→ι→ο⟩ =
   { all : u⟨full,0⟩
-  ; dec : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? u⟨b,m⟩
-            →? either⟨u⟨cap⟨a,b⟩,m⟩, u⟨cap⟨comp⟨a⟩,b⟩,m⟩⟩
-  ; cap : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? u⟨a,m⟩ →? u⟨b,m⟩ →? u⟨cap⟨a,b⟩,m⟩
-  ; next : ∀a m:ι, a∈part →? m∈nat →? u⟨a,m⟩
-             →? next⟨u,a,m⟩ }
+  ; dec : ∀a b m:ι, a∈part →ꜝ b∈part →ꜝ m∈nat →ꜝ u⟨b,m⟩
+            →ꜝ either⟨u⟨cap⟨a,b⟩,m⟩, u⟨cap⟨comp⟨a⟩,b⟩,m⟩⟩
+  ; cap : ∀a b m:ι, a∈part →ꜝ b∈part →ꜝ m∈nat →ꜝ u⟨a,m⟩ →ꜝ u⟨b,m⟩ →ꜝ u⟨cap⟨a,b⟩,m⟩
+  ; next : ∀a m:ι, a∈part →ꜝ m∈nat →ꜝ u⟨a,m⟩
+             →ꜝ next⟨u,a,m⟩ }
 
 val same : bool ⇒ bool ⇒ bool = fun c b { if c { b } else { not b } }
 
@@ -38,7 +38,7 @@ val rec homog : (nat ⇒ nat ⇒ bool) ⇒ bool ⇒ list⟨nat⟩ ⇒ bool = fun
   case l { [] → true | x::l → if all f c l x { homog f c l } else { false } }
 }
 
-def none⟨f,c,n⟩ = (∃l∈list⟨nat⟩, {} | eq (length l) n && homog f c l) →? bot
+def none⟨f,c,n⟩ = (∃l∈list⟨nat⟩, {} | eq (length l) n && homog f c l) →ꜝ bot
 def compat⟨f,c,l,a,m⟩ =
   ∀z∈nat, a z ≡ true ⇒ m ≤ z ⇒ all f c l z ≡ true
 
@@ -53,9 +53,9 @@ val rec leq_succ : ∀y∈nat, y ≤ S[y] = fun y { case y { 0 → qed | S[y] �
 
 // The compatible numbers after [y], if [y] is added to the list.
 val add_same : ∀f∈(nat ⇒ nat ⇒ bool), ∀c∈bool, ∀l∈list⟨nat⟩, ∀a b∈part, ∀m y∈nat,
-    compat⟨f, c, l, a, m⟩ →? m ≤ y ≡ true
-    →? (∀z∈nat, b z ≡ true ⇒ a z && same c (f y z))
-    →? compat⟨f, c, y::l, b, S[y]⟩ =
+    compat⟨f, c, l, a, m⟩ →ꜝ m ≤ y ≡ true
+    →ꜝ (∀z∈nat, b z ≡ true ⇒ a z && same c (f y z))
+    →ꜝ compat⟨f, c, y::l, b, S[y]⟩ =
   fun f c l a b m y p h q z hz hm {
     use leq_succ_lt y z hm;
     use leq_trans m y S[y] h (leq_succ y);
@@ -65,9 +65,9 @@ val add_same : ∀f∈(nat ⇒ nat ⇒ bool), ∀c∈bool, ∀l∈list⟨nat⟩,
     qed
   }
 val add_other : ∀f∈(nat ⇒ nat ⇒ bool), ∀c∈bool, ∀l∈list⟨nat⟩, ∀a b∈part, ∀m y∈nat,
-    compat⟨f, c, l, a, m⟩ →? m ≤ y ≡ true
-    →? (∀z∈nat, b z ≡ true ⇒ a z ≡ true)
-    →? compat⟨f, c, l, b, S[y]⟩ =
+    compat⟨f, c, l, a, m⟩ →ꜝ m ≤ y ≡ true
+    →ꜝ (∀z∈nat, b z ≡ true ⇒ a z ≡ true)
+    →ꜝ compat⟨f, c, l, b, S[y]⟩ =
   fun f c l a b m y p h q z hz hm {
     use leq_trans m y S[y] h (leq_succ y);
     use leq_trans m S[y] z {} hm;
@@ -77,12 +77,12 @@ val add_other : ∀f∈(nat ⇒ nat ⇒ bool), ∀c∈bool, ∀l∈list⟨nat⟩
 
 // The ultrafilter chooses a color for each number. We search [y] in the set [a] of the
 // numbers that are compatible with the ones that we already have.
-val rec search : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩ →? ∀n1 n2:ι, ∀o1 o2,
-    ∀k1∈nat^o1, ∀k2∈nat^o2, ∀l1 l2∈list⟨nat⟩, ∀a m:ι, a∈part →? m∈nat →? u⟨a,m⟩ →?
-      compat⟨f, true, l1, a, m⟩ →? compat⟨f, false, l2, a, m⟩
-      →? homog f true l1 ≡ true →? homog f false l2 ≡ true
-      →? S[k1] + length l1 ≡ n1 →? S[k2] + length l2 ≡ n2
-      →? none⟨f, true, n1⟩ →? none⟨f, false, n2⟩ →? bot =
+val rec search : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩ →ꜝ ∀n1 n2:ι, ∀o1 o2,
+    ∀k1∈nat^o1, ∀k2∈nat^o2, ∀l1 l2∈list⟨nat⟩, ∀a m:ι, a∈part →ꜝ m∈nat →ꜝ u⟨a,m⟩ →ꜝ
+      compat⟨f, true, l1, a, m⟩ →ꜝ compat⟨f, false, l2, a, m⟩
+      →ꜝ homog f true l1 ≡ true →ꜝ homog f false l2 ≡ true
+      →ꜝ S[k1] + length l1 ≡ n1 →ꜝ S[k2] + length l2 ≡ n2
+      →ꜝ none⟨f, true, n1⟩ →ꜝ none⟨f, false, n2⟩ →ꜝ bot =
   fun f u k1 k2 l1 l2 a m ua p1 p2 h1 h2 e1 e2 x1 x2 {
     let u0:ι→ι→ο such that u : filter⟨u0⟩;
     let r : next⟨u0,a,m⟩ = u.next a m ua;
@@ -123,9 +123,9 @@ val rec search : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩
 
 // As many numbers as we want, and all the pairs have the same color.
 type clique⟨f,c⟩ =
-  ∀n:ι, n∈nat →? ∃l∈list⟨nat⟩, {} | eq (length l) n && homog f c l
+  ∀n:ι, n∈nat →ꜝ ∃l∈list⟨nat⟩, {} | eq (length l) n && homog f c l
 
-val ramsey_filter : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩ →?
+val ramsey_filter : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u⟩ →ꜝ
                       either⟨clique⟨f,true⟩, clique⟨f,false⟩⟩ =
   fun f u {
     save r {
@@ -139,10 +139,10 @@ val ramsey_filter : ∀f∈(nat ⇒ nat ⇒ bool), ∀u:ι→ι→ο, filter⟨u
   }
 
 // Increasing streams of numbers from [m], with the property [u].
-type corec incr⟨u:ι→ο,m:ι⟩ = {} →? ∃y:ι, {hd : y∈nat; le : m ≤ y; ok : u⟨y⟩; tl : incr⟨u,S[y]⟩}
+type corec incr⟨u:ι→ο,m:ι⟩ = {} →ꜝ ∃y:ι, {hd : y∈nat; le : m ≤ y; ok : u⟨y⟩; tl : incr⟨u,S[y]⟩}
 type cell⟨o,u:ι→ο,m:ι⟩ = ∃y:ι, {hd : y∈nat; le : m ≤ y; ok : u⟨y⟩; tl : incr^o⟨u,S[y]⟩}
 
-val rec map_incr : ∀o, ∀u v:ι→ο, ∀m:ι, (∀y:ι, u⟨y⟩ →? v⟨y⟩) ⇒ incr^o⟨u,m⟩ ⇒ incr^o⟨v,m⟩ =
+val rec map_incr : ∀o, ∀u v:ι→ο, ∀m:ι, (∀y:ι, u⟨y⟩ →ꜝ v⟨y⟩) ⇒ incr^o⟨u,m⟩ ⇒ incr^o⟨v,m⟩ =
   fun g s _ {
     let c = s {};
     {hd = c.hd, le = c.le, ok = g c.ok, tl = map_incr g c.tl}
@@ -157,7 +157,7 @@ val rec leq_shift : ∀k m y m'∈nat, m' ≤ S[k] + m ⇒ m ≤ y ⇒ m' ≤ k 
 }
 
 // We drop the numbers that are smaller than [m'].
-val rec skip : ∀u:ι→ο, ∀k m m'∈nat, m' ≤ k + m ⇒ incr⟨u,m⟩ →? cell⟨∞,u,m'⟩ = fun k m m' h s {
+val rec skip : ∀u:ι→ο, ∀k m m'∈nat, m' ≤ k + m ⇒ incr⟨u,m⟩ →ꜝ cell⟨∞,u,m'⟩ = fun k m m' h s {
   let c = s {};
   let y = c.hd;
   let _ = c.le;
@@ -169,13 +169,13 @@ val rec skip : ∀u:ι→ο, ∀k m m'∈nat, m' ≤ k + m ⇒ incr⟨u,m⟩ →
   }
 }
 
-def ok⟨c,a,y:ι⟩ = (c ≡ true →? a y ≡ true) × (c ≡ false →? a y ≡ true →? bot)
-def inter⟨b:ι,n:ι,y:ι⟩ = ∀i:ι, i∈nat →? i < n →? ok⟨b i, ψ⟨i⟩, y⟩
+def ok⟨c,a,y:ι⟩ = (c ≡ true →ꜝ a y ≡ true) × (c ≡ false →ꜝ a y ≡ true →ꜝ bot)
+def inter⟨b:ι,n:ι,y:ι⟩ = ∀i:ι, i∈nat →ꜝ i < n →ꜝ ok⟨b i, ψ⟨i⟩, y⟩
 def both⟨b:ι,n:ι,y:ι⟩ = inter⟨b,n,y⟩ × ψ⟨n⟩ y ≡ true
-def inf⟨b:ι,i:ι⟩ = ∀m:ι, m∈nat →? incr⟨both⟨b,i⟩, m⟩
+def inf⟨b:ι,i:ι⟩ = ∀m:ι, m∈nat →ꜝ incr⟨both⟨b,i⟩, m⟩
 def good⟨b:ι,n:ι⟩ =
-  ∀i:ι, i∈nat →? i < n →? (b i ≡ true →? inf⟨b,i⟩) × (b i ≡ false →? inf⟨b,i⟩ →? bot)
-def agree⟨b1,b2,n⟩ = ∀i:ι, i∈nat →? i < n →? b1 i ≡ b2 i
+  ∀i:ι, i∈nat →ꜝ i < n →ꜝ (b i ≡ true →ꜝ inf⟨b,i⟩) × (b i ≡ false →ꜝ inf⟨b,i⟩ →ꜝ bot)
+def agree⟨b1,b2,n⟩ = ∀i:ι, i∈nat →ꜝ i < n →ꜝ b1 i ≡ b2 i
 
 val rec lt_succ : ∀n∈nat, n < S[n] = fun n { case n { 0 → qed | S[n] → lt_succ n } }
 val rec lt_lt_succ : ∀j i k∈nat, j < i ⇒ i < S[k] ⇒ j < k = fun j i k h1 h2 {
@@ -184,17 +184,17 @@ val rec lt_lt_succ : ∀j i k∈nat, j < i ⇒ i < S[k] ⇒ j < k = fun j i k h1
       case j { 0 → qed | S[j] → lt_lt_succ j i k {} {} } } }
 }
 
-val inter_ext : ∀b1 b2∈part, ∀n∈nat, ∀y:ι, agree⟨b1,b2,n⟩ →? inter⟨b1,n,y⟩ →? inter⟨b2,n,y⟩ =
+val inter_ext : ∀b1 b2∈part, ∀n∈nat, ∀y:ι, agree⟨b1,b2,n⟩ →ꜝ inter⟨b1,n,y⟩ →ꜝ inter⟨b2,n,y⟩ =
   fun b1 b2 n h p i hi {
     let _ : b1 i ≡ b2 i = h i hi;
     p i hi
   }
-val inf_ext : ∀b1 b2∈part, ∀n∈nat, agree⟨b1,b2,n⟩ →? inf⟨b1,n⟩ →? inf⟨b2,n⟩ =
+val inf_ext : ∀b1 b2∈part, ∀n∈nat, agree⟨b1,b2,n⟩ →ꜝ inf⟨b1,n⟩ →ꜝ inf⟨b2,n⟩ =
   fun b1 b2 n h p m {
     map_incr (fun q { (inter_ext b1 b2 n h q.1, q.2) }) (p m)
   }
 
-val good_ext : ∀b1 b2∈part, ∀n∈nat, agree⟨b1,b2,n⟩ →? good⟨b1,n⟩ →? good⟨b2,n⟩ =
+val good_ext : ∀b1 b2∈part, ∀n∈nat, agree⟨b1,b2,n⟩ →ꜝ good⟨b1,n⟩ →ꜝ good⟨b2,n⟩ =
   fun b1 b2 n h g i hi {
     let _ : b1 i ≡ b2 i = h i hi;
     let hh : agree⟨b1,b2,i⟩ = fun j hj { use lt_trans j i n hj hi; h j {} };
@@ -204,8 +204,8 @@ val good_ext : ∀b1 b2∈part, ∀n∈nat, agree⟨b1,b2,n⟩ →? good⟨b1,n�
   }
 
 // Two good choices are the same.
-val rec unique : ∀b1 b2∈part, ∀n1 n2∈nat, good⟨b1,n1⟩ →? good⟨b2,n2⟩ →?
-                   ∀k∈nat, ∀i∈nat, i < k →? i < n1 →? i < n2 →? b1 i ≡ b2 i =
+val rec unique : ∀b1 b2∈part, ∀n1 n2∈nat, good⟨b1,n1⟩ →ꜝ good⟨b2,n2⟩ →ꜝ
+                   ∀k∈nat, ∀i∈nat, i < k →ꜝ i < n1 →ꜝ i < n2 →ꜝ b1 i ≡ b2 i =
   fun b1 b2 n1 n2 g1 g2 k i h h1 h2 {
     case k { 0 → case i { 0 → ✂ | S[_] → ✂ } | S[k] →
     let hh : agree⟨b1,b2,i⟩ = fun j hj {
@@ -230,7 +230,7 @@ val split : ∀i n∈nat, i < S[n] ⇒ either⟨i < n, i ≡ n⟩ = fun i n h {
   | Gr → use compare_sym n i; use lt_lt_succ n i n {} h; use compare_refl n; ✂ }
 }
 
-val last : ∀b∈part, ∀n∈nat, ∀y:ι, b n ≡ false ⇒ inter⟨b,n,y⟩ →? (ψ⟨n⟩ y ≡ true →? bot) →? inter⟨b,S[n],y⟩ =
+val last : ∀b∈part, ∀n∈nat, ∀y:ι, b n ≡ false ⇒ inter⟨b,n,y⟩ →ꜝ (ψ⟨n⟩ y ≡ true →ꜝ bot) →ꜝ inter⟨b,S[n],y⟩ =
   fun b n e q no i hi {
     case split i n hi {
       InL[_] → q i {}
@@ -241,8 +241,8 @@ val last : ∀b∈part, ∀n∈nat, ∀y:ι, b n ≡ false ⇒ inter⟨b,n,y⟩ 
 // We put each number in the complement of the part [n]. If it is refused, we put it in the
 // part and we continue with the next numbers.
 val rec sift : ∀o1 o2, ∀b∈part, ∀n∈nat, b n ≡ false ⇒ ∀m1 m2 m∈nat, m1 ≤ m ⇒ m2 ≤ m
-    ⇒ (cell⟨o1, both⟨b,n⟩, m1⟩ →? bot) ⇒ (cell⟨o2, inter⟨b,S[n]⟩, m2⟩ →? bot)
-    ⇒ incr⟨inter⟨b,n⟩, m⟩ →? bot =
+    ⇒ (cell⟨o1, both⟨b,n⟩, m1⟩ →ꜝ bot) ⇒ (cell⟨o2, inter⟨b,S[n]⟩, m2⟩ →ꜝ bot)
+    ⇒ incr⟨inter⟨b,n⟩, m⟩ →ꜝ bot =
   fun b n e m1 m2 m h1 h2 ct cf s {
     let c = s {};
     let y = c.hd;
@@ -253,7 +253,7 @@ val rec sift : ∀o1 o2, ∀b∈part, ∀n∈nat, b n ≡ false ⇒ ∀m1 m2 m�
     use leq_succ y;
     use leq_trans m1 y S[y] {} {};
     use leq_trans m2 y S[y] {} {};
-    let no : ψ⟨n⟩ y ≡ true →? bot = fun _ {
+    let no : ψ⟨n⟩ y ≡ true →ꜝ bot = fun _ {
       ct {hd = y, le = {}, ok = (ok, {}), tl = fun _ {
         save ct { sift b n e S[y] m2 S[y] {} {} (fun x { restore ct x }) cf c.tl } }}
     };
@@ -268,8 +268,8 @@ val lt_neq : ∀i n∈nat, i < n ⇒ eq i n ≡ false = fun i n h {
 // The choice [c] for the part [n], added to the choices [b].
 def put⟨b:ι,n:ι,c:ι⟩ : ι = fun i { if eq i n { c } else { b i } }
 
-val good_put : ∀b∈part, ∀n∈nat, ∀c∈bool, good⟨b,n⟩ →?
-                 (c ≡ true →? inf⟨b,n⟩) →? (c ≡ false →? inf⟨b,n⟩ →? bot) →? good⟨put⟨b,n,c⟩,S[n]⟩ =
+val good_put : ∀b∈part, ∀n∈nat, ∀c∈bool, good⟨b,n⟩ →ꜝ
+                 (c ≡ true →ꜝ inf⟨b,n⟩) →ꜝ (c ≡ false →ꜝ inf⟨b,n⟩ →ꜝ bot) →ꜝ good⟨put⟨b,n,c⟩,S[n]⟩ =
   fun b n c g p1 p2 {
     let b' : part = fun i { if eq i n { c } else { b i } };
     let ag : agree⟨b,b',n⟩ = fun i hi { use lt_neq i n hi; qed };
@@ -297,18 +297,18 @@ val rec numbers : ∀o, ∀b∈part, ∀m∈nat, incr^o⟨inter⟨b,0⟩,m⟩ = 
 def state⟨n:ι,b:ι,m:ι⟩ = {num : n∈nat; b : b∈part; good : good⟨b,n⟩; st : incr⟨inter⟨b,n⟩,m⟩}
 
 // We put all the numbers in the complement of the part [n], until we have a contradiction.
-val put_false : ∀b∈part, ∀n∈nat, ∀m∈nat, good⟨b,n⟩ →? incr⟨inter⟨b,n⟩,m⟩
-                  →? (inf⟨b,n⟩ →? bot) →? state⟨S[n],put⟨b,n,false⟩,m⟩ =
+val put_false : ∀b∈part, ∀n∈nat, ∀m∈nat, good⟨b,n⟩ →ꜝ incr⟨inter⟨b,n⟩,m⟩
+                  →ꜝ (inf⟨b,n⟩ →ꜝ bot) →ꜝ state⟨S[n],put⟨b,n,false⟩,m⟩ =
   fun b n m g st p {
     let b' : part = put⟨b,n,false⟩;
     use compare_refl n;
     let ag : agree⟨b,b',n⟩ = fun i hi { use lt_neq i n hi; qed };
     let ag' : agree⟨b',b,n⟩ = fun i hi { use lt_neq i n hi; qed };
-    let ct : cell⟨∞,both⟨b',n⟩,m⟩ →? bot = fun c {
+    let ct : cell⟨∞,both⟨b',n⟩,m⟩ →ꜝ bot = fun c {
       let h : inf⟨b',n⟩ = fun m' _ { use leq_add m' m; skip m' m m' {} (fun _ { c }) };
       p (inf_ext b' b n ag' h)
     };
-    let ext : ∀y:ι, inter⟨b,n,y⟩ →? inter⟨b',n,y⟩ = fun q { inter_ext b b' n ag q };
+    let ext : ∀y:ι, inter⟨b,n,y⟩ →ꜝ inter⟨b',n,y⟩ = fun q { inter_ext b b' n ag q };
     let st' : incr⟨inter⟨b',n⟩,m⟩ = map_incr ext st;
     use leq_refl m;
     {num = S[n], b = b', good = good_put b n false g (fun e { ✂ }) (fun _ { p }),
@@ -316,12 +316,12 @@ val put_false : ∀b∈part, ∀n∈nat, ∀m∈nat, good⟨b,n⟩ →? incr⟨i
   }
 
 val put_true : ∀b∈part, ∀n∈nat, ∀m∈nat, good⟨b,n⟩
-                  →? inf⟨b,n⟩ →? state⟨S[n],put⟨b,n,true⟩,m⟩ =
+                  →ꜝ inf⟨b,n⟩ →ꜝ state⟨S[n],put⟨b,n,true⟩,m⟩ =
   fun b n m g h {
     let b' : part = put⟨b,n,true⟩;
     use compare_refl n;
     let ag : agree⟨b,b',n⟩ = fun i hi { use lt_neq i n hi; qed };
-    let sub : ∀y:ι, both⟨b,n,y⟩ →? inter⟨b',S[n],y⟩ = fun q i hi {
+    let sub : ∀y:ι, both⟨b,n,y⟩ →ꜝ inter⟨b',S[n],y⟩ = fun q i hi {
       case split i n hi {
         InL[_] → inter_ext b b' n ag q.1 i {}
         InR[_] → (fun _ { q.2 }, fun e { ✂ })
@@ -331,7 +331,7 @@ val put_true : ∀b∈part, ∀n∈nat, ∀m∈nat, good⟨b,n⟩
      st = map_incr sub (h m)}
   }
 
-val below : ∀b∈part, ∀n∈nat, ∀c∈bool, ∀y:ι, inter⟨put⟨b,n,c⟩,S[n],y⟩ →? inter⟨b,n,y⟩ =
+val below : ∀b∈part, ∀n∈nat, ∀c∈bool, ∀y:ι, inter⟨put⟨b,n,c⟩,S[n],y⟩ →ꜝ inter⟨b,n,y⟩ =
   fun b n c q i hi {
     use lt_neq i n hi;
     use lt_succ n;
@@ -341,9 +341,9 @@ val below : ∀b∈part, ∀n∈nat, ∀c∈bool, ∀y:ι, inter⟨put⟨b,n,c�
 
 // More choices: the intersection is smaller.
 def more⟨k0:ι,b0:ι,n:ι,m:ι⟩ = ∃k:ι, ∃b:ι,
-  { s : state⟨k,b,m⟩; new : n ≤ k; sub : ∀y:ι, inter⟨b,k,y⟩ →? inter⟨b0,k0,y⟩ }
+  { s : state⟨k,b,m⟩; new : n ≤ k; sub : ∀y:ι, inter⟨b,k,y⟩ →ꜝ inter⟨b0,k0,y⟩ }
 
-val one_more : ∀k b:ι, ∀m∈nat, state⟨k,b,m⟩ →? more⟨k,b,S[k],m⟩ = fun m v {
+val one_more : ∀k b:ι, ∀m∈nat, state⟨k,b,m⟩ →ꜝ more⟨k,b,S[k],m⟩ = fun m v {
   let b : part = v.b;
   let k = v.num;
   use leq_refl S[k];
@@ -356,7 +356,7 @@ val one_more : ∀k b:ι, ∀m∈nat, state⟨k,b,m⟩ →? more⟨k,b,S[k],m⟩
 }
 
 // We make the choices for the numbers smaller than [n], if they are not already made.
-val rec extend : ∀o, ∀k0 b0:ι, ∀m∈nat, ∀n∈nat^o, state⟨k0,b0,m⟩ →? more⟨k0,b0,n,m⟩ = fun m n v {
+val rec extend : ∀o, ∀k0 b0:ι, ∀m∈nat, ∀n∈nat^o, state⟨k0,b0,m⟩ →ꜝ more⟨k0,b0,n,m⟩ = fun m n v {
   case n {
     0    → use zero_leq v.num; {s = v, new = {}, sub = fun q { q }}
     S[n] →
@@ -376,8 +376,8 @@ val rec extend : ∀o, ∀k0 b0:ι, ∀m∈nat, ∀n∈nat^o, state⟨k0,b0,m⟩
 }
 
 // If we make more choices, the intersection is smaller.
-val inter_sub : ∀b1 b2∈part, ∀n1 n2∈nat, good⟨b1,n1⟩ →? good⟨b2,n2⟩ →? n1 ≤ n2 →?
-                  ∀y:ι, inter⟨b2,n2,y⟩ →? inter⟨b1,n1,y⟩ =
+val inter_sub : ∀b1 b2∈part, ∀n1 n2∈nat, good⟨b1,n1⟩ →ꜝ good⟨b2,n2⟩ →ꜝ n1 ≤ n2 →ꜝ
+                  ∀y:ι, inter⟨b2,n2,y⟩ →ꜝ inter⟨b1,n1,y⟩ =
   fun b1 b2 n1 n2 g1 g2 h q i hi {
     use lt_leq i n1 n2 hi h;
     use lt_succ i;
@@ -387,15 +387,15 @@ val inter_sub : ∀b1 b2∈part, ∀n1 n2∈nat, good⟨b1,n1⟩ →? good⟨b2,
 
 // The parts that contain the intersection of the parts chosen before some number.
 def large⟨a:ι,m:ι⟩ =
-  ∃k:ι, ∃b:ι, {s : state⟨k,b,m⟩; sub : ∀y:ι, y∈nat →? inter⟨b,k,y⟩ →? a y ≡ true}
+  ∃k:ι, ∃b:ι, {s : state⟨k,b,m⟩; sub : ∀y:ι, y∈nat →ꜝ inter⟨b,k,y⟩ →ꜝ a y ≡ true}
 
 val all : large⟨full,0⟩ =
   { s = { num = 0, b = full, good = fun i hi { case i { 0 → ✂ | S[_] → ✂ } }
         , st = numbers full 0 }
   , sub = fun y q { qed } }
 
-val dec : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? large⟨b,m⟩
-            →? either⟨large⟨cap⟨a,b⟩,m⟩, large⟨cap⟨comp⟨a⟩,b⟩,m⟩⟩ = fun a b m v {
+val dec : ∀a b m:ι, a∈part →ꜝ b∈part →ꜝ m∈nat →ꜝ large⟨b,m⟩
+            →ꜝ either⟨large⟨cap⟨a,b⟩,m⟩, large⟨cap⟨comp⟨a⟩,b⟩,m⟩⟩ = fun a b m v {
   let n : ∃n:ι, n∈nat | ψ⟨n⟩ ≡ a = χ a;
   let v0 = v.s;
   let r = extend m S[n] v0;
@@ -405,7 +405,7 @@ val dec : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? large⟨b,m⟩
   use lt_succ n;
   let _ = r.new;
   use lt_leq n S[n] k {} {};
-  let old : ∀y:ι, y∈nat →? inter⟨c,k,y⟩ →? b y ≡ true = fun y q {
+  let old : ∀y:ι, y∈nat →ꜝ inter⟨c,k,y⟩ →ꜝ b y ≡ true = fun y q {
     v.sub y (r.sub q)
   };
   if c n {
@@ -416,7 +416,7 @@ val dec : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? large⟨b,m⟩
 }
 
 // If an element is refused by both parts, we change the most recent choice.
-val meet : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? large⟨a,m⟩ →? large⟨b,m⟩ →? large⟨cap⟨a,b⟩,m⟩ =
+val meet : ∀a b m:ι, a∈part →ꜝ b∈part →ꜝ m∈nat →ꜝ large⟨a,m⟩ →ꜝ large⟨b,m⟩ →ꜝ large⟨cap⟨a,b⟩,m⟩ =
   fun a b m v w {
     let s1 = v.s;
     let s2 = w.s;
@@ -436,7 +436,7 @@ val meet : ∀a b m:ι, a∈part →? b∈part →? m∈nat →? large⟨a,m⟩ 
     }
   }
 
-val follow : ∀a m:ι, a∈part →? m∈nat →? large⟨a,m⟩ →? next⟨large,a,m⟩ = fun a m v {
+val follow : ∀a m:ι, a∈part →ꜝ m∈nat →ꜝ large⟨a,m⟩ →ꜝ next⟨large,a,m⟩ = fun a m v {
   let s = v.s;
   let c = s.st {};
   let y = c.hd;
@@ -447,11 +447,11 @@ val follow : ∀a m:ι, a∈part →? m∈nat →? large⟨a,m⟩ →? next⟨la
 
 val ultrafilter : filter⟨large⟩ = {all = all, dec = dec, cap = meet, next = follow}
 
-val ramsey_ac : ∀f:ι, f∈(nat ⇒ nat ⇒ bool) →? either⟨clique⟨f,true⟩, clique⟨f,false⟩⟩ =
+val ramsey_ac : ∀f:ι, f∈(nat ⇒ nat ⇒ bool) →ꜝ either⟨clique⟨f,true⟩, clique⟨f,false⟩⟩ =
   fun f { ramsey_filter f ultrafilter }
 
 // A clique with [n] elements and its color, from the ultrafilter.
-val find : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒? bool × list⟨nat⟩ = fun f n {
+val find : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒ꜝ bool × list⟨nat⟩ = fun f n {
   delim {
     case ramsey_ac f {
       InL[h] → let (l, q) = h n; (true, l)
@@ -482,7 +482,7 @@ val print_clique : (nat ⇒ nat ⇒ bool) ⇒ bool × list⟨nat⟩ ⇒ {} = fun
   print_nats r.2;
   if homog f r.1 r.2 { print "ok\n" } else { print "error\n" }
 }
-val compare_both : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒? {} = fun f n {
+val compare_both : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒ꜝ {} = fun f n {
   print_clique f (find_stream f n);
   print_clique f (find f n)
 }

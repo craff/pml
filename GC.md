@@ -376,7 +376,8 @@ nothing may have moved it since: a loop that does not allocate only does it once
 the first step (see `add_last` in `compile.ml`). If the block is in the major heap, and the new field in a minor heap:
 
 - with one thread, the block and the position are added to the list `fields`, which is
-  visited by the next collection;
+  visited by the next collection. If the old field was also in a minor heap, they are
+  already in the list;
 - with several threads, the new field is promoted, as the results of the tasks.
 
 This is the same for `update t (array_set t i x)`: all the elements are considered as one

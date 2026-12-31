@@ -134,6 +134,7 @@ type info =
   { live   : Live.t
   ; layout : Layout.t
   ; single : Flow.t -> bool (** records with one live field, replaced by this field *)
+  ; class_ : Flow.t -> int (** constructions with the same uses *)
   ; users  : Flow.t -> Flow.t list
   ; terms  : value -> e_term
   ; globs  : (string * Flow.loc, glob) Hashtbl.t

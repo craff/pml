@@ -165,14 +165,13 @@ struct thread {
   int private;                /* its GC is running, and only visits its own blocks:
                                  no other thread can start to use them */
   int alone;                  /* no other thread visits the same blocks */
-  int must_wait;              /* it may have seen a copy of another thread */
+  int seen_copy;              /* it may have seen a copy of another thread */
   int collecting;             /* it collects the heaps of all the threads */
   /* see [choose_mode] */
   int keep;                   /* the blocks of the active heap are not promoted */
   size_t kept;                /* words of these blocks in the last collection */
   int direct;                 /* the next collection will promote everything */
   long minors;
-  double wait_start, wait_end; /* before and after its copies, because of the other threads */
   size_t promoted, allocated, seen, max_minor;
   size_t counted;             /* part of [promoted] added to [major.used] */
   double minor_time, max_pause;
@@ -234,7 +233,7 @@ static struct {
   int stopping;               /* a thread collects all the heaps, or waits for it */
   int hungry;                 /* number of threads that sleep */
   int copying;                /* number of threads that copy blocks (atomic) */
-  int waiting;                /* number of threads that wait for them (atomic) */
+  int doubt;                  /* a value given to the other threads may contain unfinished copies (atomic) */
   long started;               /* number of tasks started by the workers */
   pthread_mutex_t mutex;
   pthread_cond_t all_stopped, resume;

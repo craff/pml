@@ -44,7 +44,7 @@ static NOINLINE val foreign_result(val v) {
   for (;;) {
     val r = LOAD(F(v) + 2);
     if (IS_ATOMIC(r) || !r) return r;
-    if (!foreign(r)) { wait_copies(); return r; }
+    if (!foreign(r)) { see_value(); return r; }
     int i = heap_of(r);
     if (self.horizon == NEVER || self.horizon > LOAD(&heaps.horizon[i])
         || LOAD(&world.threads[i / SLOTS]->private)) {
@@ -62,12 +62,12 @@ static NOINLINE val foreign_result(val v) {
    see before the end of a collection, the same is true for the result. */
 static inline val result(val v) {
 #ifdef PARALLEL
-  int copy = self.horizon != NEVER;
+  int copy = self.horizon != NEVER || LOAD(&world.doubt);
   if (STATE(v) != DONE) { v = resolve(v); copy = 1; }
   val r = LOAD(F(v) + 2);
   if (IS_ATOMIC(r) || !r) return r;
   if (foreign(r)) return foreign_result(v);
-  if (copy && !in_minor(r)) wait_copies();
+  if (copy && !in_minor(r)) see_value();
   return r;
 #else
   return F(STATE(v) == DONE ? v : resolve(v))[2];
@@ -85,7 +85,8 @@ static void set_lazy(val v, val r) {
       if (young ? foreign(r) || foreign(u) : 0) {
         x = promote(r);
         young = 0;
-      } else if (!young && self.horizon != NEVER) wait_copies();
+      }
+      if (!young) doubt();
     }
     if (!minor) shade(LOAD(F(u) + 2));
     SET(F(u) + 2, x);
@@ -125,7 +126,9 @@ static void write_field(val u, int64_t i, val r) {
 static val global(val v) {
   if (world.nb == 1 || IS_ATOMIC(v) || !v) return v;
   publish();
-  return promote(v);
+  v = promote(v);
+  while (self.horizon != NEVER && LOAD(&world.copying)) sched_yield();
+  return v;
 }
 
 /* The functions that the program calls. The ones that may do a GC have the allocation
@@ -223,7 +226,10 @@ API val pml_last(val v) {
   if (IS_ATOMIC(v) || !v) return v;
   word w = LOAD(&W(v));
   /* a branch: the processor reads the fields without waiting for the header */
-  if (__builtin_expect(!(w & 1), 0)) v = NEW(w);
+  if (__builtin_expect(!(w & 1), 0)) {
+    v = NEW(w);
+    if (w & BY_OTHER) see_value();
+  }
   return foreign(v) ? promote(v) : v;
 }
 /* Can any block of a minor heap of this thread point to this value? */

@@ -359,8 +359,9 @@ let {eq_expr; eq_bndr } =
     | (Conv          , Conv          ) -> true
     | (Succ(o1)      , Succ(o2)      ) -> eq_expr o1 o2
     (* NOTE type annotations ignored. *)
-    | (Repl(_,u1)    , _             ) -> eq_expr u1 e2
-    | (_             , Repl(_,u2)    ) -> eq_expr e1 u2
+    (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *)
+    | (Repl(t1,_)    , _             ) -> eq_expr t1 e2
+    | (_             , Repl(t2,_)    ) -> eq_expr e1 t2
     | (Delm(u1)      , _             ) -> eq_expr u1 e2
     | (_             , Delm(u2)      ) -> eq_expr e1 u2
     | (Hint(_,u1)    , _             ) -> eq_expr u1 e2

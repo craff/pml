@@ -105,7 +105,7 @@ let iter : type a. iterator -> a ex loc -> unit
                            iter v; A.iter fn m
         | FixY(f)       -> biter T f
         | Prnt(s)       -> ()
-        | Repl(t,u)     -> iter u
+        | Repl(t,u)     -> iter t; iter u
         | Delm(u)       -> iter u
         | Hint(h,u)     -> iter u
 

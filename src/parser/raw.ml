@@ -1279,6 +1279,7 @@ type toplevel =
   | Sort_def of strloc * raw_sort
   | Expr_def of strloc * raw_sort * raw_ex
   | Valu_def of strloc * check * bool option * raw_ex * raw_ex
+  | Extern_type of string * strloc * string  (** header, name, and type of C *)
   | Extern_def of string * strloc * raw_ex * string * bool
   (** header, name and type, and the function of C, or an expression ([false]) *)
   | Include  of string

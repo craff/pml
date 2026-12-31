@@ -207,6 +207,8 @@ let%parser luid =
     (id::uid)                              => in_pos _pos id
   ; _true_                                 => in_pos _pos "true"
   ; _false_                                => in_pos _pos "false"
+(* A name in C, which may be a keyword here. *)
+let%parser c_name = (id::RE"[a-zA-Z_][a-zA-Z0-9_]*") => id
 let%parser lbid =
     (id::id)                               => in_pos _pos id
   ; _true_                                 => in_pos _pos "true"
@@ -914,9 +916,13 @@ let%parser rec toplevel =
       => (let t = if l then loop_annot t else t in
           fun () -> val_def r id ch oc a t)
 
+  (* A type of C, whose values are only used by C. *)
+  ; _extern_ (h::str_lit) _type_ (id::lid) '=' (c::((c::c_name) => c ; (c::str_lit) => c))
+      => (fun () -> Extern_type(h, id, c))
+
   (* A function of C, or an expression without arguments. *)
   ; _extern_ (h::str_lit) _val_ (id::lid) ':' (a::prop)
-          (c::~? ('=' (c::( (c::id) => (c, true) ; (c::uid) => (c, true) ; (c::str_lit) => (c, false) )) => c))
+          (c::~? ('=' (c::( (c::c_name) => (c, true) ; (c::str_lit) => (c, false) )) => c))
       => (let (c, is_call) = Option.default (id.elt, true) c in
           fun () -> Extern_def(h, id, a, c, is_call))
 
@@ -1018,6 +1024,10 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
       let a = unbox (to_prop (unsugar_expr a _sp)) in
       let t = unbox (to_term (unsugar_expr t _st)) in
       define nodep memo id ch oc a t
+  | Extern_type(header,id,c_type) ->
+      let k = Prim.{ u64 with opaque = Some { name = id.elt; header; c_type } } in
+      add_expr id Sorts.P (Ast.mach id.pos k);
+      memo
   | Extern_def(header,id,a,code,is_call) ->
       let a = unbox (to_prop (unsugar_expr a _sp)) in
       let t = C_function.term id.pos header code is_call a in

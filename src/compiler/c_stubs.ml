@@ -5,11 +5,13 @@ open Prim
 
 let name e = Printf.sprintf "pml_c_%x" (Hashtbl.hash_param 100 100 e)
 
-let c_type k = if k.float then (if k.bits = 64 then "double" else "float") else
+let c_type k = match k.opaque with Some o -> o.c_type | None -> if k.float then (if k.bits = 64 then "double" else "float") else
   Printf.sprintf "%sint%d_t" (if k.signed then "" else "u") k.bits
 
 let headers es =
-  let hs = List.sort_uniq compare (List.map (fun e -> e.header) es) in
+  let of_type k = Option.map (fun (o : opaque) -> o.header) k.opaque in
+  let fn (e : extern) = e.header :: List.filter_map of_type (Option.to_list e.res @ e.args) in
+  let hs = List.sort_uniq compare (List.concat_map fn es) in
   "#include <stdint.h>\n" ^ String.concat "" (List.map (Printf.sprintf "#include \"%s\"\n") hs)
 
 let numbered l = List.mapi (fun i k -> (Printf.sprintf "x%d" i, k)) l
@@ -17,7 +19,7 @@ let numbered l = List.mapi (fun i k -> (Printf.sprintf "x%d" i, k)) l
 let code es =
   let bits k = Printf.sprintf "union { uint%d_t n; %s x; }" k.bits (c_type k) in
   let arg (x,k) =
-    if k.float then Printf.sprintf "((%s){ .n = %s }).x" (bits k) x
+    if k.float || k.opaque <> None then Printf.sprintf "((%s){ .n = %s }).x" (bits k) x
     else Printf.sprintf "(%s)%s" (c_type k) x in
   let stub e =
     let args = numbered e.args in
@@ -30,6 +32,8 @@ let code es =
          (* there is only one [nan] *)
          Printf.sprintf "%s r = %s; return r != r ? 0x%LXu : ((%s){ .x = r }).n;" (c_type k) call
            (of_float k nan) (bits k)
+      | Some { opaque = Some o; _ } ->
+         Printf.sprintf "union { uint64_t n; %s x; } r = { .n = 0 }; r.x = %s; return r.n;" o.c_type call
       | Some k               ->
          Printf.sprintf "%s r = %s; return %sr;" (c_type k) call (if k.signed then "(int64_t)" else "") in
     let params = if args = [] then "void" else
@@ -41,7 +45,9 @@ let code es =
 
 (** A file in C++, which is only checked: its templates know the types of a function. *)
 let check es =
-  let kind k = Printf.sprintf "number<%d, %b, %b>" k.bits k.signed k.float in
+  let kind k = match k.opaque with
+    | Some o -> Printf.sprintf "opaque<%s>" o.c_type
+    | None   -> Printf.sprintf "number<%d, %b, %b>" k.bits k.signed k.float in
   let test e =
     let res = match e.res with Some k -> kind k | None -> "nothing" in
     if e.is_call then
@@ -52,6 +58,7 @@ let check es =
   in
   headers es ^ {|
 template<int bits, bool is_signed, bool is_float> struct number { };
+template<class T> struct opaque { };
 struct nothing { };
 template<class P, class C> struct agree;
 template<int bits, bool is_signed, bool is_float, class C>
@@ -60,6 +67,10 @@ struct agree<number<bits, is_signed, is_float>, C> {
   static_assert(sizeof(C) * 8 == bits, "not the same number of bits in PML and in C");
   static_assert(__is_floating_point(C) == is_float, "a floating point number and an integer");
   static_assert(is_float || __is_enum(C) || (C(-1) < C(0)) == is_signed, "signed or unsigned: not the same in PML and in C");
+};
+template<class T, class C> struct agree<opaque<T>, C> {
+  static_assert(__is_same(T, C), "not the same type in PML and in C");
+  static_assert(sizeof(T) <= 8, "this type is too large");
 };
 template<class C> struct agree<nothing, C> {
   static_assert(__is_void(C), "this function of C has a result");

@@ -103,8 +103,8 @@ let width n =
   let rec fn b = if n lsr b = 0 then b else fn (2 * b) in fn 1
 
 (** [arrays] contains the links between the constructions and the uses of the arrays that
-    are already known. *)
-let rec compute info calls links arrays =
+    are already known. The ones of [bounds] are for the uses that do not read the elements. *)
+let rec compute info calls links arrays bounds =
   let next = Hashtbl.create 1001 in
   let flow p q = Hashtbl.add next p q in
   (* the fields used by the same projection have the same representation *)
@@ -121,8 +121,9 @@ let rec compute info calls links arrays =
   in
   List.iter link links;
   List.iter (fun (i,j) -> same (Elem i) (Elem j); same (Index i) (Index j)) arrays;
+  List.iter (fun (i,j) -> same (Index i) (Index j)) bounds;
   (* where each array is built and used *)
-  let built = ref [] and used = ref [] in
+  let built = ref [] and used = ref [] and sized = ref [] in
   let firsts = ref [] and maps = ref [] and cuts = ref [] and writes = ref [] in
   let labels = Hashtbl.create 101 in
   let add (k,l) live = match k with
@@ -149,7 +150,7 @@ let rec compute info calls links arrays =
        other p; built := (i,p) :: !built; List.iter (valu (Elem i)) l
   and array p i kd o vs k =
     let build () = other p; built := (i,p) :: !built in
-    let use v = let q = fresh () in used := (i,q) :: !used; valu q v in
+    let use ?(uses=used) v = let q = fresh () in uses := (i,q) :: !uses; valu q v in
     let call arg res =
       List.iter (fun (l : lam) -> arg (Var_ l.arg.id); flow (Result l.arg.id) res)
         (calls.funs k)
@@ -164,7 +165,7 @@ let rec compute info calls links arrays =
        build (); valu (fresh ()) f; call (fun p -> number p kd; nonzero := p :: !nonzero) (Elem i)
     | (New, [t;lo;_])   ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts; use t; build ()
-    | ((Min | Max), [t]) -> use t; flow (Index i) p; nonzero := p :: !nonzero
+    | ((Min | Max), [t]) -> use ~uses:sized t; flow (Index i) p; nonzero := p :: !nonzero
     | (Get, t::_) -> use t; flow (Elem i) p
     | ((Left | Right), t::_) -> cuts := i :: !cuts; use t; build ()
     | (Join, [t;u;lo;_;_]) ->
@@ -263,19 +264,22 @@ let rec compute info calls links arrays =
     | ([] , false) -> None
     | _            -> Some Mixed
   in
-  let news =
-    let used = !used in
+  let built = group !built in
+  let news used known =
     List.concat_map (fun (i,here) ->
       List.filter_map (fun (j,q) ->
-        if i <> j && here q && not (List.mem (i,j) arrays) then Some (i,j) else None) used)
-      (group !built)
+        if i <> j && here q && not (List.mem (i,j) known) then Some (i,j) else None) used) built
   in
-  if news <> [] then compute info calls links (news @ arrays) else
+  let new_arrays = news !used arrays and new_bounds = news !sized (arrays @ bounds) in
+  if new_arrays <> [] || new_bounds <> [] then
+    compute info calls links (new_arrays @ arrays) (new_bounds @ bounds) else
   let array =
     let nonzero = reach !nonzero in
     let index = components (!maps @ arrays) in
+    (* the arrays whose bounds are read in the same way *)
+    let layout = components (!maps @ arrays @ bounds) in
     let cuts = List.map index !cuts and writes = List.map index !writes in
-    let first = List.filter_map (fun (i,q) -> if nonzero q then Some (index i) else None)
+    let first = List.filter_map (fun (i,q) -> if nonzero q then Some (layout i) else None)
                   !firsts in
     fun i ->
       let cut = List.mem (index i) cuts in
@@ -289,7 +293,7 @@ let rec compute info calls links arrays =
         | _                                             -> Values
       in
       let index_kind = match kind (Index i) with Some (Raw k) -> Some k | _ -> None in
-      { elements; first = List.mem (index i) first
+      { elements; first = List.mem (layout i) first
       ; major = cut && List.mem (index i) writes
       ; boxed = cut && kind (Elem i) = Some Mixed; index = index_kind }
   in

@@ -184,6 +184,9 @@ type ctxt  =
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
   ; totality  : Effect.t
+  (* in a [delim], its own variables: the search of proofs can not use the continuations of
+     outside *)
+  ; delim     : (vwit, string) eps list option
   (* position of the macro that is being typed *)
   ; macro     : pos
   (* [None] for the real typing. It is only set by [flow_term], for the term [t] of
@@ -219,6 +222,7 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; proofs    = make_proofs (snd memo)
   (* Loop and CallCC not allowed at toplevel *)
   ; totality  = Effect.(known[])
+  ; delim     = None
   ; macro     = no_pos
   ; flow_only = None }
 
@@ -369,6 +373,12 @@ let learn : ctxt -> rel -> ctxt = fun ctx c ->
   let (known, equations) = learn ctx.equations c in
   let ctx = add_pretty ctx known (Print.Rela c) in
   { ctx with equations }
+
+(* [wit] is a variable of the program that is typed. *)
+let add_inside : ctxt -> valu -> ctxt = fun ctx wit ->
+  match (ctx.delim, wit.elt) with
+  | (Some l, VWit w) -> { ctx with delim = Some (w :: l) }
+  | _                -> ctx
 
 (* [t] is a goal of auto, that was not reached because of a contradiction. *)
 let auto_closed ctx name t =
@@ -1262,9 +1272,11 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       if deny = None then (retype true, fun po -> retype false po = None)
       else ((fun po -> Some (Auto.blocked_for po rel)), fun _ -> false)
     in
+    let allowed t = ctx.delim = None || Pure.pure ?inside:ctx.delim t in
+    let typed po b = if allowed (Auto.term b) then auto_branches ctx ty po b else None in
     let problem c t =
       Auto.{ names; root = since [] ctx.pretty; deny; state; proved
-           ; typed = auto_branches ctx ty; c_max = c; t_max = t
+           ; typed; c_max = c; t_max = t
            ; c_worst = ref c; t_worst = ref t
            ; c_short = ref false; t_short = ref false }
     in
@@ -1272,6 +1284,10 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let search () =
       if Auto.is_hopeless ctx.equations rel bls then raise (Auto.No_level(false,(0,0)));
       Auto.(search_levels problem ctx.equations bls (all_levels clvl tlvl))
+    in
+    let failed () =
+      UTimed.Time.rollback st;
+      type_error ~auto:doing (E(T,t)) ty exn
     in
     (* type a proof, given as a function of the term at the end of the branches *)
     let check p =
@@ -1281,6 +1297,8 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       Auto.log_aut "checking the proof %a" Print.ex t';
       let memo = (empty_memo_tbl (), []) in
       let r =
+        (* the proof may have been written for an older version of the file *)
+        if not (allowed (p (none (Valu(none (Reco A.empty)))))) then failed () else
         try type_term { ctx with auto; memo } t' ty
         with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
       in
@@ -1297,10 +1315,6 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
     let used (c,t) =
       let {cused; tused; _} = ctx.auto in
       cused := max !cused c; tused := max !tused t
-    in
-    let failed () =
-      UTimed.Time.rollback st;
-      type_error ~auto:doing (E(T,t)) ty exn
     in
     (* before the search, that may instantiate unification variables *)
     let goal = memo_goal (Auto.since [] ctx.pretty) t ty in
@@ -1855,7 +1869,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
            let tot = Effect.create () in
            if l <> NoLz then ignore (Effect.absent CallCC tot);
            if l = Parallel then ignore (Effect.absent Loop tot);
-           let ctx = { ctx with ctx_names; totality = tot } in
+           let ctx = add_inside { ctx with ctx_names; totality = tot } wit in
            (* learn now than witness exists: is there are no witness,
               any term is ok! *)
            let ctx = learn_nobox ctx wit in
@@ -2301,7 +2315,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          let vd = vdot v d in
          let a0 = Pos.none (Memb(vd, a)) in (* type for witness only *)
          let (wit, ctx_names) = vwit ctx.ctx_names f a0 c in
-         let ctx = { ctx with ctx_names } in
+         let ctx = add_inside { ctx with ctx_names } wit in
          let ctx = add_path (Ca d) ctx in
          let t = bndr_subst f wit.elt in
          (try
@@ -2394,9 +2408,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              assert (Effect.sub ~except:[CallCC] tot1 ctx.totality);
              if ctx.flow_only = None && not (Effect.absent CallCC ctx.totality) then
                raise (Bad_delim (t,"Useless delim"));
-             if ctx.flow_only = None && not (Pure.pure ~vars:true u) then
+             if ctx.flow_only = None && not (Pure.pure ~inside:[] u) then
                raise (Bad_delim (t,"A free variable of delim has an impure type"));
-             { ctx with totality = tot1 }
+             { ctx with totality = tot1; delim = Some [] }
            end
          else raise (Bad_delim (t, "Delim requires pure type"));
        in

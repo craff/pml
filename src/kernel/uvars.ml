@@ -68,7 +68,7 @@ let uvar_occurs : type a b. a uvar -> b ex loc -> bool = fun u e ->
         raise Occurs
       end
   in
-  if !(u.uvar_pur) && not (Pure.pure e) then true else
+  if !(u.uvar_pur) && not (Pure.pure ~inside:[] e) then true else
   try Chrono.add_time occur_chrono (uvar_iter false false {f}) e; false
   with Occurs -> true
 

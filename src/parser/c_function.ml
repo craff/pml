@@ -6,7 +6,6 @@
 
 open Extra
 open Pos
-open Sorts
 open Ast
 
 exception No_c_type of prop * string
@@ -14,10 +13,19 @@ exception No_c_type of prop * string
 (** The last bits are not the same for all the libraries, nor for the constants of clang. *)
 exception Float_result of prop
 
-let rec strip a = match (Norm.whnf a).elt with
-  | HDef(_,d)             -> strip d.expr_def
+(** Without the names of the types. *)
+let rec unfold : type a. a ex loc -> a ex loc = fun a ->
+  let rec head : type a. a ex loc -> a ex loc option = fun a -> match a.elt with
+    | HDef(_,d)   -> Some d.expr_def
+    | HApp(s,f,b) -> Option.map (fun f -> none (HApp(s,f,b))) (head f)
+    | _           -> None
+  in
+  let a = Norm.whnf a in
+  match head a with Some a -> unfold a | None -> a
+
+let rec strip a = match (unfold a).elt with
   | Rest(a,_) | Memb(_,a) -> strip a
-  | Exis(V,f)             -> strip (bndr_term f)
+  | Exis(_,f)             -> strip (bndr_term f)
   | e                     -> e
 
 type argument = Kept of string * Prim.kind * bool (** Is it an array ? *) | Proof
@@ -32,13 +40,12 @@ let argument name a = match strip a with
   | _                           -> raise (No_c_type(a, "an argument of"))
 
 (** Name of the variable which is equal to this argument. *)
-let name_of_arg a = match (Norm.whnf a).elt with
+let name_of_arg a = match (unfold a).elt with
   | Memb({elt = Valu {elt = Vari(_,x); _}; _}, _) -> Bindlib.name_of x
   | _                                             -> ""
 
 (** Arguments, fields of the result, or the result itself, and is it deterministic ? *)
-let rec signature a = match (Norm.whnf a).elt with
-  | HDef(_,d)          -> signature d.expr_def
+let rec signature a = match (unfold a).elt with
   | Univ(_,f)          -> signature (snd (bndr_open f))
   | Impl(_,a)          -> signature a
   | Func(e,a,b,NoLz,_) ->
@@ -66,9 +73,11 @@ let term : pos -> string -> string -> bool -> prop -> term = fun pos header code
   if not (List.for_all is_arg fields) then raise (No_c_type(a, "a new array in the result of"));
   let kept = function
     | Proof           -> None
-    | Kept(_,k,false) -> Some (Prim.Number k)
-    | Kept(x,k,true)  -> Some (Prim.Table(k, List.mem x fields)) in
-  let ext = { Prim.header; code; is_call; args = List.filter_map kept args; res; nondet } in
+    | Kept(x,k,false) -> Some (x, Prim.Number k)
+    | Kept(x,k,true)  -> Some (x, Prim.Table(k, List.mem x fields)) in
+  let (names, args') = List.split (List.filter_map kept args) in
+  let names = if is_call then [] else names in
+  let ext = { Prim.header; code; is_call; args = args'; names; res; nondet } in
   (* the flow of the values identifies the nodes by their positions *)
   let count = ref 0 in
   let here () = incr count; { pos with offset_start = pos.offset_start + !count } in

@@ -72,3 +72,4 @@
 205 | look | the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
 206 | look | `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 207 | look | `lib/date.pml` is compared with Python, not proved. The redirection keeps the path as it was received.
+208 | ok | the header is read with a connection that has a last date; two lines in the server.

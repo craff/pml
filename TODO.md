@@ -67,12 +67,15 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: one page from the memory (#203), 50000 requests per second with one thread, nginx has about 3 times more.
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
-- [ ] A limit for a whole header: a client may send one byte every 29 seconds.
+- [x] A limit for a whole header (#208).
 - [ ] PMLHttp: the body of requests, ranges, several threads. (The dates, 304 and directories: #207.)
 - [ ] PMLHttp: write the date once each second: this costs 20 % for a small file.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
-- [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte.
+- [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte
+      when the elements have no known representation. This is so for strings as soon as the program has lists of
+      strings and lists of characters: in the flow graph, a type written in a file is only one node, so all the lists
+      that go through `list⟨a⟩` are mixed. One node for each instance of the type would separate them.
 - [ ] A warning for `a; b` when the result of `a` is not `{}`? (question in #203)
 - [ ] `case` and `let` with an unknown type: it is fixed by the first branch (question in #202).
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.

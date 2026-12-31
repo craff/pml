@@ -227,8 +227,7 @@ case, because no other size seems better, is a trap: the next phase of the progr
 big one, and the sizes just above are not enough to see it (`bench/binary_trees.pml`).
 
 The greatest size is 8 megabytes, also with several threads, even if all their minor heaps do not
-fit in the last cache: smaller heaps cost more collections and copies, and more waiting between
-the threads. With 8 threads and a cache of 24 megabytes, `bench/par_sort.pml` needs 1.13 s, and
+fit in the last cache: smaller heaps cost more collections and copies. With 8 threads and a cache of 24 megabytes, `bench/par_sort.pml` needs 1.13 s, and
 1.97 s with 1.5 megabytes for each heap.
 
 An array of more than 32 kilobytes is allocated in the major heap: it is never copied, and
@@ -383,16 +382,20 @@ there is no copy in progress to wait for.
 
 **Copies in progress.** The address of a copy is visible before what the copy contains
 is updated. This may take the work of several threads: a finished copy may contain the
-address of another one, that another thread has just started. So when a thread has
-finished its own copies, it waits until no thread copies. Only then, it updates the
-results that all the threads can see, and forgets its horizon. When a thread waits, the
-other ones do not start new copies, so it does not wait for long. A thread never waits
-when it copies, so there is no deadlock. A thread that reads a result in a copy which may
-be in progress waits too. A private collection has nothing to do with these copies.
+address of another one, that another thread has just started. Until then, a copy contains
+addresses of minor heaps that are used now. So nobody waits: a thread that may have seen such a
+copy has an horizon, as if it had seen these heaps, and they are kept until its next collection.
 
-A thread does not have to wait if it can not have seen a copy of another one: it had no horizon, and it did not
-find that another thread has copied one of its blocks. A flag in `W`, next to the address of the copy, says it.
-So the threads whose tasks are long do not wait for each other.
+- At the end of its own copies, a thread has no horizon if no thread copies: then all the copies are
+  finished. It has none either if it can not have seen a copy of another one: it had no horizon,
+  and it did not find that another thread has copied one of its blocks. A flag in `W`, next to the address of
+  the copy, says it. So the threads whose tasks are long never depend on each other.
+- When it gives a value of the major heap to the other threads, the flag `doubt` says that it may
+  contain unfinished copies. The thread that reads the value then has an horizon too. The next collection of
+  all the threads resets the flag.
+- Only a global variable has to wait, because it is read without any test.
+
+A private collection has nothing to do with these copies.
 
 **Written fields.** A list which is built from its beginning has a hole in its last block. If a collection moves this
 block to the major heap, the next one is written in it, so a block of the major heap points to a minor heap. This field

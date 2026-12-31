@@ -113,6 +113,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       all the files waits for the pull requests to be merged.
 - [ ] The type of the elements of `array_make 0u64 9u64 0u64` is `0u64 ∈ uint64`: `array_update` is then refused with
       another number, if the array has no type. See `both` in `tests/compute/update_error.pml`.
+- [ ] Later: strong application tried in all the cases, and check afterwards that the argument has no effect. Today, when
+      the function is typed first, it is only tried for a value or in a total context. More general, but slower when it fails.
 - [ ] `try` in a function `→`, without a `try` or a `save` around: "Useless delim".
 - [ ] Small syntax: `else if`, a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
 - [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?

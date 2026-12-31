@@ -185,38 +185,56 @@ static void choose_mode(thread *t, size_t promoted, size_t kept, size_t size) {
   t->kept = t->keep ? kept : 0;
 }
 
-/* A thread that has seen the copy of a block must not use it before what it contains
-   is copied too, maybe by other threads: it waits until nobody copies, and no new copy
-   starts in the meantime. A thread never waits when it copies. A private collection does
-   not see unfinished copies, and nobody sees its own ones. */
-static void wait_copies(void) {
-  if (self.alone) return;
-  FENCE();
-  if (!LOAD(&world.copying)) return;
-  double start = now();
-  __atomic_add_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
-  while (__atomic_load_n(&world.copying, __ATOMIC_SEQ_CST)) sched_yield();
-  __atomic_sub_fetch(&world.waiting, 1, __ATOMIC_SEQ_CST);
-  self.wait_end += now() - start;
+/* The address of a copy is visible before what it contains is copied too, maybe by other threads. Until
+   then, it contains addresses of the minor heaps that are used now. So a thread that may have seen
+   such a copy has an horizon, as if it had seen these heaps. A private collection does not see
+   unfinished copies, and nobody sees its own ones. */
+static word unfinished(void) {
+  word h = oldest();
+  return h < heaps.clock ? h : heaps.clock;
 }
 
-static void end_copies(void) {
-  if (self.alone) return;
-  __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
-  if (self.must_wait) wait_copies();
+/* The next function is called with the mutex. */
+static void see_copies(void) {
+  if (!LOAD(&world.copying)) return;
+  word h = unfinished();
+  if (h < self.horizon) self.horizon = heaps.horizon[self.active] = h;
 }
+
+/* After reading a value of the major heap, given by another thread. */
+static void see_value(void) {
+  FENCE();
+  if (self.alone || !LOAD(&world.copying)) return;
+  lock();
+  see_copies();
+  unlock();
+}
+
+/* Before giving a value of the major heap to the other threads: they must call [see_value]. */
+static void doubt(void) {
+  if (self.horizon == NEVER || LOAD(&world.doubt)) return;
+  FENCE();
+  if (LOAD(&world.copying)) SET(&world.doubt, 1);
+}
+
 /* Before the copies of what the thread [t] uses. */
 static void start_copies(thread *t) {
   if (self.alone) return;
-  self.must_wait = t->horizon != NEVER;
-  for (;;) {
-    __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
-    if (!__atomic_load_n(&world.waiting, __ATOMIC_SEQ_CST)) return;
-    __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
-    double start = now();
-    while (LOAD(&world.waiting)) sched_yield();
-    self.wait_start += now() - start;
-  }
+  self.seen_copy = t->horizon != NEVER;
+  __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+}
+
+/* The result is true if this thread may have seen unfinished copies. */
+static int end_copies(void) {
+  if (self.alone) return 0;
+  __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
+  return self.seen_copy && LOAD(&world.copying);
+}
+
+/* Will one of the [nb] results be changed ? */
+static int results_moved(size_t nb) {
+  for (size_t i = 0; i < nb; i++) if (self.results.data[2 * i] != self.results.data[2 * i + 1]) return 1;
+  return 0;
 }
 
 /* Collect the minor heaps of [t]: this thread or a stopped one. The other threads
@@ -250,7 +268,8 @@ static void collect(thread *t, size_t need) {
   for (size_t i = 0; i < t->fields.nb; i += 2) {
     val *u = (val *)t->fields.data[i];
     size_t j = t->fields.data[i + 1];
-    u[j] = visit(t, u[j], 0);
+    /* the major GC may read this field: the copy must be written before */
+    SET(u + j, visit(t, u[j], 0));
   }
   /* the other threads can see these results: they are changed at the end */
   size_t nb = t->grey.nb;
@@ -261,7 +280,8 @@ static void collect(thread *t, size_t need) {
     push(&self.results, (word)visit(t, r, 0));
   }
   visit_blocks(t, 0);
-  end_copies();
+  int unsure = end_copies();
+  if (unsure && (nb_tasks || results_moved(nb))) SET(&world.doubt, 1);
   self.alone = world.nb == 1;
   for (size_t i = 0; i < nb; i++) {
     val old = (val)self.results.data[2 * i], new = (val)self.results.data[2 * i + 1];
@@ -302,10 +322,12 @@ static void collect(thread *t, size_t need) {
   self.counted = self.promoted;
   lock();
   for (int64_t i = t->first; i < t->last; i++) t->tasks[i] = tasks[i];
+  word h = unsure ? unfinished() : NEVER;
   if (t->static_ >= 0) retire(t->static_);
   t->static_ = t->keep ? t->active : -1;
   if (!t->keep) retire(t->active);
-  t->horizon = NEVER;
+  else if (h < heaps.horizon[t->active]) heaps.horizon[t->active] = h;
+  t->horizon = h;
   if (t->private)             /* the other threads could not take these tasks */
     for (int64_t i = t->first; i < t->last && world.hungry; i++) wake_one();
   t->private = 0;
@@ -325,7 +347,7 @@ static NOINLINE val promote(val v) {
   start_copies(&self);
   v = visit(&self, v, 1);
   visit_blocks(&self, 1);
-  end_copies();
+  if (end_copies()) see_value();
   return v;
 }
 
@@ -340,7 +362,7 @@ static inline void publish(void) {
   for (size_t i = 0; i < s->nb; i += 2)
     push(&self.results, (word)visit(&self, F(s->data[i])[s->data[i + 1]], 1));
   visit_blocks(&self, 1);
-  end_copies();
+  if (end_copies()) see_value();
   for (size_t i = 0; i < s->nb; i += 2) SET(F(s->data[i]) + s->data[i + 1], (val)self.results.data[i / 2]);
   s->nb = 0;
 }
@@ -372,6 +394,7 @@ static void collect_all(size_t need, int is_major) {
   THREADS(t) collect(t, t == &self ? need : 0);
   THREADS(t) if (t->static_ >= 0) heaps.horizon[t->static_] = NEVER;
   release();
+  world.doubt = 0;
   THREADS(t) new_active(t);
   if (is_major) end_snapshot();
   world.stopping = 0;

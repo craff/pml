@@ -11,9 +11,10 @@ open Eval
 (** Terms evaluated in the current file, and used as roots. *)
 let roots : e_term list ref = ref []
 
-let eval : e_term -> e_valu = fun t ->
-  if !Flow.check then roots := t :: !roots;
-  Flow.record eval t
+let eval : term -> e_valu = fun t ->
+  (* another copy: the evaluation changes the suspensions *)
+  if !Flow.check then roots := Erase.term_erasure t :: !roots;
+  Flow.record eval (Erase.term_erasure t)
 
 (** Values are duplicated when files are loaded, but not their position. *)
 let value_id : value -> Flow_abs.def = fun d ->
@@ -135,10 +136,11 @@ type t =
       field. For a function, these are the variables of its closure. A value which
       flows to a variable is also a son of the parents of the variable. *) }
 
-(** [def] gives the term used for the values already defined. *)
-let compute : (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
+(** [def] gives the term used for the values already defined. With [~all:true], nothing is
+    erased, even if it is not used, as in the evaluation. *)
+let compute : ?all:bool -> (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
     -> e_term list -> t =
-  fun pure users_of def roots ->
+  fun ?(all=false) pure users_of def roots ->
   let res = { nodes = Hashtbl.create 1001 ; defs = Hashtbl.create 101
             ; parts = Hashtbl.create 1001
             ; sons = Hashtbl.create 1001 } in
@@ -208,16 +210,17 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
     us
   in
   let user k = Hashtbl.replace res.nodes k () in
+  (* the value of a variable is only needed if the variable is used *)
+  let (need, when_needed) = events () in
   (* variables, with the functions around their binder *)
   let vars : (int, Flow.t * Flow.t list) Hashtbl.t = Hashtbl.create 1001 in
   let unbind fs x b =
     let (y, t) = unbind b in
     Hashtbl.replace vars (uid_of y) (x, fs);
+    if all then need x;
     Hashtbl.replace res.nodes x ();
     t
   in
-  (* the value of a variable is only needed if the variable is used *)
-  let (need, when_needed) = events () in
   let son k l v =
     let s = match v with
       | VVari(x) -> fst (Hashtbl.find vars (uid_of x))
@@ -243,11 +246,12 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
        let us = make k in
        when_needed (Flow.var k "") (fun () -> give us "");
        when_used (us.id, "") (part k "body" body)
-    | VLazy(k,_,r)  ->
+    | VLazy(k,l,r)  ->
        let body () = match !r with
          | Frz t -> term (k :: fs) t
          | Val v -> valu (k :: fs) v
        in
+       if all && l = Parallel then body ();
        when_used ((make k).id, "") (part k "body" body)
     | VCons(k,c,v)  ->
        let us = make k in
@@ -277,7 +281,7 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.users) -> (value -> e_term)
     | TAppl(k,t,u)  ->
        let arg = part k "arg" (fun () -> term fs u) in
        let update = match t with TValu(VLAbs(_,b)) -> is_update b | _ -> false in
-       if update || not (erasable pure u) then arg ();
+       if all || update || not (erasable pure u) then arg ();
        user k; take k "";
        when_source (k, "") arg;
        term fs t
@@ -365,9 +369,8 @@ let check : Flow_abs.edges -> unit = fun edges ->
   if !Flow.check && !roots <> [] then
     begin
       let users = Flow.users edges in
-      let def d = TValu(Lazy.force d.value_eval) in
-      let pure = pure_calls (fun _ -> edges) def !roots in
-      let live = compute pure users def !roots in
+      let def d = Erase.term_erasure d.value_orig in
+      let live = compute ~all:true (fun _ -> false) users def !roots in
       let dead (k, c) b l = if b then l else (k, c) :: l in
       let dead = List.sort compare (Hashtbl.fold dead live.parts []) in
       List.iter (fun (k,c) -> Flow.(log_flw "%a: %s is dead" print k c)) dead;

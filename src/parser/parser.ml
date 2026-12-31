@@ -974,7 +974,7 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
         let memo = if !use_memo && ch = Yes then memo else (None, snd memo) in
         let (a, _, memo) = type_check id.elt t a memo in
         Flow_abs.end_def (id.elt, Flow.loc id.pos);
-        let v = lazy (Live.eval (Erase.term_erasure t)) in
+        let v = lazy (Live.eval t) in
         let close = if add_value id oc t a v then "close" else "open" in
         (* the values of the files given on the command line are printed *)
         if (nodep && not (Compile.is_root ())) || !Flow.check then

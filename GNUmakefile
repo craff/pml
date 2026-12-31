@@ -3,6 +3,11 @@ VERSION = devel
 PML_OPTIONS = --silent --timed
 
 # Main target.
+# Compare the flow graph with what the evaluation does.
+.PHONY: flow_tests
+flow_tests: tests
+	tests/flow_graph.sh tests/*.pml tests/compute/*.pml
+
 .PHONY: all
 all: bin
 

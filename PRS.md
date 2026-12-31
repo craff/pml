@@ -162,6 +162,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 154 | [#215](https://github.com/craff/pml/pull/215) | 👀 look first | PMLHttp : lire dans un seul tampon, sans allouer | `compiler/save-body` (#214) | +217 −150 |
 | 155 | [#216](https://github.com/craff/pml/pull/216) | 👀 look first | PMLHttp : sendfile sous Linux | `lib/http-buffer` (#215) | +43 −13 |
 | 156 | [#217](https://github.com/craff/pml/pull/217) | ✅ merge | PMLHttp : arrêt quand il n'y a plus de client, et test à plusieurs fils | `lib/http-sendfile` (#216) | +70 −7 |
+| 157 | [#218](https://github.com/craff/pml/pull/218) | ✅ merge | PMLHttp : une limite de temps pour le corps d'une requête | `lib/http-stop` (#217) | +6 −3 |
+| 158 | [#219](https://github.com/craff/pml/pull/219) | 👀 look first | PMLHttp : les corps en morceaux (Transfer-Encoding: chunked) | `lib/http-slow-body` (#218) | +140 −22 |
 
 ## Reviews
 
@@ -236,6 +238,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#215** 👀 look first: `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
 - **#216** 👀 look first: `c_send_file`, and SIGPIPE which is ignored by a server.
 - **#217** ✅ merge: a thread stops when no client comes; the test uses four threads.
+- **#218** ✅ merge: one more millisecond for each byte of the body.
+- **#219** 👀 look first: what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.
 
 ## Branches to delete
 

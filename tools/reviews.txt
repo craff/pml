@@ -82,3 +82,5 @@
 215 | look | `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
 216 | look | `c_send_file`, and SIGPIPE which is ignored by a server.
 217 | ok | a thread stops when no client comes; the test uses four threads.
+218 | ok | one more millisecond for each byte of the body.
+219 | look | what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.

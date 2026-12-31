@@ -178,48 +178,49 @@ val sized_body : out → connection → request → uint64 → uint64 → fails�
     let r = read_body (sized q.size) out (allow (hurry c) q.size) (q.size - there) first fail;
     Whole[{ request = { (q : request) with body = r.body }, rest = "", out = r.out }] } }
 
-// Move the bytes from [i] to [j - 1] at the beginning of the buffer, and wait for some others: now there are [last] of them.
-val rec receive_more : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → uint64 → fails⟨task_error⟩ →ꜝ { out : out ; last : uint64 } =
-  fun k out c i j fail {
-    let old = text out.buffer i j; let n = length old; let out = put_back out old;
+// Write the bytes of [old] at the beginning of the buffer, and wait for some others: now there are [last] of them. While
+// this task waits, the other ones use the buffer.
+val rec receive_more : ∀o, sized64⟨o⟩ ⇒ out → connection → str → fails⟨task_error⟩ →ꜝ { out : out ; last : uint64 } =
+  fun k out c old fail {
+    let n = length old; let out = put_back out old;
     let r = receive_at out c n fail; let stop : io_error = { code = 0i32 };
     case r.count {
       Later   →
         let out = ready r.out c Receive fail;
-        case k { 0u64 → fail { error = stop, out = out } | k + 1u64 → receive_more k out c 0u64 n fail }
+        case k { 0u64 → fail { error = stop, out = out } | k + 1u64 → receive_more k out c old fail }
       Done[m] → if m =? 0u64 { fail { error = stop, out = r.out } } else { { out = r.out, last = n + m } } } }
 
-// The pieces of the body that are received are in [l], the last one first, with [n] bytes. The other lines have [m] bytes.
-val rec read_pieces : ∀o, sized64⟨o⟩ ⇒ out → connection → request → uint64 → place → uint64 → uint64 → list⟨str⟩ → uint64 → uint64
+// The pieces of the body that are received are in [l], the last one first, with [n] bytes.
+val rec read_pieces : ∀o, sized64⟨o⟩ ⇒ out → connection → request → uint64 → place → uint64 → uint64 → list⟨str⟩ → uint64
                       → fails⟨task_error⟩ →ꜝ whole =
-  fun k out c q max_body place i j l n m fail {
+  fun k out c q max_body place i j l n fail {
     case k {
       0u64     → Failed[{ status = 400u64, out = out }]
       k + 1u64 →
         case place {
           Bytes[b] →
             if i =? j {
-              let r = receive_more (sized 18446744073709551615u64) out c i j fail;
-              read_pieces k r.out c q max_body place 0u64 r.last l n m fail
+              let r = receive_more (sized 18446744073709551615u64) out c "" fail;
+              read_pieces k r.out c q max_body place 0u64 r.last l n fail
             } else {
               let there = j - i; let e = if b < there { i + b } else { j };
               let l : list⟨str⟩ = text out.buffer i e :: l; let b = b - (e - i);
-              read_pieces k out c q max_body (if b =? 0u64 { Text[After] } else { Bytes[b] }) e j l n m fail }
+              read_pieces k out c q max_body (if b =? 0u64 { Text[After] } else { Bytes[b] }) e j l n fail }
           Text[kind] →
             case line_end out.buffer i j {
               Bad     → Failed[{ status = 400u64, out = out }]
               Open    →
-                if max_header ≤ j - i { Failed[{ status = 400u64, out = out }] } else {
-                  let r = receive_more (sized 18446744073709551615u64) out c i j fail;
-                  read_pieces k r.out c q max_body place 0u64 r.last l n m fail }
+                if max_header + 1u64 < j - i { Failed[{ status = 400u64, out = out }] } else {
+                  let old = text out.buffer i j; let r = receive_more (sized 18446744073709551615u64) out c old fail;
+                  read_pieces k r.out c q max_body place 0u64 r.last l n fail }
               Line[e] →
-                let next = e + 2u64; let m = m + (e - i);
-                if n + max_header < m { Failed[{ status = 400u64, out = out }] } else {
+                let next = e + 2u64;
+                if max_header < e - i { Failed[{ status = 400u64, out = out }] } else {
                 case after_line out.buffer i e kind (max_body - n) {
                   Stop[status] → Failed[{ status = status, out = out }]
                   Next[place]  →
                     let b : uint64 = case place { Bytes[b] → b | Text[_] → 0u64 };
-                    read_pieces k out (allow c b) q max_body place next j l (n + b) m fail
+                    read_pieces k out (allow c b) q max_body place next j l (n + b) fail
                   Finished     →
                     let rest = text out.buffer next j; let body = concat (rev l);
                     Whole[{ request = { (q : request) with body, size = n }, rest = rest, out = out }] } } } } } }
@@ -227,7 +228,7 @@ val rec read_pieces : ∀o, sized64⟨o⟩ ⇒ out → connection → request �
 val whole_request : out → connection → request → uint64 → uint64 → uint64 → fails⟨task_error⟩ →ꜝ whole = fun out c q max_body stop last fail {
   if q.chunked {
     let out = if stop =? last { agree out c q fail } else { out };
-    read_pieces (sized 18446744073709551615u64) out (hurry c) q max_body Text[Size] stop last [] 0u64 0u64 fail
+    read_pieces (sized 18446744073709551615u64) out (hurry c) q max_body Text[Size] stop last [] 0u64 fail
   } else {
   if max_body < q.size { Failed[{ status = 413u64, out = out }] } else { sized_body out c q stop last fail } } }
 

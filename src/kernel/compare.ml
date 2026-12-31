@@ -122,7 +122,7 @@ let {eq_expr; eq_bndr } =
       | (SubSch s1, SubSch s2) -> eq_sub_schema s1 s2
       | _ -> false
     in
-    let variances b = lazy (List.rev (Variance.fix b)) in
+    let variances b l = lazy (Variance.args b l) in
     let rec eq_args
             : type a b c. Variance.t list Lazy.t -> (a, b) fix_args -> (a, c) fix_args -> (b,c) Eq.t
       = fun vs l1 l2 ->
@@ -283,14 +283,14 @@ let {eq_expr; eq_bndr } =
        begin
          (try oracle.leq_ord o1 o2 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (FixN(s1,o1,b1,l1), FixN(s2,o2,b2,l2)) ->
        begin
          (try oracle.leq_ord o2 o1 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (Memb(t1,a1)   , Memb(t2,a2)   ) -> ieq_expr t1 t2 && eq_expr a1 a2

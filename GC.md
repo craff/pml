@@ -390,6 +390,10 @@ other ones do not start new copies, so it does not wait for long. A thread never
 when it copies, so there is no deadlock. A thread that reads a result in a copy which may
 be in progress waits too. A private collection has nothing to do with these copies.
 
+A thread does not have to wait if it can not have seen a copy of another one: it had no horizon, and it did not
+find that another thread has copied one of its blocks. A flag in `W`, next to the address of the copy, says it.
+So the threads whose tasks are long do not wait for each other.
+
 **Updates.** `update r t` writes the record `t` in the block of `r`. The compiler checks
 that the old fields are not read any more, and that only one thread can reach the block.
 The block may have been copied with an older one that contains it, even during a collection

@@ -28,6 +28,10 @@ typedef void *val;
 #define FIRST(w) (KIND(w) != VALUES)        /* position of the first value */
 #define LAST(w) (FIRST(w) + NB_VALUES(w))   /* position after the last one */
 #define W(v) (((word *)(v))[-1])
+/* The address of the copy, when the block has moved. A flag says that the thread that made it is not the
+   one of the heap. */
+#define NEW(w) ((val)((w) & ~(word)7))
+#define BY_OTHER 2
 
 /* {5 Arrays} */
 
@@ -161,6 +165,7 @@ struct thread {
   int private;                /* its GC is running, and only visits its own blocks:
                                  no other thread can start to use them */
   int alone;                  /* no other thread visits the same blocks */
+  int must_wait;              /* it may have seen a copy of another thread */
   int collecting;             /* it collects the heaps of all the threads */
   /* see [choose_mode] */
   int keep;                   /* the blocks of the active heap are not promoted */

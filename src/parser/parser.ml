@@ -64,7 +64,7 @@ let%parser [@cache] goal =
   "{-" (str:: ~* goal_name) "-}" => String.trim (String.concat " " str)
 
 module S = struct
-  let id_charset = Charset.from_string "a-zA-2Z0-9_'"
+  let id_charset = Charset.from_string "a-zA-Z0-9_'"
   let reserved = []
 end
 
@@ -78,7 +78,7 @@ let _bool_    = Keyword.create "bool"
 let _by_      = Keyword.create "by"
 let _case_    = Keyword.create "case"
 let _check_   = Keyword.create "check"
-let _close_   = Keyword.create "close"
+let _close_   = Keyword.special "close"
 let _corec_   = Keyword.create "corec"
 let _deduce_  = Keyword.create "deduce"
 let _delim_   = Keyword.create "delim"
@@ -88,18 +88,17 @@ let _eqns_    = Keyword.create "eqns"
 let _eval_    = Keyword.create "try_eval"
 let _false_   = Keyword.create "false"
 let _fix_     = Keyword.create "fix"
-let _for_     = Keyword.create "for"
+let _for_     = Keyword.special "for"
 let _force_   = Keyword.create "force"
 let _fun_     = Keyword.create "fun"
-let _from_    = Keyword.create "from"
 let _if_      = Keyword.create "if"
 let _include_ = Keyword.create "include"
-let _infix_   = Keyword.create "infix"
+let _infix_   = Keyword.special "infix"
 let _know_    = Keyword.create "know"
 let _lazy_    = Keyword.create "lazy"
 let _let_     = Keyword.create "let"
-let _of_      = Keyword.create "of"
-let _open_    = Keyword.create "open"
+let _of_      = Keyword.special "of"
+let _open_    = Keyword.special "open"
 let _parallel_ = Keyword.create "parallel"
 let _primitive_ = Keyword.create "primitive"
 let _axiom_   = Keyword.create "axiom"
@@ -113,15 +112,15 @@ let _save_    = Keyword.create "save"
 let _try_     = Keyword.create "try"
 let _finally_ = Keyword.create "finally"
 let _with_    = Keyword.create "with"
-let _set_     = Keyword.create "set"
+let _set_     = Keyword.special "set"
 let _show_    = Keyword.create "show"
 let _showing_ = Keyword.create "showing"
-let _sort_    = Keyword.create "sort"
-let _such_    = Keyword.create "such"
+let _sort_    = Keyword.special "sort"
+let _such_    = Keyword.special "such"
 let _suppose_ = Keyword.create "suppose"
 let _take_    = Keyword.create "take"
-let _that_    = Keyword.create "that"
-let _then_    = Keyword.create "then"
+let _that_    = Keyword.special "that"
+let _then_    = Keyword.special "then"
 let _true_    = Keyword.create "true"
 let _type_    = Keyword.create "type"
 let _update_  = Keyword.create "update"
@@ -132,9 +131,28 @@ let _val_     = Keyword.create "val"
 
 (* Identifiers. *)
 
+(* These words are commands only when what follows can be an argument: [open f], [set auto …]. Otherwise they
+   are names, for example in [t.open], in [{ open = 1 }], or in [f open]. *)
+let is_command word next = match word with
+  | "open" | "close" -> next <> "" && (next.[0] = '(' || (Char.lowercase_ascii next.[0] >= 'a' && Char.lowercase_ascii next.[0] <= 'z'))
+  | "set"            -> List.mem next ["auto"; "log"; "keep_intermediate"]
+  | _                -> false
+
+(* The next word, or the next character. *)
+let next_word buf pos =
+  let rec skip buf pos = match Input.read buf pos with
+    | ((' ' | '\t' | '\n' | '\r'), buf, pos) -> skip buf pos
+    | _                                      -> (buf, pos) in
+  let is_letter c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' in
+  let rec word acc buf pos = match Input.read buf pos with
+    | (c, buf, pos) when is_letter c -> word (acc ^ String.make 1 c) buf pos
+    | (c, _, _)                      -> if acc = "" then String.make 1 c else acc in
+  let (buf, pos) = skip buf pos in word "" buf pos
+
 let id =
-  Grammar.term (Lex.appl (fun id -> Keyword.check id; id)
-      Regexp.(regexp (from_string "[a-zA-Z][a-zA-Z0-9_']*")))
+  let id = Grammar.term (Lex.appl (fun id -> Keyword.check id; id)
+      Regexp.(regexp (from_string "[a-zA-Z][a-zA-Z0-9_']*"))) in
+  Grammar.test_after (fun id buf pos _ _ -> not (is_command id (next_word buf pos))) id
 let uid =
   Grammar.term (Lex.appl (fun id -> Keyword.check id; id)
       Regexp.(regexp (from_string "[A-Z][a-zA-Z0-9_']*")))
@@ -144,7 +162,6 @@ let%parser num = (id::RE"[0-9]+")              => id
 
 let%parser because = _using_ => () ; _by_ => () ; _because_ => ()
 let%parser deduce  = _show_  => () ; _deduce_ => () ; _prove_ => ()
-let%parser from = _showing_ => () ; _from_ => ()
 
 (* Is it [update young]? A variable [young] needs parentheses after [update]. *)
 let update_only =
@@ -693,7 +710,7 @@ and [@cache] term_seq =
   ; (t::expr (Trm R)) ';' (u::expr (Trm S))
       => in_pos _pos (ESequ(t,u))
   (* Term ("showing" tactic) *)
-  ; from (a::expr (Prp R)) (q::~? justification) ';' (p::expr (Trm S))
+  ; _showing_ (a::expr (Prp R)) (q::~? justification) ';' (p::expr (Trm S))
       => showing _pos a q p
   (* Term ("assume"/"know" tactic) *)
   ; (ass::(_assume_ => true; _know_ => false)) (a::expr (Trm R))

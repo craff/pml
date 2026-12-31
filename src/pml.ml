@@ -193,6 +193,8 @@ let _ =
        id1.elt id2.elt;
   | Illegal_effect(e)         ->
      err_msg "Effect %a is not legal here." Effect.print e;
+  | Sys.Break ->
+     err_msg "Interrupted."
   | e ->
       err_msg "Unexpected exception [%s]." (Printexc.to_string e);
       err_msg "%s" (Printexc.get_backtrace ());

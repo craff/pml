@@ -40,7 +40,7 @@ let compile : int -> string list -> string list -> unit = fun jobs options files
   List.iter visit files;
   let compiled = Hashtbl.create 101 in
   let running = Hashtbl.create 11 in
-  let failed = ref false in
+  let failed = ref false and interrupted = ref false in
   let start fn =
     let out = Filename.temp_file "pml" ".out" in
     let fd = Unix.(openfile out [O_WRONLY; O_TRUNC] 0o600) in
@@ -49,8 +49,10 @@ let compile : int -> string list -> string list -> unit = fun jobs options files
     let pid = Unix.(create_process_env Sys.executable_name args env stdin fd fd) in
     Unix.close fd; Hashtbl.add running pid (fn, out)
   in
-  let wait () =
-    let (pid, status) = Unix.wait () in
+  let rec wait () = match Unix.wait () with
+    (* Ctrl-C also stops the other processes: they print the position they have reached *)
+    | exception Sys.Break when not !interrupted -> interrupted := true; failed := true; wait ()
+    | (pid, status) ->
     let (fn, out) = Hashtbl.find running pid in
     Hashtbl.remove running pid; show out;
     let file = out ^ ".times" in

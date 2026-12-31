@@ -838,7 +838,8 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
         (* out "  = %a\n%!" Print.ex (Erase.to_valu v); *)
         memo
       with
-      | Type_error _ | Loops _ as e ->
+      | Sys.Break -> raise (Type_error(E(T,t), a, Sys.Break))
+      | Type_error _ | Loops _ as e when not (is_break e) ->
          begin
            match ch with
            | No -> ()
@@ -846,6 +847,7 @@ and interpret : bool -> Memo.memo2 -> Raw.toplevel -> Memo.memo2 =
            | Yes -> raise e
          end;
          memo
+      | Type_error _ as e -> raise e
       | e ->
          Printf.printf "Unexpected %s\n%!" (Printexc.to_string e); raise e
       end

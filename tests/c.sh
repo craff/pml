@@ -6,6 +6,7 @@ dir=$(mktemp -d)
 code=0
 for f in tests/c/*.pml; do
   if ! dune exec -- pml --quiet -c "$f" -o "$dir/exe" 2> "$dir/log" || ! "$dir/exe" > "$dir/out" \
+     || ! PML_GC=size=1,min=1,max=2 "$dir/exe" >> "$dir/out" \
      || ! grep -q '^ok$' "$dir/out" || grep -vq '^ok$' "$dir/out"; then
     echo "FAILED: $f"; cat "$dir/log" "$dir/out"; code=1
   fi

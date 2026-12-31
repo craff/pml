@@ -68,7 +68,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
 - [ ] A limit for a whole header: a client may send one byte every 29 seconds.
-- [ ] PMLHttp: the body of requests, the date and 304, ranges, `/a` to `/a/`, several threads.
+- [ ] PMLHttp: the body of requests, ranges, several threads. (The dates, 304 and directories: #207.)
+- [ ] PMLHttp: write the date once each second: this costs 20 % for a small file.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte.

@@ -15,6 +15,6 @@ include lib.http_server
 
 val main : {} =
   try fail {
-    serve { ip = any_ip, port = 8080u16 } 18446744073709551615u64
+    serve { ip = any_ip, port = 8080u16 } 18446744073709551615u64 30000u64
       (fun p { print_str (concat ("port " :: decimal (u16_to_u64 p) :: "\n" :: [])) }) (file_in "site") fail }
   with e { print_str (error_name e) }

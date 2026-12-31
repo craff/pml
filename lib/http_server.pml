@@ -108,25 +108,26 @@ val client_task : connection ⇒ (request ⇒ answer) ⇒ task = fun c handler {
     end_sending c.socket; let out = close_connection out c; out Done } }
 
 // Accept the clients, at most [k]. The number of the first one is [who]. An error is the one of a client, or there
-// are too many of them: the other ones go on.
-val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → fails⟨task_error⟩ →ꜝ out =
-  fun k out l who handler fail {
+// are too many of them: the other ones go on. A client that sends or receives nothing for [patience] milliseconds is
+// forgotten.
+val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → uint64 → (request ⇒ answer) → fails⟨task_error⟩ →ꜝ out =
+  fun k out l who patience handler fail {
     case k {
       0u64     → out
       k + 1u64 →
         let r = catch_io (fun fail { accept l.socket fail }) (fun e { Later });
         case r {
-          Later   → let out = ready out l Receive fail; serve_from k out l who handler fail
+          Later   → let out = ready out l Receive fail; serve_from k out l who patience handler fail
           Done[s] →
             let c = catch_io (fun fail { some (new_connection l.poll s who fail) }) (fun e { close_socket s; None });
             case c {
-              None    → serve_from k out l (who + 1u64) handler fail
-              Some[c] → let out = fork out (client_task c handler); serve_from k out l (who + 1u64) handler fail } } } }
+              None    → serve_from k out l (who + 1u64) patience handler fail
+              Some[c] → let c = { c with patience }; let out = fork out (client_task c handler); serve_from k out l (who + 1u64) patience handler fail } } } }
 
 // The port 0 is chosen by the system: [started] receives the port, before the first client.
-val serve : address ⇒ uint64 ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} = fun a clients started handler fail {
+val serve : address ⇒ uint64 ⇒ uint64 ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} = fun a clients patience started handler fail {
   let p = new_poll fail; let s = listen a fail; started (port_of s fail);
   let l = new_connection p s 0u64 fail;
   run p (fun out {
-    let out = serve_from (sized clients) out l 1u64 handler (fun e { fail e.error }); out Done }) fail;
+    let out = serve_from (sized clients) out l 1u64 patience handler (fun e { fail e.error }); out Done }) fail;
   close_socket s; close_poll p }

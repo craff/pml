@@ -54,7 +54,8 @@ val client : out → poll → uint16 → uint64 → str → str → str → fail
     let r = receive_all (sized 100u64) out c "" fail;
     test (str_equal (no_date r.all) expected); close_connection r.out c }
 
-val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else { file_in "." q } }
+val hello : request ⇒ answer = fun q { if str_equal q.path "/" { Page[page "hello"] } else {
+  if str_equal q.method "POST" { Page[page q.body] } else { file_in "." q } } }
 val not_found : str = write_response false false (error_page 404u64)
 
 val main : {} =
@@ -72,9 +73,22 @@ val main : {} =
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found stop;
         let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found stop;
-        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "" :: content :: [])) stop;
+        let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "\r\nAccept-Ranges: bytes" :: content :: [])) stop;
+        let part = "GET /pml_test_file.txt HTTP/1.0\r\nRange: bytes=2-5\r\n\r\n";
+        let more = "\r\nAccept-Ranges: bytes\r\nContent-Range: bytes 2-5/7";
+        let out = client out p port 1006u64 part "" (concat (write_header false 206u64 "text/plain; charset=utf-8" 4u64 more :: "file" :: [])) stop;
+        // a body in two pieces, with the next request, then one that is too long
+        let first = "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n01234";
+        let next = "56789POST /p HTTP/1.0\r\nContent-Length: 3\r\n\r\nend";
+        let two = concat (write_response false true (page "0123456789") :: write_response false false (page "end") :: []);
+        let out = client out p port 1007u64 first next two stop;
+        let big = "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 1001\r\n\r\n";
+        let out = client out p port 1008u64 big "" (write_response false false (error_page 413u64)) stop;
+        let wrong = "PUT /p HTTP/1.0\r\nContent-Length: 0\r\n\r\n";
+        let no = { error_page 405u64 with more = "\r\nAllow: GET, HEAD" };
+        let out = client out p port 1009u64 wrong "" (write_response false false no) stop;
         let out = close_connection out l; out Done });
-      let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 200u64 hello fail }) (fun e { e.out });
+      let out = catch_io (fun fail { serve_from (sized 1000u64) out l 1u64 { patience = 200u64, max_body = 1000u64 } hello fail }) (fun e { e.out });
       print "ok\n"; out Done }) fail;
     close_poll p }
   with e { print_str (error_name e) }

@@ -19,20 +19,39 @@ val try_it : str ⇒ {} = fun t {
       case parse t 0u64 j {
         Refused[s] → print_str (concat (decimal s :: "\n" :: []))
         Request[q] →
-          print_str (concat (q.path :: " ? " :: q.query :: ", keep: " :: say q.keep :: ", header: " :: say q.only_header :: "\n" :: [])) } } }
+          print_str (concat (q.method :: " " :: q.path :: " ? " :: q.query :: ", keep: " :: say q.keep :: ", header: " :: say q.only_header :: ", size: " :: decimal q.size
+                             :: ", ask: " :: say q.ask :: "\n" :: [])) } } }
 
 val try_file : str ⇒ {} = fun p {
-  case file_in "r" { only_header = false, path = p, target = p, query = "", keep = true, since = "" } {
+  case file_in "r" { method = "GET", size = 0u64, body = "", ask = false, only_header = false, path = p, target = p, query = "", keep = true, since = "", range = "", same_date = "" } {
     Page[r] → print "refused\n"
     File[f] → print_str (concat (f.root :: f.path :: " " :: kind_of f.path :: "\n" :: [])) } }
 
+// The part of a file of 100 bytes
+val try_part : str ⇒ {} = fun r {
+  case part_of r 100u64 {
+    Whole   → print "whole\n"
+    Outside → print "outside\n"
+    Part[p] → print_str (concat (decimal p.from :: " " :: decimal p.size :: "\n" :: [])) } }
+
 val main : {} =
+  try_part "bytes=0-0"; try_part "bytes=10-19"; try_part "bytes=90-"; try_part "bytes=-7"; try_part "bytes=90-1000";
+  try_part "bytes=-1000"; try_part "bytes=99-"; try_part "bytes=100-"; try_part "bytes=-0"; try_part "bytes=100-200";
+  print "ignored\n";
+  try_part ""; try_part "bytes="; try_part "bytes=-"; try_part "bytes=5-4"; try_part "bytes=1-2,4-5"; try_part "lines=1-2";
+  try_part "bytes=a-3"; try_part "bytes=1-99999999999999999999"; try_part "bytes 1-2"; try_part "bytes=1";
   try_it "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
   try_it "GET /a/b?c=d?e HTTP/1.1\r\nhost:a\r\nAccept: */*\r\nConnection: foo ,\t Close \r\n\r\n";
   try_it "HEAD / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\nGET";
   try_it "GET / HTTP/1.0\r\n\r\n";
   try_it "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 12\r\nExpect: 100-continue\r\n\r\nabc";
   print "refused\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nContent-Length: 3\r\n\r\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +3\r\n\r\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3,3\r\n\r\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 18446744073709551619\r\n\r\n";
+  try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n\r\n";
   try_it "GET / HTTP/1.1\r\nHost: a\r\n";
   try_it "GET / HTTP/1.1\r\n\r\n";
   try_it "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n";
@@ -40,7 +59,6 @@ val main : {} =
   try_it "GET / HTTP/1.1\r\nHost: a\r\n b: c\r\n\r\n";
   try_it "GET / HTTP/1.1\r\nHost: a\nb: c\r\n\r\n";
   try_it "GET / HTTP/1.1\r\nHost: a\r\nb\r\n\r\n";
-  try_it "GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 12\r\n\r\n";
   try_it "GET / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n";
   try_it "get / HTTP/1.1\r\nHost: a\r\n\r\n";
   try_it "GET / HTTP/2.0\r\nHost: a\r\n\r\n";

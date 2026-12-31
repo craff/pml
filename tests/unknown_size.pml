@@ -14,3 +14,7 @@ val rec cons_arg : nat ⇒ state ⇒ nat = fun k w {
 // The first list decreases: [] has any size, so it can be smaller than [p.1].
 val rec pop : ∀a, list⟨a⟩ × list⟨a⟩ ⇒ option⟨a⟩ = fun p {
   case p.2 { x::_ → Some[x] | [] → case p.1 { [] → None | _::_ → pop ([], rev p.1) } } }
+
+// The size of [] is unknown when it is compared: it must be less than the one of [a].
+val rec swap : list⟨nat⟩ ⇒ list⟨nat⟩ ⇒ nat = fun a b {
+  case b { [] → case a { [] → 0 | _::_ → swap b [] } | _::_ → 0 } }

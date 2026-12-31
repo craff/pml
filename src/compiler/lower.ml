@@ -468,7 +468,9 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The operands to give a value with this kind. *)
   and give kind o (k : op list -> code) = match (kind : Repr.kind) with
     | Word  -> close o (fun o -> k [o])
-    | Raw _ -> numbers [o] k
+    (* The flow only has numbers here: the other values are [{}], for instance in a function
+       which has the convention of another one, because they call the same one at the end. *)
+    | Raw kd -> if has_number o then numbers [o] k else k [Cst (CNum(kd,0L))]
     | Mixed ->
        match o with
        | Cst (CNum(kd,_))           -> k [Cst (CMark kd); o]
@@ -476,6 +478,11 @@ let print : info -> out_channel -> unit = fun info ch ->
           let (kd, r) = M.find x !boxed in k [Cst (CMark kd); r]
        | Loc x when M.mem x !mixed  -> k [o; M.find x !mixed]
        | _                          -> k [o; Cst CUnit]
+
+  and has_number o = match o with
+    | Cst (CNum _) -> true
+    | Loc x        -> M.mem x !boxed || M.mem x !mixed
+    | _            -> false
 
   (* Put the integer in a block, if there is one. *)
   and close o k = match o with

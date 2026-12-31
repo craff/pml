@@ -335,6 +335,17 @@ val dec64 : ∀n∈uint64, ¬ n =? 0u64 ⇒ to_nat n ≡ S[to_nat (n - 1u64)] =
     case to_nat n { Zero → ✂ | S[_] → use to_nat_succ n {}; qed }
   }
 
+val leq_pred_self : ∀d∈uint64, ¬ d =? 0u64 ⇒ d - 1u64 ≤ d = fun d h {
+  let e = d - 1u64; use dec64 d {}; use leq_nat e d; let n = to_nat e; use leq_refl n; use succ_leq n n {}; qed }
+// The numbers up to [d - 1] are the ones before [d].
+val rec succ_leq_not : ∀m n∈nat, S[n] ≤ₙ m ≡ not (m ≤ₙ n) = fun m n {
+  case m {
+    0    → use zero_leq n; qed
+    S[m] → case n { 0 → use zero_leq m; case m { 0 → qed | S[_] → qed } | S[n] → use succ_leq_not m n; qed } } }
+val before_leq : ∀c d∈uint64, ¬ d =? 0u64 ⇒ c ≤ d - 1u64 ≡ not (d ≤ c) = fun c d h {
+  let e = d - 1u64; use dec64 d {}; use leq_nat c e; use leq_nat d c; let n = to_nat e; let m = to_nat c;
+  use succ_leq_not m n; case m ≤ₙ n { true → qed | false → qed } }
+
 //// From a natural number ///////////////////////////////////////////////////
 
 val rec nat_eq_same : ∀m n∈nat, nat_eq m n ⇒ m ≡ n = fun m n h {

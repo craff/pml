@@ -42,6 +42,7 @@ and env = value I.t
 type stats = { mutable built : int; mutable reused : int; mutable errors : int }
 
 exception Stop of string
+exception C_function of string
 
 let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
   let stats = { built = 0; reused = 0; errors = 0 } in
@@ -114,7 +115,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
          match I.find x.id env with VSav k -> k v | _ -> raise (Stop "bad restore"))
     | Prnt _       -> k VUnit
     | Clock _      -> let n = !clock in clock := VCon("S", n); k n
-    | Ext _        -> raise (Stop "function of C")
+    | Ext(e,_)     -> raise (C_function e.code)
     | Oper(kd,o,vs,l) ->
        let r = match Prim.eval kd o (List.map (number env) vs) with
          | Some (Prim.Numb n) -> VNum n
@@ -175,7 +176,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
              else table t.lo (Array.append (cells t) (cells u))
           | Whole   -> VTab (arr 0)
           | Meets   -> raise (Stop "only for the proofs")
-          | Modify  -> raise (Stop "function of C")
+          | Modify  -> raise (C_function "with an array")
           | Map     -> let t = arr 1 in table t.lo (Array.map (call (get 0)) (cells t)))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in

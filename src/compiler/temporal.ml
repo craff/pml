@@ -247,6 +247,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
     | (Con _ | Rec _) when value_const info v <> None -> share dest "constant value"
     | Var { const = Some (CData _); _ } -> share dest "constant value"
     | Var x           -> use (I.find x.id env) { (flow fn at branch loc) with targets = [dest] }
+    | Glob { gterm = Valu (Con(_,_,None)); _ } -> dest.shape <- Other   (* there is nothing in it *)
     | Glob g          -> let p = glob g in p.next <- dest :: p.next
     | Num _
     | Unit            -> dest.shape <- Other

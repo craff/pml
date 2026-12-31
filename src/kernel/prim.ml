@@ -43,7 +43,7 @@ and array_op =
   | Modify       (** the same array, but its elements are not known: C is going to change them *)
 
 and extern =
-  { header  : string
+  { header  : string      (** or several ones, with spaces *)
   ; code    : string      (** name of the function, or expression *)
   ; is_call : bool
   ; args    : argument list

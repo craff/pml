@@ -100,7 +100,7 @@ functions. `delim` removes the effect of the continuations, but not this one.
 Functions of C
 --------------
 
-A function of C is declared with its type in PML, and with the name of its header:
+A function of C is declared with its type in PML, and with the name of its header (or several ones: `"fcntl.h errno.h"`):
 
 ```
 extern "stdlib.h" val abs : int32 ⇒ int32

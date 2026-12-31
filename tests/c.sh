@@ -16,5 +16,5 @@ for f in tests/c/refused/*.pml; do
     echo "NOT REFUSED: $f"; cat "$dir/log"; code=1
   fi
 done
-rm -r "$dir"
+rm -rf "$dir" pml_test_file.txt
 exit $code

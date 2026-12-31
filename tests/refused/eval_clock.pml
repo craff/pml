@@ -1,12 +1,9 @@
-// The clock gives two different values to [try_eval u]: it cannot be replaced by them.
+// The clock gives two different values to [try_eval u]: it can not be replaced by them.
 include lib.nat
 type q⟨a:τ,b:τ⟩ = {} | a ≡ b
-val rec eqn : nat ⇒ nat ⇒ bool = fun n m {
-  case n { Zero → case m { Zero → true | S[_] → false }
-         | S[p] → case m { Zero → false | S[q] → eqn p q } } }
-val rec eqn_refl : ∀n∈nat, eqn n n ≡ true = fun n { case n { Zero → {} | S[p] → eqn_refl p } }
 def u : τ = χ 5
-val e : q⟨eqn u u, true⟩ = let n = u; use eqn_refl n; {}
-val c : q⟨eqn (try_eval u) (try_eval u), false⟩ = {}
-val d : q⟨eqn u u, false⟩ = c
-val absurd : ∀x:ο, x = use e; use d; ✂
+val a : q⟨try_eval u, 0⟩ = {}
+val b : q⟨try_eval u, 1⟩ = {}
+val c : q⟨u, 0⟩ = a
+val d : q⟨u, 1⟩ = b
+val absurd : ∀x:ο, x = use c; use d; ✂

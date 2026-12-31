@@ -72,6 +72,11 @@ macOS) and on Windows.
 random numbers. It is the sign `ꜝ` after an arrow: `nat ⇒ꜝ nat`. After `let a = f x`, only the type of `a` is known.
 `delim` does not remove this effect. At toplevel, only a value of type `{}` may have it.
 
+**Idea, not urgent**: hide the clock in stronger axioms of choice, so that the programs that use them have an ordinary
+arrow. A rule for this: if `t : A` is not deterministic, but `∀x y∈A, x ≡ y` is proved, then the result is the same for
+all the evaluations, and the effect can be removed. The element chosen in `tests/ACG1.pml` is unique; its number, and
+the proof about it, are not: they must be erased from the result.
+
 **Open**
 - What does the PML type say more than the C type? For `read`, the size is at most the one of the
   buffer: this is a hypothesis to prove at each call. Is it written next to the name of the function?

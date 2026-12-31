@@ -514,7 +514,7 @@ let print_llvm :
     (* it is even, and gives the new address, if the block has moved: see GC.md *)
     let w = load gc v in
     choose ~prof:", !prof !3" (set "trunc i64 %s to i1" w) "i64" (fun () -> w)
-      (fun () -> load "ptr" (set "inttoptr i64 %s to ptr" w))
+      (fun () -> load "ptr" (set "inttoptr i64 %s to ptr" (set "and i64 %s, -8" w)))
   in
   let is_raw p = set "icmp slt i64 %s, 0" (int p) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in

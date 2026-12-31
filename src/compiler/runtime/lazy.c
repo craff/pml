@@ -14,7 +14,7 @@
    one. The thread that copies does the converse. */
 static inline val resolve(val v) {
   word w = LOAD(&W(v));
-  return w & 1 ? v : (val)w;
+  return w & 1 ? v : NEW(w);
 }
 
 /* The lazy value that [f] waits for: its state is changed to say it. Called with the

@@ -203,10 +203,12 @@ static void wait_copies(void) {
 static void end_copies(void) {
   if (self.alone) return;
   __atomic_sub_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
-  wait_copies();
+  if (self.must_wait) wait_copies();
 }
-static void start_copies(void) {
+/* Before the copies of what the thread [t] uses. */
+static void start_copies(thread *t) {
   if (self.alone) return;
+  self.must_wait = t->horizon != NEVER;
   for (;;) {
     __atomic_add_fetch(&world.copying, 1, __ATOMIC_SEQ_CST);
     if (!__atomic_load_n(&world.waiting, __ATOMIC_SEQ_CST)) return;
@@ -236,7 +238,7 @@ static void collect(thread *t, size_t need) {
   THREADS(u) if (u->horizon != NEVER) t->private = 0;
   self.alone = t->private || self.collecting;
   unlock();
-  start_copies();
+  start_copies(t);
   for (fiber *f = t->fibers; f; f = f->link) visit_stack(t, f);
   t->restored = visit(t, t->restored, 0);
   for (int64_t i = 0; i < nb_tasks; i++) tasks[i] = visit(t, tasks[i], 0);
@@ -320,7 +322,7 @@ static void collect(thread *t, size_t need) {
 
 /* The values that [v] contains are copied in the major heap. */
 static NOINLINE val promote(val v) {
-  start_copies();
+  start_copies(&self);
   v = visit(&self, v, 1);
   visit_blocks(&self, 1);
   end_copies();

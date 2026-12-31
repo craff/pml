@@ -1,6 +1,7 @@
-// A server for HTTP/1.1, with one thread and one task for each client. The pages and the files that it gives are
+// A server for HTTP/1.1, with one task for each client. The pages and the files that it gives are
 // chosen by a function on the requests.
 include lib.bool
+include lib.nat
 include lib.option
 include lib.list
 include lib.uint64
@@ -180,12 +181,28 @@ val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → 
               None    → serve_from k out l (who + 1u64) limits handler fail
               Some[c] → let c = { (c : connection) with patience = limits.patience };
                         let out = fork out (client_task c limits.max_body handler);
+                        // the other threads can take the next client
+                        let out = ready out l Receive fail;
                         serve_from k out l (who + 1u64) limits handler fail } } } }
 
-// The port 0 is chosen by the system: [started] receives the port, before the first client.
-val serve : address ⇒ uint64 ⇒ limits ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} = fun a clients limits started handler fail {
-  let p = new_poll fail; let s = listen a fail; started (port_of s fail);
-  let l = new_connection p s 0u64 fail;
-  run p (fun out {
-    let out = serve_from (sized clients) out l 1u64 limits handler (fun e { fail e.error }); out Done }) fail;
-  close_socket s; close_poll p }
+// One thread: it has its own scheduler. The result is the error that stops it, if there is one.
+val worker : socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun s clients limits handler {
+  delim { catch_io (fun fail {
+    let p = new_poll fail; let l = new_connection p s 0u64 fail;
+    run p (fun out {
+      let out = serve_from (sized clients) out l 1u64 limits handler (fun e { fail e.error }); out Done }) fail;
+    close_poll p; None }) (fun e { some e }) } }
+val rec workers : nat ⇒ socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun n s clients limits handler {
+  case n {
+    0    → None
+    S[n] →
+      let x = parallel { worker s clients limits handler }; let y = workers n s clients limits handler;
+      case force x { None → y | Some[e] → some e } } }
+
+// With [n + 1] threads: each of them accepts at most [clients] clients. The port 0 is chosen by the system: [started]
+// receives the port, before the first client.
+val serve : address ⇒ nat ⇒ uint64 ⇒ limits ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} =
+  fun a n clients limits started handler fail {
+    let s = listen a fail; started (port_of s fail);
+    let r = workers S[n] s clients limits handler; close_socket s;
+    case r { None → {} | Some[e] → fail e } }

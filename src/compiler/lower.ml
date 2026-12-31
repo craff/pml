@@ -26,20 +26,20 @@ let constrs : info -> constrs = fun info ->
   let name = function Flow.Con(_,c) -> c | _ -> assert false in
   let cons = List.filter (function Flow.Con _ -> true | _ -> false)
                (nodes info.cons) in
-  let repr = components
-               (List.concat_map (fun k -> List.map (fun u -> (k,u)) (cases k)) cons) in
-  let shapes = Hashtbl.create 101 in
+  let repr = components (Live.links info.class_ info.users cons) in
   let split = Hashtbl.create 101 in
+  let both s t = if s = t then s else Both in
+  let add tbl k s =
+    Hashtbl.replace tbl k (match Hashtbl.find_opt tbl k with Some r -> both r s | None -> s)
+  in
+  (* for each class, then for each case *)
+  let classes = Hashtbl.create 101 and shapes = Hashtbl.create 101 in
+  let first = Hashtbl.create 101 in
   let fn k =
     let args = Hashtbl.find_all info.cons k in
-    let add u arg =
-      let s = if arg = None then Atoms else Blocks in
-      match Hashtbl.find_opt shapes (u, name k) with
-      | None              -> Hashtbl.add shapes (u, name k) s
-      | Some r when r = s -> ()
-      | Some _            -> Hashtbl.replace shapes (u, name k) Both
-    in
-    List.iter (fun u -> List.iter (add u) args) (cases k);
+    let id = (info.class_ k, name k) in
+    Hashtbl.replace first id k;
+    List.iter (fun arg -> add classes id (if arg = None then Atoms else Blocks)) args;
     let mergeable arg = match arg with
       | Some(Rec _) | None -> true
       | Some _             -> false
@@ -48,6 +48,10 @@ let constrs : info -> constrs = fun info ->
       Hashtbl.replace split (repr k, name k) ()
   in
   List.iter fn cons;
+  let fn ((_, c) as id) s =
+    List.iter (fun u -> add shapes (u, c) s) (cases (Hashtbl.find first id))
+  in
+  Hashtbl.iter fn classes;
   let blocks = Hashtbl.create 101 in
   let tags = Hashtbl.create 101 in
   let fn (u,_) s =
@@ -133,8 +137,7 @@ let index_bits info =
   Repr.width (Layout.M.fold (fun _ i n -> max i n) info.layout.constrs 0)
 
 let representation info =
-  let links = List.concat_map (fun k -> List.map (fun u -> (k,u)) (info.users k))
-                (nodes info.live.nodes) in
+  let links = Live.links info.class_ info.users (nodes info.live.nodes) in
   let repr = Repr.compute info (calls info) links [] in
   let constrs = constrs info in
   (* the constructors with the records which are in their blocks *)

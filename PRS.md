@@ -141,6 +141,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 133 | [#194](https://github.com/craff/pml/pull/194) | ✅ merge | Syntaxe : { t with champ = u } | `lib/wait-contract` (#193) | +133 −32 |
 | 134 | [#195](https://github.com/craff/pml/pull/195) | 👀 look first | Bug du GC : adresse de champ gardée pendant un appel | `syntax/record-with` (#194) | +155 −1 |
 | 135 | [#196](https://github.com/craff/pml/pull/196) | ✅ merge | Syntaxe : ¬ p, et plusieurs conditions sans parenthèses | `fix/field-choices` (#195) | +135 −112 |
+| 136 | [#197](https://github.com/craff/pml/pull/197) | ✅ merge | Syntaxe : entiers machine dans les motifs | `syntax/conditions` (#196) | +82 −34 |
 
 ## Reviews
 
@@ -194,6 +195,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#194** ✅ merge: a translation in the parser: the kernel does not change.
 - **#195** 👀 look first: the compiler: read `split_choices` in `link.ml`. An important bug.
 - **#196** ✅ merge: a translation in the parser; the statements of `lib` are the same, with `¬`.
+- **#197** ✅ merge: a translation in the parser: a number becomes a test.
 
 ## Branches to delete
 

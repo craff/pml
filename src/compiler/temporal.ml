@@ -362,7 +362,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        (match o with
         | Get                     -> share dest "element of an array"
         | Min | Max | In | Meets  -> dest.shape <- Other
-        | Make | Init | New | Set | Set_part | Map | Left | Right | Join | Whole ->
+        | Make | Init | New | Set | Set_part | Modify | Map | Left | Right | Join | Whole ->
            dest.shape <- join dest.shape (Block array));
        let (body, vs) = match (o, vs) with
          | (Init, [a;b;Lam l]) -> (Some l, [a;b])
@@ -392,7 +392,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
             use (I.find x.id env) { (flow fn (tick ()) branch loc) with
                                     reads = [(elements, [], point ())]; targets = [dest] }
          | ((Left | Right | Join | Whole), _) -> valu fn env branch loc (tick ()) dest t
-         | ((Set | Set_part), Var _) when List.mem_assq t !(info.updates) ->
+         | ((Set | Set_part | Modify), Var _) when List.mem_assq t !(info.updates) ->
             constructions := { value = t; node = k; con = None; block = array; fields = []
                              ; time = tick (); path = branch; env; fn; dest } :: !constructions
          | ((Min | Max | In | New), Var _)                   -> ()
@@ -408,6 +408,13 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
        let fs = if body <> None then [] else List.map (fun l -> give (func l)) (calls.funs k) in
        if fs <> [] then
          fn.events <- { time = tick (); path = branch; stop; what = `Call fs } :: fn.events
+    | Ext(e,vs)    ->
+       (* C reads the elements, or changes them after [Modify], which is an update *)
+       let arg (a : Prim.argument) (_,v) = match (a, v) with
+         | (Table _, Var _) -> read fn env branch loc v [(elements, [], point ())]
+         | _                -> ()
+       in
+       List.iter2 arg e.args vs; dest.shape <- Other
     | Prnt _
     | Clock _
     | Oper _
@@ -739,6 +746,7 @@ let analyse : all:bool -> info -> calls
     | Case(_,v,l)           ->
        valu v; List.iter (fun (_,x,t) -> Hashtbl.replace names x.id x; term t) l
     | Arr(_,_,_,vs,_)       -> List.iter valu vs
+    | Ext(_,vs)             -> List.iter (fun (_,v) -> valu v) vs
     | Prnt _ | Clock _ | Oper _ | Nat _ | Fail _ -> ()
   in
   List.iter (fun g -> term g.gterm) !(info.defs);

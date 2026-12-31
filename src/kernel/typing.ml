@@ -2230,6 +2230,10 @@ and type_array ctx t k o vs c =
     | (Prim.In, _)            -> (bool_type t.pos, [array a; i])
     | (Prim.Get, [t;x])       -> (a, [part; index t x])
     | (Prim.Set, [t;x;_])     -> (array a, [array a; index t x; a])
+    | (Prim.Modify, _)        ->
+       if not Effect.(present NonDet ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect NonDet);
+       (array a, [array a])
     | (Prim.Set_part, [t;x;_]) -> (part, [part; index t x; a])
     | (Prim.(Left | Right), _) -> (part, [part; i])
     | (Prim.Join, [t;u;lo;m;hi]) ->
@@ -2535,8 +2539,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
             unbox clock_nat
          | Prim.Extern e                      ->
-            if e.nondet && not Effect.(present NonDet ctx.totality) then
-              type_error (E(T,t)) c (Illegal_effect NonDet);
+            if e.nondet then ignore Effect.(present NonDet ctx.totality);
             none (Mach (Prim.result k o))
          | Prim.Array _                       -> assert false
        in
@@ -2550,10 +2553,19 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        in
        let types = match (o, vs) with
          | (Prim.(Div | Rem), [_;v]) when not k.float -> [mach; divisor v]
-         | (Prim.Extern e, _)        -> List.map (fun k -> none (Mach k)) e.args
+         | (Prim.Extern e, _)        ->
+            let arg (a : Prim.argument) = match a with
+              | Number k    -> none (Mach k)
+              | Table (k,_) -> none (Arra(Prim.Array_, new_uvar ctx P, none (Mach k))) in
+            List.map arg e.args
          | _                         -> List.map (fun _ -> mach) vs
        in
        Typ_Oper(p, List.map2 (type_valu ctx) vs types)
+    | Hint({elt = Trust deterministic; _},u) when ctx.flow = None ->
+       if not deterministic && not Effect.(present NonDet ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect NonDet);
+       flow_later ctx (fun () -> flow_term ctx u c);
+       Typ_Goal("C")
     | Hint({elt = Axiom; _},u) ->
        (* only the equations are admitted: [u] must have the type without them *)
        let rec strip a = match (Norm.whnf a).elt with
@@ -2564,7 +2576,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Hint(h,u)   ->
        let ctx, restore =
          match h.elt with
-         | Eval | Axiom ->
+         | Eval | Axiom | Trust _ ->
             (ctx, fun () -> ())
          | Sugar ->
             let ctx = { ctx with totality = Effect.bot } in

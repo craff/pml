@@ -1169,6 +1169,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
           | Eval          -> Eval
           | Sugar         -> Sugar
           | Axiom         -> Axiom
+          | Trust b       -> Trust b
           | LSet(l)       -> LSet(l)
           | Close(b,lids) ->
              let fn x = try find_value x.elt with Not_found ->

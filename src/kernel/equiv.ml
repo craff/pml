@@ -415,7 +415,7 @@ let rec add_term :  bool -> bool -> pool -> term
     | Hint(h,t)   -> (match h.elt with
                       | Close _
                       | LSet  _
-                      | Axiom
+                      | Axiom | Trust _
                       | Sugar   -> add_term po t
                       | Eval    ->
                          try

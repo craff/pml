@@ -173,6 +173,7 @@ let rec compute info calls links arrays =
     | (Whole, [t;lo;_]) ->
        let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
        cuts := i :: !cuts; use t; build ()
+    | (Modify, [t])     -> build (); use t
     | ((Set | Set_part), [t;_;x]) ->
        if o = Set_part then writes := i :: !writes; build (); use t; valu (Elem i) x
     | (Map, [f;t])      ->
@@ -209,6 +210,13 @@ let rec compute info calls links arrays =
          term p t
        in
        valu (fresh ()) v; List.iter branch bs
+    | Ext(e,vs)             ->
+       let arg (a : Prim.argument) (i,v) = match a with
+         | Table (k,_) -> let q = fresh () in used := (i,q) :: !used; valu q v; number (Elem i) k
+         | Number _    -> ()
+       in
+       List.iter2 arg e.args vs;
+       number p (Prim.result Prim.u64 (Prim.Extern e)); nonzero := p :: !nonzero
     | Oper(k,o,_,None)      -> number p (Prim.result k o); nonzero := p :: !nonzero
     | Oper(_,_,_,Some(t,f)) -> valu p t; valu p f
     | Clock(z,s)

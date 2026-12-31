@@ -365,11 +365,6 @@ let float_functions =
 (** Print an operation with [set], which gives the name of the result. The numbers are in
     64 bits, like in {!Prim.wrap}. *)
 let llvm_prim set (k : Prim.kind) (o : Prim.op) args =
-  match o with
-  | Extern e ->
-     set (Printf.sprintf "call i64 @%s(%s) #1" (C_stubs.name e)
-            (String.concat ", " (List.map ((^) "i64 ") args)))
-  | _        ->
   let float = k.float || o = Bits || (match o with Cast k -> k.float | _ -> false) in
   if float then llvm_float set k o args else
   let wrap (k : Prim.kind) v =
@@ -1140,6 +1135,12 @@ let print_llvm :
           let n = choose boxed "i64" (fun () -> set "load i64, %s %s" gc v) (fun () -> "0") in
           let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const (CMark Prim.u64)) gc v in
           next (M.add x p (M.add y n env))
+       | Call_c(x,e,l) ->
+          let arg (o,a) = match a with
+            | None   -> "i64 " ^ numb env o
+            | Some a -> "ptr " ^ raw (field (value env o) (string_of_int (first_elem a))) in
+          let l = List.map arg l in
+          bind x (set "call i64 @%s(%s) #1" (C_stubs.name e) (String.concat ", " l))
        | Prim(x,k,o,os,res) ->
           let v = llvm_prim (fun s -> set "%s" s) k o (List.map (numb env) os) in
           bind x (match res with
@@ -1267,7 +1268,7 @@ let llvm_program allocates has_hp is_used parallel index_bits nums externs stati
   output_string ch float_functions;
   let declare (e : Prim.extern) =
     Printf.fprintf ch "declare i64 @%s(%s)\n" (C_stubs.name e)
-      (String.concat ", " (List.map (fun _ -> "i64") e.args)) in
+      (String.concat ", " (List.map (function Prim.Number _ -> "i64" | Table _ -> "ptr") e.args)) in
   List.iter declare externs;
   Buffer.output_buffer ch data; output_char ch '\n';
   Buffer.output_buffer ch b

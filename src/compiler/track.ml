@@ -33,6 +33,7 @@ let parts : term -> term list * valu list = fun t -> match t with
   | Rest(x,t)             -> ([t], [Var x])
   | Oper(_,_,vs,_)
   | Arr(_,_,_,vs,_)       -> ([], vs)
+  | Ext(_,vs)             -> ([], List.map snd vs)
   | Prnt _ | Clock _
   | Fail _                -> ([], [])
 
@@ -211,6 +212,7 @@ let run : info -> t = fun info ->
        Option.iter fn f; flow All dest
     | Proj(_,v,_)      -> valu Escape v; flow All dest
     | Oper(_,_,vs,_)   -> List.iter (valu Escape) vs; flow All dest
+    | Ext(_,vs)        -> List.iter (fun (_,v) -> valu Escape v) vs; flow All dest
     | Nat(v,_,_)       -> valu Escape v; flow All dest
     | Prnt _ | Clock _
     | Fail _           -> flow All dest

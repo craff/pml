@@ -55,6 +55,7 @@ and term =
   | Clock of valu * valu (** zero, and its successor *)
   | Oper  of Prim.kind * Prim.op * valu list * (valu * valu) option
   (** for a test, the values of [true] and [false] *)
+  | Ext   of Prim.extern * (int * valu) list (** function of C, with a number for each array *)
   | Arr   of int * Prim.kind * Prim.array_op * valu list * Flow.t
   (** operation on arrays, with a number, and the node to apply a function *)
   | Nat   of valu * valu * valu (** machine integer, zero, and its successor *)
@@ -121,6 +122,7 @@ and fvs_term t acc = match t with
      List.fold_left fn (fvs_valu v acc) bs
   | Oper(_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
   | Arr(_,_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Ext(_,vs)      -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc vs
   | Nat(v,_,_)    -> fvs_valu v acc
   | Prnt _
   | Clock _
@@ -359,7 +361,7 @@ and term info env t : term = match t with
        | (Prim.(Lt | Leq | Eq), _)   -> Oper(kd, o, vs, Some (bool "true", bool "false"))
        | (Prim.Extern e, _)          ->
           if not (List.mem e !(info.externs)) then info.externs := e :: !(info.externs);
-          Oper(kd, o, vs, None)
+          Ext(e, List.map (fun v -> (new_id (), v)) vs)
        | _                           -> Oper(kd, o, vs, None)
      end
   | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
@@ -413,7 +415,7 @@ and appl info env args t = match t with
             | Valu(Rec _ as v)
             | Valu(Con(_,_,Some(Rec _ as v)))          -> update v
             (* the first argument identifies an update of an array *)
-            | Arr(_,_,Prim.(Set | Set_part),(Var x as v)::_,_) when List.memq x ys -> update v
+            | Arr(_,_,Prim.(Set | Set_part | Modify),(Var x as v)::_,_) when List.memq x ys -> update v
             | Case(_,_,l)                              -> List.iter (fun (_,_,t) -> add ys t) l
             | Appl _                                   -> info.not_built := l :: !(info.not_built)
             (* nothing to write: an atom, or the only field that is used *)
@@ -538,6 +540,7 @@ let rec find_const : term -> const option = fun t -> match t with
   | Nat _
   | Fail _      -> None
   | Arr(_,_,_,vs,_) -> List.iter find_const_valu vs; None
+  | Ext(_,vs)       -> List.iter (fun (_,v) -> find_const_valu v) vs; None
 
 and find_const_valu v = match v with
   | Lam l         -> ignore (find_const l.body)

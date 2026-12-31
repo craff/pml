@@ -75,7 +75,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: sendfile on Linux (#216).
 - [x] PMLHttp: a thread stops when no client comes, with a test of several threads (#217). Writing the answers in the
       buffer too was not faster: most of the time is now in the system.
-- [ ] PMLHttp: stop the server when we want, for instance with a signal.
+- [x] PMLHttp: stop the server from any thread (#220).
+- [ ] PMLHttp: stop with Ctrl-C or SIGTERM: a function of C that the system calls, in the runtime or in the file? (question in #220)
 - [x] PMLHttp: `Transfer-Encoding: chunked` (#219), a limit for a body that comes slowly (#218).
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.

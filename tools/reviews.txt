@@ -84,3 +84,4 @@
 217 | ok | a thread stops when no client comes; the test uses four threads.
 218 | ok | one more millisecond for each byte of the body.
 219 | look | what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.
+220 | look | `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.

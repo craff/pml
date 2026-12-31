@@ -164,6 +164,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 156 | [#217](https://github.com/craff/pml/pull/217) | ✅ merge | PMLHttp : arrêt quand il n'y a plus de client, et test à plusieurs fils | `lib/http-sendfile` (#216) | +70 −7 |
 | 157 | [#218](https://github.com/craff/pml/pull/218) | ✅ merge | PMLHttp : une limite de temps pour le corps d'une requête | `lib/http-stop` (#217) | +6 −3 |
 | 158 | [#219](https://github.com/craff/pml/pull/219) | 👀 look first | PMLHttp : les corps en morceaux (Transfer-Encoding: chunked) | `lib/http-slow-body` (#218) | +140 −22 |
+| 159 | [#220](https://github.com/craff/pml/pull/220) | 👀 look first | PMLHttp : arrêter le serveur sur demande | `lib/http-chunked` (#219) | +119 −42 |
 
 ## Reviews
 
@@ -240,6 +241,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#217** ✅ merge: a thread stops when no client comes; the test uses four threads.
 - **#218** ✅ merge: one more millisecond for each byte of the body.
 - **#219** 👀 look first: what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.
+- **#220** 👀 look first: `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
 
 ## Branches to delete
 

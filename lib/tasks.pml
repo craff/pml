@@ -7,7 +7,6 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.uint64_rec
 include lib.int32
-include lib.option
 include lib.uint8
 include lib.array
 include lib.string
@@ -15,58 +14,12 @@ include lib.error
 include lib.file
 include lib.socket
 include lib.poll
-
-//// Tables ///////////////////////////////////////////////////////////////////
-
-// What is known for some numbers: a tree with the bits of the numbers, the lowest one first.
-type rec table⟨a⟩ = [ Empty ; Leaf of { key : uint64 ; data : a } ; Node of { even : table⟨a⟩ ; odd : table⟨a⟩ } ]
-val is_even : uint64 ⇒ uint64 ⇒ bool = fun n d { u64_shr n d % 2u64 =? 0u64 }
-
-// The table where [n] has the value [x], from the bit number [d]. There are at most [k] other ones.
-val rec put : ∀a, ∀o, sized64⟨o⟩ ⇒ table⟨a⟩ ⇒ uint64 ⇒ uint64 ⇒ a ⇒ table⟨a⟩ = fun k t d n x {
-  case k {
-    0u64     → Leaf[{ key = n, data = x }]
-    k + 1u64 →
-      let a such that t : table⟨a⟩;
-      let next : { even : table⟨a⟩ ; odd : table⟨a⟩ } ⇒ table⟨a⟩ = fun t {
-        if is_even n d { Node[{ even = put k t.even (d + 1u64) n x, odd = t.odd }] }
-        else { Node[{ even = t.even, odd = put k t.odd (d + 1u64) n x }] } };
-      case t {
-        Empty   → Leaf[{ key = n, data = x }]
-        Leaf[l] →
-          if l.key =? n { Leaf[{ key = n, data = x }] } else {
-          if is_even l.key d { next { even = Leaf[l], odd = Empty } } else { next { even = Empty, odd = Leaf[l] } } }
-        Node[t] → next t } } }
-
-// The value of [n], and the table without it.
-type found⟨a⟩ = { value : option⟨a⟩ ; rest : table⟨a⟩ }
-val rec extract : ∀a, ∀o, sized64⟨o⟩ ⇒ table⟨a⟩ ⇒ uint64 ⇒ uint64 ⇒ found⟨a⟩ = fun k t d n {
-  case t {
-    Empty   → { value = none, rest = Empty }
-    Leaf[l] → if l.key =? n { { value = some l.data, rest = Empty } } else { { value = none, rest = Leaf[l] } }
-    Node[t] →
-      case k {
-        0u64     → { value = none, rest = Node[t] }
-        k + 1u64 →
-          if is_even n d {
-            let r = extract k t.even (d + 1u64) n; { value = r.value, rest = Node[{ even = r.rest, odd = t.odd }] } }
-          else {
-            let r = extract k t.odd (d + 1u64) n; { value = r.value, rest = Node[{ even = t.even, odd = r.rest }] } } } } }
-
-//// Tasks ////////////////////////////////////////////////////////////////////
-
-// What a task says to the scheduler. [rest] is the end of the task, which gets the scheduler. For a task that waits,
-// [closed] is the same end when the connection is closed by another task.
-type rec step = [ Done
-                ; Fork of { task : (step →ꜝ {}) →ꜝ {} ; rest : (step →ꜝ {}) →ꜝ {} }
-                ; Wait of { number : uint64 ; waiter : { rest : (step →ꜝ {}) →ꜝ {} ; closed : (step →ꜝ {}) →ꜝ {} } }
-                ; Close of { who : uint64 ; rest : (step →ꜝ {}) →ꜝ {} } ]
-type out = step →ꜝ {}
-type task = out →ꜝ {}
-type waiter = { rest : task ; closed : task }
+include lib.buckets
+include lib.scheduler
 
 val number_of : uint64 ⇒ side ⇒ uint64 = fun who side {
   case side { Receive → 2u64 * who | Send → 2u64 * who + 1u64 } }
+val event_number : event ⇒ uint64 = fun e { number_of e.who e.side }
 
 // The functions that stop a task. The result contains the new scheduler.
 type awaited = { out : out ; closed : bool }
@@ -79,43 +32,9 @@ val await : out → uint64 → side →ꜝ awaited = fun out who side {
 val fork : out → task →ꜝ out = fun out t {
   save k { out Fork[{ task = t, rest = fun o { restore k o } }]; out } }
 val wake_closed : out → uint64 →ꜝ out = fun out who {
-  save k { out Close[{ who = who, rest = fun o { restore k o } }]; out } }
+  save k { out Close[{ numbers = number_of who Receive :: number_of who Send :: [], rest = fun o { restore k o } }]; out } }
 
 val start : task →ꜝ step = fun t { save k { t (fun s { restore k s }); Done } }
-
-//// Scheduler ////////////////////////////////////////////////////////////////
-
-// Several tasks may wait for the same number. [nb] is the number of tasks that wait.
-type state = { ready : list⟨task⟩ ; waiting : table⟨list⟨waiter⟩⟩ ; nb : uint64 }
-
-val add_ready : task ⇒ state ⇒ state = fun t w { { ready = t :: w.ready, waiting = w.waiting, nb = w.nb } }
-val rec resume : bool ⇒ list⟨waiter⟩ ⇒ state ⇒ state = fun closed l w {
-  case l {
-    []     → w
-    t :: l →
-      let t : task = if closed { t.closed } else { t.rest };
-      let ready : list⟨task⟩ = t :: w.ready;
-      resume closed l { ready = ready, waiting = w.waiting, nb = w.nb - 1u64 } } }
-
-// The tasks that wait for this number are ready.
-val wake : bool ⇒ uint64 ⇒ state ⇒ state = fun closed n w {
-  let r = extract (sized 64u64) w.waiting 0u64 n;
-  case r.value { None → w | Some[l] → resume closed l { ready = w.ready, waiting = r.rest, nb = w.nb } } }
-val rec wake_all : list⟨event⟩ ⇒ state ⇒ state = fun es w {
-  case es { [] → w | e :: es → let w = wake false (number_of e.who e.side) w; wake_all es w } }
-
-val add_waiter : uint64 ⇒ waiter ⇒ state ⇒ state = fun n t w {
-  let r = extract (sized 64u64) w.waiting 0u64 n;
-  let l : list⟨waiter⟩ = case r.value { None → [] | Some[l] → l };
-  { ready = w.ready, waiting = put (sized 64u64) r.rest 0u64 n (t :: l), nb = w.nb + 1u64 } }
-
-// The state after a step of a task.
-val next : step ⇒ state ⇒ state = fun s w {
-  case s {
-    Done     → w
-    Fork[f]  → add_ready f.task (add_ready f.rest w)
-    Wait[r]  → add_waiter r.number r.waiter w
-    Close[c] → add_ready c.rest (wake true (number_of c.who Receive) (wake true (number_of c.who Send) w)) } }
 
 // Execute all the tasks until they are finished, with at most [k] steps.
 val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
@@ -124,11 +43,12 @@ val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error�
     k + 1u64 →
       case w.ready {
         t :: ready →
-          let s = start t; let w = next s { ready = ready, waiting = w.waiting, nb = w.nb }; run_from k p w fail
+          let s = start t; run_from k p (next s { ready = ready, waiting = w.waiting }) fail
         [] →
-          if w.nb =? 0u64 { {} } else { let es = wait p -1i32 fail; let w = wake_all es w; run_from k p w fail } } } }
+          if is_empty w.waiting { {} } else {
+          let es = wait p -1i32 fail; run_from k p (wake_all false (map event_number es) w) fail } } } }
 val run : poll ⇒ task → fails⟨io_error⟩ →ꜝ {} = fun p t fail {
-  run_from (sized 18446744073709551615u64) p { ready = t :: [], waiting = Empty, nb = 0u64 } fail }
+  run_from (sized 18446744073709551615u64) p { ready = t :: [], waiting = empty } fail }
 
 //// Input and output /////////////////////////////////////////////////////////
 

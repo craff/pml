@@ -133,6 +133,9 @@ VERSIONS = [
     ("lib/scheduler.pml", 'wake: the tasks stay in the table', 'waiting = remove w.waiting 0u64 n } }', 'waiting = w.waiting } }'),
     ("lib/scheduler.pml", 'next: the end of the task that creates another one is lost',
      'add_ready f.task (add_ready f.rest w)', 'add_ready f.task w'),
+    ("lib/scheduler.pml", 'awaited_ready: nobody waits for the numbers',
+     '∀w∈state, is_awaited l w ⇒\n    no_task (wake_all closed l w)', '∀w∈state, is_awaited l w ≡ false ⇒\n    no_task (wake_all closed l w)'),
+    ("lib/tasks.pml", 'wait_for: any number', 'if is_awaited l w { l } else', 'if is_awaited l w { [] } else'),
 ]
 
 def refused(version):

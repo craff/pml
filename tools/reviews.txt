@@ -48,3 +48,4 @@
 179 | look | the collector: a thread waits for the copies of the others only if it may have seen one. Read the reason in the text of the PR.
 180 | look | the sockets: the types of the functions of C are axioms, and the code in C for Windows is long.
 182 | look | the flow of a term that is executed but not typed: refused by the compiler when it is not known, instead of a crash.
+183 | look | the collector: a list being built after a collection is not promoted block by block. Read `publish` and its three calls.

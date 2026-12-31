@@ -59,8 +59,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A thread that waits in C is known by the collector (#188).
 - [ ] IPv6, and the names of machines.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
-- [ ] Its proofs (#191 corrects what they would have found). 1: no task is lost, without axioms, with the table in its own file.
-      2: a task that waits is woken up if its socket is ready, from a contract for `wait` as the one of `poll(2)` (decided).
+- [x] No task is lost: proved without axioms (`lib/buckets.pml`, `lib/scheduler.pml`, #192).
+- [ ] A task that waits is woken up if its socket is ready: from a contract for `wait` as the one of `poll(2)` (decided).
+- [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
 - [ ] PMLHttp: one static page.
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.

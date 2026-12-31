@@ -56,3 +56,4 @@
 189 | look | `is_break` in three places of `typing.ml`, and the wait of `parallel.ml`.
 190 | ok | benchmarks only.
 191 | look | the scheduler: read `next`, and `c_expect` in `lib/poll.pml`.
+192 | look | the proof of the scheduler: read the statements of `lib/scheduler.pml`, and the loop `run_from`.

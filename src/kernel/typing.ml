@@ -2360,6 +2360,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              assert (Effect.sub ~except:[CallCC] tot1 ctx.totality);
              if ctx.flow_only = None && not (Effect.absent CallCC ctx.totality) then
                raise (Bad_delim (t,"Useless delim"));
+             if ctx.flow_only = None && not (Pure.pure ~vars:true u) then
+               raise (Bad_delim (t,"A free variable of delim has an impure type"));
              { ctx with totality = tot1 }
            end
          else raise (Bad_delim (t, "Delim requires pure type"));

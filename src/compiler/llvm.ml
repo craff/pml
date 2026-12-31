@@ -74,6 +74,7 @@ declare { ptr, ptr } @pml_capture(ptr)
 declare { ptr, ptr } @pml_mark(ptr)
 declare ptr @pml_restored()
 declare { ptr, ptr } @pml_wait(ptr)
+declare { ptr, i64 } @pml_call_c(ptr, ptr, i64, i64, i64, i64)
 
 ; The GC only updates the values in the address space 1, which are not in a structure.
 ; The conversions use an empty assembly instruction, that LLVM cannot move after a call,
@@ -1140,6 +1141,13 @@ let print_llvm :
             | None   -> "i64 " ^ numb env o
             | Some a -> "ptr " ^ raw (field (value env o) (string_of_int (first_elem a))) in
           let l = List.map arg l in
+          if Prim.may_wait e then
+            let args = l @ List.init (4 - List.length l) (fun _ -> "i64 0") in
+            let r = set "call { ptr, i64 } @pml_call_c(ptr %s, ptr @%s, %s)" hp (C_stubs.name e)
+                      (String.concat ", " args) in
+            let hp = set "extractvalue { ptr, i64 } %s, 0" r in
+            bind ~hp ~reserved:false x (set "extractvalue { ptr, i64 } %s, 1" r)
+          else
           bind x (set "call i64 @%s(%s) #1" (C_stubs.name e) (String.concat ", " l))
        | Prim(x,k,o,os,res) ->
           let v = llvm_prim (fun s -> set "%s" s) k o (List.map (numb env) os) in

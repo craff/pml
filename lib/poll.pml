@@ -35,10 +35,12 @@ extern "sys/epoll.h errno.h" val c_watch : ∀p∈poll, ∀s∈socket, ∀k∈ui
   "({ struct epoll_event e;
       e.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET; e.data.u64 = k;
       epoll_ctl(p, EPOLL_CTL_ADD, s, &e) ? -errno : 0; })"
-extern "sys/epoll.h errno.h" val c_wait :
-  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, ∀ms∈int32, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
+extern "poll.h errno.h" val c_wait : ∀p∈poll, ∀ms∈int32, {} ⇒ꜝ int32 =
+  "({ struct pollfd f = { p, POLLIN, 0 }; poll(&f, 1, ms) < 0 && errno != EINTR ? -errno : 0; })"
+extern "sys/epoll.h errno.h" val c_events :
+  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
   "({ struct epoll_event e[64]; int r, i; long long k = 0;
-      r = epoll_wait(p, e, n / 2 < 64 ? (int)(n / 2) : 64, ms);
+      r = epoll_wait(p, e, n / 2 < 64 ? (int)(n / 2) : 64, 0);
       for (i = 0; i < r; i++) {
         if (e[i].events & ~(unsigned)EPOLLOUT) t[k++] = 2 * e[i].data.u64;
         if (e[i].events & ~(unsigned)(EPOLLIN | EPOLLRDHUP)) t[k++] = 2 * e[i].data.u64 + 1; }
@@ -54,10 +56,12 @@ extern "sys/types.h sys/event.h errno.h" val c_watch : ∀p∈poll, ∀s∈socke
       EV_SET(&e[0], (uintptr_t)s, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, (void *)(2 * k));
       EV_SET(&e[1], (uintptr_t)s, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, (void *)(2 * k + 1));
       kevent(p, e, 2, 0, 0, 0) ? -errno : 0; })"
-extern "sys/types.h sys/event.h errno.h" val c_wait :
-  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, ∀ms∈int32, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
-  "({ struct kevent e[64]; long long r; int i; struct timespec d = { ms / 1000, ms % 1000 * 1000000 };
-      r = kevent(p, 0, 0, e, n < 64 ? (int)n : 64, ms < 0 ? 0 : &d);
+extern "poll.h errno.h" val c_wait : ∀p∈poll, ∀ms∈int32, {} ⇒ꜝ int32 =
+  "({ struct pollfd f = { p, POLLIN, 0 }; poll(&f, 1, ms) < 0 && errno != EINTR ? -errno : 0; })"
+extern "sys/types.h sys/event.h errno.h" val c_events :
+  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
+  "({ struct kevent e[64]; long long r; int i; struct timespec d = { 0, 0 };
+      r = kevent(p, 0, 0, e, n < 64 ? (int)n : 64, &d);
       for (i = 0; i < r; i++) t[i] = (uint64_t)e[i].udata;
       r >= 0 ? r : errno == EINTR ? 0 : -errno; })"
 #else
@@ -95,12 +99,18 @@ extern "winsock2.h winternl.h mswsock.h stdlib.h stddef.h" val c_expect : ∀p�
                                   &b->time, sizeof *b - offsetof(struct block, time));
         if (r < 0) free(b); }
       r < 0 ? -WSAENETDOWN : 0; })"
-extern "winsock2.h winternl.h stdlib.h" val c_wait :
-  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, ∀ms∈int32, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
+// The first event is put again in the port, for [c_events].
+extern "winsock2.h" val c_wait : ∀p∈poll, ∀ms∈int32, {} ⇒ꜝ int32 =
+  "({ OVERLAPPED_ENTRY e; ULONG nb = 0;
+      if (GetQueuedCompletionStatusEx(p[0], &e, 1, &nb, ms < 0 ? INFINITE : (DWORD)ms, 0) && nb)
+        PostQueuedCompletionStatus(p[0], e.dwNumberOfBytesTransferred, e.lpCompletionKey, e.lpOverlapped);
+      0; })"
+extern "winsock2.h winternl.h stdlib.h" val c_events :
+  ∀p∈poll, ∀t∈numbers, ∀n∈uint64, n ≤ size_of t ⇒ꜝ { t : same_numbers⟨t⟩ ; result : count⟨n⟩ } =
   "({ struct block { IO_STATUS_BLOCK io; uint64_t k; LARGE_INTEGER time; ULONG nb, exclusive;
                      HANDLE socket; ULONG events; LONG status; };
       OVERLAPPED_ENTRY e[64]; ULONG nb = 0, i; long long k = 0;
-      if (GetQueuedCompletionStatusEx(p[0], e, n < 64 ? (ULONG)n : 64, &nb, ms < 0 ? INFINITE : (DWORD)ms, 0))
+      if (GetQueuedCompletionStatusEx(p[0], e, n < 64 ? (ULONG)n : 64, &nb, 0, 0))
         for (i = 0; i < nb; i++) {
           struct block *b = (struct block *)e[i].lpOverlapped;
           /* nothing for a socket that is closed */
@@ -145,6 +155,7 @@ val rec events_from : ∀o, sized64⟨o⟩ ⇒ numbers ⇒ uint64 ⇒ list⟨eve
 
 // Wait for at least one event, or for [ms] milliseconds: for ever if it is negative.
 val wait : poll ⇒ int32 ⇒ fails⟨io_error⟩ →ꜝ list⟨event⟩ = fun p ms fail {
+  let e = c_wait p ms {}; checked e fail;
   let t : numbers = array_make 0u64 127u64 0u64; let n = size_of t; use leq_refl64 n;
-  let r = c_wait p t n ms {}; let c = r.result;
+  let r = c_events p t n {}; let c = r.result;
   if c <ᵢ₆₄ 0i64 { fail (error_of c) } else { let k = i64_to_u64 c; events_from (sized k) r.t 0u64 } }

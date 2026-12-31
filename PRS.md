@@ -138,6 +138,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 130 | [#191](https://github.com/craff/pml/pull/191) | 👀 look first | Tâches : plusieurs attentes par socket, fermeture, erreurs | `bench/c-versions` (#190) | +143 −57 |
 | 131 | [#192](https://github.com/craff/pml/pull/192) | 👀 look first | Le scheduler ne perd aucune tâche (preuve) | `lib/tasks-close` (#191) | +350 −89 |
 | 132 | [#193](https://github.com/craff/pml/pull/193) | 👀 look first | Scheduler : après une attente, une tâche est prête (preuve) | `lib/tasks-proof` (#192) | +55 −2 |
+| 133 | [#194](https://github.com/craff/pml/pull/194) | ✅ merge | Syntaxe : { t with champ = u } | `lib/wait-contract` (#193) | +133 −32 |
 
 ## Reviews
 
@@ -188,6 +189,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#191** 👀 look first: the scheduler: read `next`, and `c_expect` in `lib/poll.pml`.
 - **#192** 👀 look first: the proof of the scheduler: read the statements of `lib/scheduler.pml`, and the loop `run_from`.
 - **#193** 👀 look first: `wait_for` in `lib/tasks.pml`, and the statement of `awaited_ready`.
+- **#194** ✅ merge: a translation in the parser: the kernel does not change.
 
 ## Branches to delete
 

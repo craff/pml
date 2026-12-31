@@ -36,42 +36,49 @@ val to_c : str ⇒ c_string = fun s {
 type same_length⟨t:τ⟩ = ∃b, b∈(str | length b ≡ length t)
 // Are there [n] bytes from the position [p] ?
 val room : str ⇒ uint64 ⇒ uint64 ⇒ bool = fun t p n { let l = length t; p ≤ l && n ≤ l - p }
-// Number of bytes, or a negative number for an error.
+// Number of bytes, or for an error the opposite of its number.
 type count⟨n⟩ = ∃r, r∈(int64 | r <ᵢ₆₄ 0i64 || i64_to_u64 r ≤ n)
 
-extern "errno.h" val errno : {} ⇒ꜝ int32 = "errno"
-
+// The number of the error is in the result: something else could change [errno] before it is read.
 #if windows
 extern "io.h" type fd = int
 extern "io.h" val number : ∀f∈fd, int32 = "f"
 extern "io.h" val c_close : fd ⇒ꜝ int32 = _close
-extern "io.h" val c_read : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } =
-  "_read(f, t + p, (unsigned)(n < 0x40000000 ? n : 0x40000000)) + 0LL"
-extern "io.h" val c_write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
-  "_write(f, t + p, (unsigned)(n < 0x40000000 ? n : 0x40000000)) + 0LL"
+extern "io.h errno.h" val c_read :
+  ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } =
+  "({ long long r = _read(f, t + p, (unsigned)(n < 0x40000000 ? n : 0x40000000)); r < 0 ? -errno : r; })"
+extern "io.h errno.h" val c_write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
+  "({ long long r = _write(f, t + p, (unsigned)(n < 0x40000000 ? n : 0x40000000)); r < 0 ? -errno : r; })"
 #else
 extern "unistd.h" type fd = int
 extern "unistd.h" val number : ∀f∈fd, int32 = "f"
 extern "unistd.h" val c_close : fd ⇒ꜝ int32 = close
-extern "unistd.h" val c_read : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } =
-  "read(f, t + p, n)"
-extern "unistd.h" val c_write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ = "write(f, t + p, n)"
+extern "unistd.h errno.h" val c_read :
+  ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } =
+  "({ ssize_t r = read(f, t + p, n); r < 0 ? -errno : r; })"
+extern "unistd.h errno.h" val c_write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
+  "({ ssize_t r = write(f, t + p, n); r < 0 ? -errno : r; })"
 #endif
 
 #if windows
-extern "fcntl.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd = "_open(s, _O_RDONLY | _O_BINARY)"
-extern "fcntl.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd = "_open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600)"
+extern "fcntl.h io.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = _open(s, _O_RDONLY | _O_BINARY); r < 0 ? -errno : r; })"
+extern "fcntl.h io.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600); r < 0 ? -errno : r; })"
 #else
-extern "fcntl.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd = "open(s, O_RDONLY | O_CLOEXEC)"
-extern "fcntl.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd = "open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666)"
+extern "fcntl.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = open(s, O_RDONLY | O_CLOEXEC); r < 0 ? -errno : r; })"
+extern "fcntl.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
 #endif
 
 //// Files ///////////////////////////////////////////////////////////////////
 
 type io_error = { code : int32 }
+val error_of : int64 ⇒ io_error = fun r { { code = 0i32 -ᵢ₃₂ i32_of_i64 r } }
 
 val opened : fd ⇒ fails⟨io_error⟩ →ꜝ fd = fun f fail {
-  if number f <ᵢ₃₂ 0i32 { fail { code = errno {} } } else { f } }
+  let n = number f; if n <ᵢ₃₂ 0i32 { fail { code = 0i32 -ᵢ₃₂ n } } else { f } }
 
 val open_read : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_open_read (to_c name) {}; opened f fail }
 // A new file, or an empty one if it exists.
@@ -84,12 +91,12 @@ type at_most⟨n⟩ = ∃c, c∈(uint64 | c ≤ n)
 val read : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ fails⟨io_error⟩ →ꜝ { buffer : same_length⟨t⟩ ; count : at_most⟨n⟩ } =
   fun f t p n h fail {
     let r = c_read f t p n {}; let c = r.result;
-    if c <ᵢ₆₄ 0i64 { fail { code = errno {} } } else { { buffer = r.t, count = i64_to_u64 c } } }
+    if c <ᵢ₆₄ 0i64 { fail (error_of c) } else { { buffer = r.t, count = i64_to_u64 c } } }
 
 val write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, room t p n ⇒ fails⟨io_error⟩ →ꜝ at_most⟨n⟩ =
   fun f t p n h fail {
     let c = c_write f t p n {};
-    if c <ᵢ₆₄ 0i64 { fail { code = errno {} } } else { i64_to_u64 c } }
+    if c <ᵢ₆₄ 0i64 { fail (error_of c) } else { i64_to_u64 c } }
 
 //// Whole files /////////////////////////////////////////////////////////////
 

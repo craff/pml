@@ -52,7 +52,7 @@ static NOINLINE val visit_block(thread *t, val v, int deep) {
   word w = LOAD(&W(v));
   for (;;) {
     if (!(w & 1)) {
-      if (w & BY_OTHER || heap_of(v) / SLOTS != self.id) self.must_wait = 1;
+      if (w & BY_OTHER || heap_of(v) / SLOTS != self.id) self.seen_copy = 1;
       if (gc.snapshot) mark(NEW(w));
       return NEW(w);
     }
@@ -298,7 +298,7 @@ static void visit_blocks(thread *t, int deep) {
     val v = (val)self.todo.data[--self.todo.nb];
     word w = LOAD(&W(v));
     if (!(w & 1)) {           /* another thread has copied it */
-      self.must_wait = 1;
+      self.seen_copy = 1;
       w = LOAD(&W(NEW(w)));
     }
     int minor = in_minor(v);

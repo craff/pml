@@ -47,6 +47,7 @@ static val steal(thread *t) {
   while (t->first < __atomic_load_n(&t->last, __ATOMIC_SEQ_CST)) {
     val v = t->tasks[t->first & (TASKS - 1)];
     if (v && foreign(v) && !hold(heap_of(v))) break;
+    if (v && !in_minor(v) && world.doubt) see_copies();
     SET(&t->first, t->first + 1);
     if (v && STATE(resolve(v)) == UNIT) return v;
   }

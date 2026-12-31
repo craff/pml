@@ -41,14 +41,19 @@ static void unlock(void) {
   if (world.nb > 1 && !self.collecting) pthread_mutex_unlock(&world.mutex);
 }
 
+/* The smallest horizon of the heaps that are not retired. */
+static word oldest(void) {
+  word h = NEVER;
+  THREADS(t) {
+    if (t->horizon < h) h = t->horizon;
+    if (t->static_ >= 0 && heaps.horizon[t->static_] < h) h = heaps.horizon[t->static_];
+  }
+  return h;
+}
+
 /* Free the retired heaps that nobody can read any more. */
 static void release(void) {
-  word h = NEVER;
-  THREADS(t) if (t->horizon < h) h = t->horizon;
-  if (h != NEVER)
-    THREADS(t)
-      if (t->static_ >= 0 && heaps.horizon[t->static_] < h)
-        h = heaps.horizon[t->static_];
+  word h = oldest();
   /* [h] is the horizon of all that is kept: the last heaps are kept first */
   stack *s = &heaps.retired;
   size_t n = s->nb;
@@ -84,7 +89,7 @@ static void new_active(thread *t) {
   int i = free_slot(t);
   t->active = i;
   heaps.state[i] = USED;
-  heaps.horizon[i] = NEVER;
+  heaps.horizon[i] = t->horizon;
   t->start = t->hp = heaps.base + i * REGION;
   commit(t->start, t->size);
   if (t->size > t->max_minor) t->max_minor = t->size;

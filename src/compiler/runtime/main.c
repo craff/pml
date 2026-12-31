@@ -48,15 +48,13 @@ static void start_workers(int n) {
 static void stats(void) {
   long minors = 0;
   size_t promoted = 0, allocated = 1, seen = 0, max_minor = 0;
-  double time = 0, pause = 0, wait_start = 0, wait_end = 0;
+  double time = 0, pause = 0;
   THREADS(t) {
     minors += t->minors;
     promoted += t->promoted;
     allocated += t->allocated;
     seen += t->seen;
     time += t->minor_time;
-    wait_start += t->wait_start;
-    wait_end += t->wait_end;
     if (t->max_minor > max_minor) max_minor = t->max_minor;
     if (t->max_pause > pause) pause = t->max_pause;
   }
@@ -71,10 +69,8 @@ static void stats(void) {
     fprintf(stderr, "waiting for the major GC: %.3fs\n", gc.wait_time);
   if (world.nb > 1)
     fprintf(stderr, "threads: %d, stacks: %d, tasks started by them: %ld, "
-            "GC of all the threads: %ld, %.3fs\n"
-            "waiting for the copies of the others: %.3fs before, %.3fs after\n",
-            world.nb, world.nb_fibers, world.started, gc.stops, gc.stop_time,
-            wait_start, wait_end);
+            "GC of all the threads: %ld, %.3fs\n",
+            world.nb, world.nb_fibers, world.started, gc.stops, gc.stop_time);
 }
 
 /* Options in PML_GC, for instance PML_GC=heaps=1,size=256,stats. The sizes are in

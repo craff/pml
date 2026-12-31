@@ -21,6 +21,11 @@ val try_it : str ⇒ {} = fun t {
         Request[q] →
           print_str (concat (q.path :: " ? " :: q.query :: ", keep: " :: say q.keep :: ", header: " :: say q.only_header :: "\n" :: [])) } } }
 
+val try_file : str ⇒ {} = fun p {
+  case file_in "r" { only_header = false, path = p, query = "", keep = true } {
+    Page[r] → print "refused\n"
+    File[f] → print_str (concat (f.root :: f.path :: " " :: kind_of f.path :: "\n" :: [])) } }
+
 val main : {} =
   try_it "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
   try_it "GET /a/b?c=d?e HTTP/1.1\r\nhost:a\r\nAccept: */*\r\nConnection: foo ,\t Close \r\n\r\n";
@@ -43,5 +48,10 @@ val main : {} =
   try_it "GET /\r\nHost: a\r\n\r\n";
   try_it "GET / HTTP/1.1 \r\nHost: a\r\n\r\n";
   try_it "\r\n\r\n";
+  try_it "GET /%4 HTTP/1.0\r\n\r\n";
+  print "files\n";
+  try_it "GET /%2e%2E/%41 HTTP/1.0\r\n\r\n";
+  try_file "/a/b.html"; try_file "/"; try_file "/a..b/c.PNG"; try_file "/../a"; try_file "/a/.."; try_file "/a/.git/b"; try_file "//a"; try_file "a";
+  try_file ""; try_file "/a\\..\\b"; try_file "/c:"; try_file "/a\nb";
   print_str (write_response false true (page "<p>hello</p>\n"));
   print_str (write_response true false (error_page 404u64))

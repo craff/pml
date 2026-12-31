@@ -20,5 +20,5 @@ val main : {} =
     let hello = page "<!DOCTYPE html>\n<html lang=\"en\"><head><title>PML</title></head><body><p>Hello from PML.</p></body></html>\n";
     serve { ip = any_ip, port = 8080u16 } 18446744073709551615u64
       (fun p { print_str (concat ("port " :: decimal (u16_to_u64 p) :: "\n" :: [])) })
-      (fun q { if str_equal q.path "/" { hello } else { error_page 404u64 } }) fail }
+      (fun q { if str_equal q.path "/" { Page[hello] } else { Page[error_page 404u64] } }) fail }
   with e { print_str (error_name e) }

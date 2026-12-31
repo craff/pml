@@ -760,7 +760,8 @@ let analyse : all:bool -> info -> calls
   in
   let given c x =
     let is_old id p = match (I.find_opt x.id c.env, p.origin, c.con) with
-      | (Some q, _     , _     ) when p == q -> id = x.id && q.shape <> Other
+      (* an array may have been in the same variable as other values: its type is enough *)
+      | (Some q, _     , _     ) when p == q -> id = x.id && (c.block = array || q.shape <> Other)
       (* argument of the constructor in a branch of a case analysis of [x] *)
       | (Some q, Some o, Some s)             -> o.parent == q && o.field = s ^ "[]"
       | _                                    -> false
@@ -769,7 +770,7 @@ let analyse : all:bool -> info -> calls
     let order (_,p) (_,q) = compare (List.length (changes c p)) (List.length (changes c q)) in
     match List.stable_sort order (I.bindings (I.filter is_old c.env)) with
     | []                                   -> (c, Refused("no old record", None), None)
-    | (_,p)::_ when p.shape <> Block c.block && p.shared = None ->
+    | (_,p)::_ when c.block <> array && p.shape <> Block c.block && p.shared = None ->
        (c, Refused("the old record has another shape", None), None)
     | (id,p)::_                            ->
        let changes = changes c p in

@@ -11,10 +11,10 @@ include lib.uint8
 include lib.array
 include lib.string
 include lib.chars
+include lib.safe_path
 
 //// Parts of a string, from [i] to [j - 1] ////////////////////////////////////
 
-val at : str ⇒ uint64 ⇒ char = fun t i { if inside t i { array_get t i } else { 0u8 } }
 val text : str ⇒ uint64 ⇒ uint64 ⇒ str = fun t i j {
   if i < j { array_init 0u64 (j - i - 1u64) (fun k { at t (i + k) }) } else { "" } }
 
@@ -52,6 +52,19 @@ val rec #loop has_word : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ 
 type request = { only_header : bool ; path : str ; query : str ; keep : bool }
 // The number is the status of the answer.
 type parsed = [ Request of request ; Refused of uint64 ]
+
+// The characters that are written %xy in an address, with two digits in hexadecimal.
+val rec decoded : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ option⟨chars⟩ = fun k t i j {
+  case k {
+    0u64     → some []
+    k + 1u64 →
+      if j ≤ i { some [] } else {
+        let c = at t i; let a = digit_value (at t (i + 1u64)); let b = digit_value (at t (i + 2u64));
+        let wrong : bool = 16u64 ≤ a || 16u64 ≤ b;
+        if c =?₈ '%' {
+          if wrong { None } else {
+            case decoded k t (i + 3u64) j { None → None | Some[l] → some (u8_of_u64 (16u64 * a + b) :: l) } }
+        } else { case decoded k t (i + 1u64) j { None → None | Some[l] → some (c :: l) } } } } }
 
 type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; body : bool ; coded : bool }
 type read_fields = [ Fields of fields ; Wrong ]
@@ -95,7 +108,9 @@ val request_of : bool ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ pars
   if not good_host { Refused[400u64] } else {
     let m = find (is '?') t p q;
     let keep : bool = if f.close_it { false } else { recent || f.keep_it };
-    Request[{ only_header = only, path = text t p m, query = text t (m + 1u64) q, keep = keep }] } } } }
+    case decoded (sized (m - p)) t p m {
+      None    → Refused[400u64]
+      Some[l] → Request[{ only_header = only, path = of_chars l, query = text t (m + 1u64) q, keep = keep }] } } } } }
 
 // The header from [i] to [j - 1], with the empty line at the end.
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
@@ -135,9 +150,38 @@ val reason : uint64 ⇒ str = fun s {
 val error_page : uint64 ⇒ response = fun s {
   { status = s, kind = "text/plain", body = concat (decimal s :: " " :: reason s :: "\n" :: []) } }
 
+// A page, or the file [path] in the directory [root], which has no '/' at the end.
+type answer = [ Page of response ; File of { root : str ; path : safe_path } ]
+// The file that a client asks. The one of a directory is index.html.
+val file_in : str ⇒ request ⇒ answer = fun root q {
+  let p = q.path; let n = length p;
+  let p = if at p (n - 1u64) =?₈ '/' { concat (p :: "index.html" :: []) } else { p };
+  if safe p { File[{ root = root, path = p }] } else { Page[error_page 404u64] } }
+
+// The header of a response with [n] bytes.
+val write_header : bool ⇒ uint64 ⇒ str ⇒ uint64 ⇒ str = fun keep status kind n {
+  concat ("HTTP/1.1 " :: decimal status :: " " :: reason status :: "\r\nContent-Type: " :: kind
+          :: "\r\nContent-Length: " :: decimal n
+          :: (if keep { "\r\n\r\n" } else { "\r\nConnection: close\r\n\r\n" }) :: []) }
 // The bytes to send.
 val write_response : bool ⇒ bool ⇒ response ⇒ str = fun only keep r {
-  concat ("HTTP/1.1 " :: decimal r.status :: " " :: reason r.status
-          :: "\r\nContent-Type: " :: r.kind :: "\r\nContent-Length: " :: decimal (length r.body)
-          :: (if keep { "\r\n\r\n" } else { "\r\nConnection: close\r\n\r\n" })
-          :: (if only { "" } else { r.body }) :: []) }
+  let h = write_header keep r.status r.kind (length r.body);
+  if only { h } else { concat (h :: r.body :: []) } }
+
+//// Types of files //////////////////////////////////////////////////////////
+
+val rec #loop kind_in : str ⇒ uint64 ⇒ uint64 ⇒ list⟨{ ends : str ; kind : str }⟩ ⇒ str = fun t i j l {
+  case l { [] → "application/octet-stream" | k :: l → if same_word t i j k.ends { k.kind } else { kind_in t i j l } } }
+val kinds : list⟨{ ends : str ; kind : str }⟩ =
+  { ends = "html", kind = html } :: { ends = "css", kind = "text/css; charset=utf-8" }
+  :: { ends = "js", kind = "text/javascript; charset=utf-8" } :: { ends = "png", kind = "image/png" }
+  :: { ends = "jpg", kind = "image/jpeg" } :: { ends = "jpeg", kind = "image/jpeg" }
+  :: { ends = "svg", kind = "image/svg+xml" } :: { ends = "gif", kind = "image/gif" }
+  :: { ends = "webp", kind = "image/webp" } :: { ends = "ico", kind = "image/x-icon" }
+  :: { ends = "txt", kind = "text/plain; charset=utf-8" } :: { ends = "json", kind = "application/json" }
+  :: { ends = "pdf", kind = "application/pdf" } :: { ends = "wasm", kind = "application/wasm" }
+  :: { ends = "woff2", kind = "font/woff2" } :: []
+// From the letters after the last '.'.
+val rec #loop last_dot : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 = fun k t {
+  case k { 0u64 → length t | k + 1u64 → if at t k.int =?₈ '.' { k.int + 1u64 } else { last_dot k t } } }
+val kind_of : str ⇒ str = fun t { let n = length t; kind_in t (last_dot (sized n) t) n kinds }

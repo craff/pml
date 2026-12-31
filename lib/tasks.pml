@@ -109,6 +109,9 @@ val limit : uint64 ⇒ꜝ uint64 = fun patience {
 
 // The same connection, when all that follows must end before [patience].
 val hurry : connection →ꜝ connection = fun c { let l = limit c.patience; let before = min64 c.before l; { c with before } }
+// The same connection, with [n] milliseconds more.
+val allow : connection ⇒ uint64 ⇒ connection = fun c n {
+  let before = if n < never - c.before { c.before + n } else { never }; { c with before } }
 
 // Wait until this side of the socket is ready.
 val ready : out → connection → side → fails⟨task_error⟩ →ꜝ out = fun out c side fail {

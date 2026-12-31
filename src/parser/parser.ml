@@ -266,10 +266,13 @@ let%parser lid_opt =
 let%parser elipsis = "⋯" => () ; "..." => ()
 let%parser [@cache] infty   = "∞" => () ; "<inf>" => ()
 let%parser arrow   = "→" => ()
-let%parser impl    = "⇒" => Effect.bot
-                   ; "→" => Effect.(known [CallCC])
-                   ; "⇏" => Effect.(known [Loop])
-                   ; "↛" => Effect.top
+(* The sign "?" is for the functions which are not deterministic. *)
+let%parser effects = "⇒" => []
+                   ; "→" => Effect.[CallCC]
+                   ; "⇏" => Effect.[Loop]
+                   ; "↛" => Effect.[Loop; CallCC]
+let%parser nondet  = () => [] ; "?" => Effect.[NonDet]
+let%parser impl    = (l::effects) (d::nondet) => Effect.known (d @ l)
 let%parser scis    = "✂" => ()
 let%parser equiv   = "≡" => () ; "==" => ()
 let%parser nequiv  = "≠" => () ; "!=" => ()
@@ -460,8 +463,9 @@ and [@cache] prop_full =
     => in_pos _pos (EFunc(t,a,b,NoLz))
   ; (a::expr (Prp P)) "⊂" (b::expr (Prp P))
     => in_pos _pos (ESubt(a,b))
-  ; _lazy_ langle (b::prop) rangle
-      => (let t = Effect.create ~absent:[CallCC] () in
+  ; _lazy_ (d::nondet) langle (b::prop) rangle
+      => (let absent = if d = [] then Effect.[CallCC; NonDet] else [CallCC] in
+          let t = Effect.create ~present:d ~absent () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
   ; _primitive_ langle (id::lid) rangle
       => in_pos _pos (EMach(id.elt))
@@ -469,8 +473,8 @@ and [@cache] prop_full =
       => (match List.assoc_opt id.elt Prim.shapes with
           | Some s -> in_pos _pos (EArra(s,i,a))
           | None   -> Lex.give_up ())
-  ; _parallel_ langle (b::prop) rangle
-      => (let t = Effect.create ~absent:[CallCC;Loop] () in
+  ; _parallel_ (d::nondet) langle (b::prop) rangle
+      => (let t = Effect.known d in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))
   (* Proposition (universal quantification) *)
   ; "∀" (x::lid) (xs::~* lid) (s::~? (':' (s::sort) => s)) ',' (a::prop)

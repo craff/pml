@@ -7,18 +7,25 @@ include lib.uint64
 include lib.uint64_proofs
 include lib.uint64_order
 include lib.buckets
+include lib.array
+include lib.uint8
 
 // Why a task that was waiting continues: what it waits for came, another task closed it, or it is too late.
 type reason = [ Came ; Closed ; Late ]
 
+type buffer = array⟨uint64,uint8⟩
+
 // What a task says to the scheduler. [rest] is the end of the task, which gets the scheduler, and for a task that waits
-// the reason too. A task waits until the time [until].
+// the reason too. A task waits until the time [until]. The string goes with the scheduler from task to task: it is the
+// buffer where they read.
 type rec step = [ Done
-                ; Fork of { task : (step →ꜝ {}) →ꜝ {} ; rest : (step →ꜝ {}) →ꜝ {} }
-                ; Wait of { number : uint64 ; waiter : { rest : reason → (step →ꜝ {}) →ꜝ {} ; until : uint64 } }
-                ; Close of { numbers : list⟨uint64⟩ ; rest : (step →ꜝ {}) →ꜝ {} } ]
-type out = step →ꜝ {}
-type task = out →ꜝ {}
+                ; Fork of { task : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x
+                          ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x }
+                ; Wait of { number : uint64
+                          ; waiter : { rest : reason → (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x ; until : uint64 } }
+                ; Close of { numbers : list⟨uint64⟩ ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x } ]
+type back = step → buffer →ꜝ ∀x:ο, x
+type task = back → buffer →ꜝ ∀x:ο, x
 type waiter = { rest : reason → task ; until : uint64 }
 val never : uint64 = 18446744073709551615u64
 
@@ -34,7 +41,7 @@ val add_ready : task ⇒ state ⇒ state = fun t w { { w with ready = t :: w.rea
 type signal = [ Number ; End ; Time of uint64 ]
 val reason_for : signal ⇒ waiter ⇒ reason = fun e t {
   case e { Number → Came | End → Closed | Time[now] → if t.until ≤ now { Late } else { Came } } }
-val resumed : signal ⇒ waiter ⇒ task = fun e t { fun out { t.rest (reason_for e t) out } }
+val resumed : signal ⇒ waiter ⇒ task = fun e t { fun back buffer { t.rest (reason_for e t) back buffer } }
 val rec resume : signal ⇒ list⟨waiter⟩ ⇒ list⟨task⟩ ⇒ list⟨task⟩ = fun e l ready {
   case l { [] → ready | t :: l → let t : task = resumed e t; resume e l (t :: ready) } }
 

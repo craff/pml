@@ -10,6 +10,7 @@ include lib.uint64_rec
 include lib.uint8
 include lib.uint16
 include lib.int32
+include lib.int64
 include lib.array
 include lib.string
 include lib.chars
@@ -23,33 +24,43 @@ include lib.http
 include lib.time
 include lib.date
 
-// The bytes of [text] from [first] to [last - 1] are received, and not used yet.
-type input = { text : str ; first : uint64 ; last : uint64 }
 val max_header : uint64 = 16384u64
+// The buffer of a thread. A header is read and used without any copy, except when a part of it is late.
+val buffer_size : uint64 = 65536u64
 
-type header = [ Header of { input : input ; stop : uint64 ; out : out }
+// Write [t] at the beginning of the buffer.
+val put_back : out → str →ꜝ out = fun out t {
+  let n = length t;
+  if n =? 0u64 { out } else { { back = out.back, buffer = put_from (sized n) out.buffer 0u64 t 0u64 } } }
+
+// A header at the beginning of the buffer, which contains [last] bytes, and which ends before [stop].
+type header = [ Header of { stop : uint64 ; last : uint64 ; out : out }
               ; Long of out
               ; End of out ]
 
-// Wait for a whole header. There is none in the bytes before [from].
-val rec read_header : ∀o, sized64⟨o⟩ ⇒ out → connection → input → uint64 → fails⟨task_error⟩ →ꜝ header =
-  fun k out c i from fail {
-    let found : option⟨uint64⟩ =
-      if from + 3u64 < i.last { header_end (sized (i.last - from - 3u64)) i.text from } else { None };
+// Wait for a whole header, after the bytes of [old]. There is none in the ones before [from].
+val rec read_header : ∀o, sized64⟨o⟩ ⇒ out → connection → str → uint64 → fails⟨task_error⟩ →ꜝ header =
+  fun k out c old from fail {
+    let n = length old; let out = put_back out old;
+    let found : option⟨uint64⟩ = if from + 3u64 < n { header_end (sized (n - from - 3u64)) out.buffer from } else { None };
     case found {
-      Some[stop] → Header[{ input = i, stop = stop, out = out }]
+      Some[stop] → Header[{ stop = stop, last = n, out = out }]
       None       →
-        let n = i.last - i.first;
         if max_header ≤ n { Long[out] } else {
-          case k {
-            0u64     → Long[out]
-            k + 1u64 →
-              let r = read_some out c 8192u64 fail;
-              if r.count =? 0u64 { End[r.out] } else {
-                let all : input =
-                  if n =? 0u64 { { text = r.buffer, first = 0u64, last = r.count } } else {
-                    { text = concat (text i.text i.first i.last :: text r.buffer 0u64 r.count :: []), first = 0u64, last = n + r.count } };
-                read_header k r.out c all (if n < 3u64 { 0u64 } else { n - 3u64 }) fail } } } } }
+          let r = receive_at out c n fail; let from = if n < 3u64 { 0u64 } else { n - 3u64 };
+          case r.count {
+            Later   →
+              let out = ready r.out c Receive fail;
+              case k { 0u64 → Long[out] | k + 1u64 → read_header k out c old from fail }
+            Done[m] →
+              if m =? 0u64 { End[r.out] } else {
+                let out = r.out; let n = n + m;
+                let found : option⟨uint64⟩ = if from + 3u64 < n { header_end (sized (n - from - 3u64)) out.buffer from } else { None };
+                case found {
+                  Some[stop] → Header[{ stop = stop, last = n, out = out }]
+                  None       →
+                    let old = text out.buffer 0u64 n;
+                    case k { 0u64 → Long[out] | k + 1u64 → read_header k out c old from fail } } } } } } }
 
 val date_line : {} ⇒ꜝ str = fun _ { let n = seconds {}; concat ("\r\nDate: " :: date_text n :: []) }
 val send_page : out → connection → bool → bool → response → fails⟨task_error⟩ →ꜝ out = fun out c only keep r fail {
@@ -60,9 +71,8 @@ val send_page : out → connection → bool → bool → response → fails⟨ta
 val rec send_file : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun k out c f n fail {
   if n =? 0u64 { out } else {
     let t : str = array_make 0u64 (if n < 65536u64 { n - 1u64 } else { 65535u64 }) 0u8; let size = length t; use whole_room t;
-    let r = read f t 0u64 size {} (fun e { fail { error = e, out = out } });
-    let u = r.buffer; let m : uint64 = if r.count < n { r.count } else { n };
-    let stop : io_error = { code = 0i32 };
+    let r = c_read f t 0u64 size {}; let u = r.t; let stop : io_error = { code = 0i32 };
+    let there = if r.result <ᵢ₆₄ 0i64 { 0u64 } else { i64_to_u64 r.result }; let m : uint64 = if there < n { there } else { n };
     if m =? 0u64 { fail { error = stop, out = out } } else {
       case k {
         0u64     → fail { error = stop, out = out }
@@ -95,10 +105,11 @@ val send_whole : out → connection → request → str → fd → uint64 → fa
     Whole   → send_part out c q name f (if same { 304u64 } else { 200u64 }) n more fail
     Outside → send_part out c q name f 416u64 0u64 (concat (more :: "\r\nContent-Range: bytes */" :: decimal n :: [])) fail
     Part[p] →
-      seek f p.from (fun e { fail { error = e, out = out } });
+      let moved = c_seek f (i64_of_u64 p.from) {}; let stop : io_error = { code = 0i32 };
+      if moved <ᵢ₆₄ 0i64 { fail { error = stop, out = out } } else {
       let last = p.from + (p.size - 1u64);
       let more = concat (more :: "\r\nContent-Range: bytes " :: decimal p.from :: "-" :: decimal last :: "/" :: decimal n :: []);
-      send_part out c q name f 206u64 p.size more fail } }
+      send_part out c q name f 206u64 p.size more fail } } }
 
 val respond : out → connection → request → answer → fails⟨task_error⟩ →ꜝ out = fun out c q a fail {
   case a {
@@ -121,49 +132,51 @@ val rec read_body : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → l
       if r.count =? 0u64 || n < r.count { fail { error = stop, out = r.out } } else {
         case k {
           0u64     → fail { error = stop, out = r.out }
-          k + 1u64 → let l : list⟨str⟩ = text r.buffer 0u64 r.count :: l; read_body k r.out c (n - r.count) l fail } } } }
+          k + 1u64 → let l : list⟨str⟩ = text r.bytes 0u64 r.count :: l; read_body k r.out c (n - r.count) l fail } } } }
 
-// The request with its body, of which some bytes may be in [i] from the position [stop].
-type whole = { request : request ; input : input ; out : out }
-val whole_request : out → connection → request → input → uint64 → fails⟨task_error⟩ →ꜝ whole = fun out c q i stop fail {
-  let there = i.last - stop;
+// The request with its body, whose first bytes may be in the buffer, from [stop] to [last - 1]. The bytes of the next request
+// are in [rest].
+type whole = { request : request ; rest : str ; out : out }
+val whole_request : out → connection → request → uint64 → uint64 → fails⟨task_error⟩ →ꜝ whole = fun out c q stop last fail {
+  let there = last - stop; let t = out.buffer;
   if q.size ≤ there {
-    { request = { (q : request) with body = text i.text stop (stop + q.size) }, input = { i with first = stop + q.size }, out = out }
+    let end_body = stop + q.size; let body = text t stop end_body; let rest = text t end_body last;
+    { request = (if q.size =? 0u64 { q } else { { (q : request) with body } }), rest = rest, out = out }
   } else {
+    let first : list⟨str⟩ = text t stop last :: [];
     let m : str = "HTTP/1.1 100 Continue\r\n\r\n"; let n = length m; use leq_refl64 n;
     let out = if q.ask { send_all out c m n {} fail } else { out };
-    let r = read_body (sized q.size) out c (q.size - there) (text i.text stop i.last :: []) fail;
-    { request = { (q : request) with body = r.body }, input = { text = "", first = 0u64, last = 0u64 }, out = r.out } } }
+    let r = read_body (sized q.size) out c (q.size - there) first fail;
+    { request = { (q : request) with body = r.body }, rest = "", out = r.out } } }
 
 // A client that sends or receives nothing for [patience] milliseconds is forgotten, and one that takes more time to send a
 // whole header too. The body of a request has at most [max_body] bytes.
 type limits = { patience : uint64 ; max_body : uint64 }
 
-// The requests of a client, until it closes the connection.
-val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → input → fails⟨task_error⟩ →ꜝ out =
-  fun k out c max_body handler i fail {
+// The requests of a client, until it closes the connection. The bytes of [old] are already received.
+val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → str → fails⟨task_error⟩ →ꜝ out =
+  fun k out c max_body handler old fail {
     case k {
       0u64     → out
       k + 1u64 →
         let quick = hurry c;
-        case read_header (sized (max_header + 1u64)) out quick i i.first fail {
+        case read_header (sized (max_header + 1u64)) out quick old 0u64 fail {
           End[out]  → out
           Long[out] → send_page out c false false (error_page 431u64) fail
           Header[h] →
-            let i = h.input;
-            case parse i.text i.first h.stop {
-              Refused[s] → send_page h.out c false false (error_page s) fail
+            let out = h.out;
+            case parse out.buffer 0u64 h.stop {
+              Refused[s] → send_page out c false false (error_page s) fail
               Request[q] →
-                if max_body < q.size { send_page h.out c false false (error_page 413u64) fail } else {
-                  let w = whole_request h.out c q i h.stop fail; let q = w.request;
+                if max_body < q.size { send_page out c false false (error_page 413u64) fail } else {
+                  let w = whole_request out c q h.stop h.last fail; let q = w.request;
                   let out = respond w.out c q (handler q) fail;
-                  if q.keep { serve_client k out c max_body handler w.input fail } else { out } } } } } }
+                  if q.keep { serve_client k out c max_body handler w.rest fail } else { out } } } } } }
 
-val client_task : connection ⇒ uint64 ⇒ (request ⇒ answer) ⇒ task = fun c max_body handler {
+val client_task : connection ⇒ uint64 ⇒ (request ⇒ answer) ⇒ (out →ꜝ ∀x:ο, x) = fun c max_body handler {
   fun out {
-    let none : input = { text = "", first = 0u64, last = 0u64 };
-    let out = catch_io (fun fail { serve_client (sized 18446744073709551615u64) out c max_body handler none fail }) (fun e { e.out });
-    end_sending c.socket; let out = close_connection out c; out Done } }
+    let out = attempt out (fun out fail { serve_client (sized 18446744073709551615u64) out c max_body handler "" fail }) (fun e { e.out });
+    end_sending c.socket; let out = close_connection out c; finish out } }
 
 // Accept the clients, at most [k]. The number of the first one is [who]. An error is the one of a client, or there
 // are too many of them: the other ones go on.
@@ -189,8 +202,8 @@ val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → 
 val worker : socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun s clients limits handler {
   delim { catch_io (fun fail {
     let p = new_poll fail; let l = new_connection p s 0u64 fail;
-    run p (fun out {
-      let out = serve_from (sized clients) out l 1u64 limits handler (fun e { fail e.error }); out Done }) fail;
+    run p (buffer_size - 1u64) (fun out {
+      let out = serve_from (sized clients) out l 1u64 limits handler (fun e { fail e.error }); finish out }) fail;
     close_poll p; None }) (fun e { some e }) } }
 val rec workers : nat ⇒ socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun n s clients limits handler {
   case n {

@@ -92,7 +92,7 @@ La règle « restriction à droite » demande la preuve de la condition. Ici ell
 
 ### Ordre des ordinaux
 <!-- src/kernel/ordinal.ml | let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool = | || (i > 0 && eq_expr ~strict:false (oadd o1 i) o2) -->
-[`src/kernel/ordinal.ml`, lines 38 to 65](https://github.com/craff/pml/blob/latest/src/kernel/ordinal.ml#L38-L65)
+[`src/kernel/ordinal.ml`, lines 41 to 79](https://github.com/craff/pml/blob/latest/src/kernel/ordinal.ml#L41-L79)
 TOPLAS, figure 1 et lemme 2.12. Le code admet ∞ < ∞ (`Conv` à droite), et un témoin est inférieur strict seulement si sa borne est positive.
 À vérifier : `eq_expr ~strict:false` peut instancier une variable d'ordinal pendant le test.
 

@@ -6,10 +6,10 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 
 | | PR | Review | Title | Base | Lines |
 |---|---|---|---|---|---|
-| 1 | [#162](https://github.com/craff/pml/pull/162) | 👀 look first | Recursive types which are not monotone: three proofs of false | `master` | +142 −34 |
-| 2 | [#164](https://github.com/craff/pml/pull/164) | 👀 look first | delim : ce qui vient de l'extérieur doit avoir un type pur (preuve de faux) | `master` | +400 −36 |
-| 3 | [#181](https://github.com/craff/pml/pull/181) |  | CI : seulement le dernier commit de chaque branche | `master` | +5 −0 |
-| 4 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
+| 1 | [#164](https://github.com/craff/pml/pull/164) | ✅ merge | delim : ce qui vient de l'extérieur doit avoir un type pur (preuve de faux) | `master` | +406 −36 |
+| 2 | [#181](https://github.com/craff/pml/pull/181) |  | CI : seulement le dernier commit de chaque branche | `master` | +5 −0 |
+| 3 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
+| 4 | [#186](https://github.com/craff/pml/pull/186) |  | Tailles : la plus petite quand on ne sait rien | `master` | +30 −0 |
 | 5 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
 | 6 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 7 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
@@ -127,7 +127,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 119 | [#177](https://github.com/craff/pml/pull/177) | 👀 look first | lib/file.pml : lire et écrire des fichiers | `runtime/c-expressions` (#176) | +202 −10 |
 | 120 | [#178](https://github.com/craff/pml/pull/178) | ✅ merge | Compilateur : les bornes d'un tableau ne dépendent pas de ses éléments | `lib/files` (#177) | +39 −14 |
 | 121 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
-| 122 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +218 −0 |
+| 122 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +222 −0 |
 | 123 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
 | 124 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
 | 125 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
@@ -152,9 +152,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#115** ✅ merge: Operations on bits for the 8 integer types: the code was read, and shifts at, below and above the size, with negative shifts, agree between the kernel and the compiled code. There is no axiom about these operations.
 - **#122** ✅ merge: Axioms of the floats: each axiom about the operations, except the two of f64_make/f32_make (only read), was compared with the processor and exact integers on 58 x 58 extreme values per format (zeros, subnormals, bounds, infinities, nan), without any error. The nearest-number axioms were only compared with the neighbours of the result.
 - **#135** 👀 look first: Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
-- **#162** 👀 look first: reviewed twice: a fourth proof of false was found and is corrected here. No legitimate program is refused. Read `eq_body`, then `align`.
 - **#163** ✅ merge: the compiler is no longer quadratic, the code is the same.
-- **#164** 👀 look first: two reviews found 11 ways around the first rule. The test is now made when a variable is typed, and all of them are refused. A third review is running.
+- **#164** ✅ merge: third review: the test is made at the use, about 70 attacks refused
 - **#165** 👀 look first: new syntax: the sign `ꜝ` after an arrow. Say if you like it.
 - **#167** 👀 look first: `try … with … finally …`: read the limits in the text of the PR.
 - **#168** ✅ merge: only a test, except one edge in the flow graph.
@@ -195,6 +194,7 @@ git push origin --delete \
   fix/lazy-application \
   fix/lost-effect \
   fix/occur-check \
+  fix/positivity \
   fix/size-change \
   fix/try-eval \
   fix/weak-application

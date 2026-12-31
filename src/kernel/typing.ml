@@ -1868,6 +1868,9 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
          let a =
            match ao with
            | None   -> new_uvar ctx P
+           (* the type of the errors of [try] *)
+           | Some { elt = Func(e, { elt = Goal _; _ }, b, l, k); pos } ->
+              Pos.in_pos pos (Func(e, new_uvar ctx P, b, l, k))
            | Some a -> a
          in
          let b = new_uvar ctx P in

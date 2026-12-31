@@ -56,8 +56,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Files (#177), on Unix and on Windows. To do: append, seek, standard input and output, directories.
 - [x] A definition that depends on the system: `#if` (#172).
 - [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
-- [ ] A thread that waits in C must be known by the collector, as the ones that sleep: the others wait for it today. The
-      events are then kept in a block of C, because the arrays may move.
+- [x] A thread that waits in C is known by the collector (#188).
 - [ ] IPv6, and the names of machines.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
 - [ ] Its proofs: no task is lost. The table of the tasks in its own file, with its laws. A buffer that is kept when a
@@ -121,6 +120,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       the function is typed first, it is only tried for a value or in a total context. More general, but slower when it fails.
 - [ ] Subtyping `?u ⊂ (x∈A) ⇒ B` when `x` contains `?u`: a rule to forget `x∈`, as for `Memb` on the left. The comparison
       did it before #159, which proved false. No known program needs it.
+- [ ] `val rec g : nat ⇒ list⟨nat⟩ → nat = fun n l { case n { 0 → n | S[p] → g p (p :: l) } }` is refused: the size of the
+      elements must be larger than the one of `p` and the ones of `l`, and there is no maximum. The size `∞` would do.
 - [ ] A field of a record that is computed (`{ a = if … }`) does not know the type of the record: a `let` with its type is
       needed. The numbers such as `1000000` use the variables `zero`, `succ` and `dble` of the program, if there are some.
 - [ ] `par_sort`: with 8 threads, half of the time is the last merges, `split` and `hash`, by one thread.

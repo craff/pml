@@ -50,3 +50,6 @@
 184 | look | the collector: the minor collections never wait. Read `doubt`: the values given to the other threads.
 185 | look | the scheduler, in PML: the names and the way `out` is given from call to call.
 164 | ok | third review: the test is made at the use, about 70 attacks refused
+186 | look | how unknown sizes are chosen, in `ordinal.ml` only: no rule changes. A review is running.
+187 | ok | benchmarks only.
+188 | look | the collector: read `pml_call_c`, 12 lines.

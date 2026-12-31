@@ -9,7 +9,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 1 | [#164](https://github.com/craff/pml/pull/164) | ✅ merge | delim : ce qui vient de l'extérieur doit avoir un type pur (preuve de faux) | `master` | +406 −36 |
 | 2 | [#181](https://github.com/craff/pml/pull/181) |  | CI : seulement le dernier commit de chaque branche | `master` | +5 −0 |
 | 3 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
-| 4 | [#186](https://github.com/craff/pml/pull/186) |  | Tailles : la plus petite quand on ne sait rien | `master` | +30 −0 |
+| 4 | [#186](https://github.com/craff/pml/pull/186) | 👀 look first | Tailles : la plus petite quand on ne sait rien | `master` | +30 −0 |
 | 5 | [#39](https://github.com/craff/pml/pull/39) | ✅ merge | update r t : écrire dans l'ancien enregistrement | `master` | +314 −66 |
 | 6 | [#41](https://github.com/craff/pml/pull/41) | ✅ merge | Compile l'axiome du choix | `compiler/update` (#39) | +656 −39 |
 | 7 | [#43](https://github.com/craff/pml/pull/43) | ✅ merge | Efface les preuves du code compilé | `compiler/clock` (#41) | +189 −41 |
@@ -126,11 +126,13 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 118 | [#176](https://github.com/craff/pml/pull/176) | ✅ merge | Expressions de C avec les noms des arguments | `fix/try-types` (#175) | +59 −16 |
 | 119 | [#177](https://github.com/craff/pml/pull/177) | 👀 look first | lib/file.pml : lire et écrire des fichiers | `runtime/c-expressions` (#176) | +202 −10 |
 | 120 | [#178](https://github.com/craff/pml/pull/178) | ✅ merge | Compilateur : les bornes d'un tableau ne dépendent pas de ses éléments | `lib/files` (#177) | +39 −14 |
-| 121 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
-| 122 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +222 −0 |
-| 123 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
-| 124 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
-| 125 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
+| 121 | [#179](https://github.com/craff/pml/pull/179) | 👀 look first | GC : un thread n'attend plus les copies des autres sans raison | `compiler/array-bounds` (#178) | +30 −11 |
+| 122 | [#183](https://github.com/craff/pml/pull/183) | 👀 look first | GC : une liste en construction n'est plus copiée cellule par cellule | `gc/wait-less` (#179) | +29 −4 |
+| 123 | [#184](https://github.com/craff/pml/pull/184) | 👀 look first | GC : le GC mineur n'attend plus jamais les autres threads | `gc/written-fields-parallel` (#183) | +95 −66 |
+| 124 | [#180](https://github.com/craff/pml/pull/180) | 👀 look first | Sockets : epoll, kqueue et ports de complétion | `compiler/array-bounds` (#178) | +476 −2 |
+| 125 | [#185](https://github.com/craff/pml/pull/185) | 👀 look first | lib/tasks.pml : beaucoup de connexions sur un thread, avec des continuations | `lib/sockets` (#180) | +219 −0 |
+| 126 | [#187](https://github.com/craff/pml/pull/187) | ✅ merge | Benchmarks : par_sort par étages, en PML, OCaml et C | `lib/tasks` (#185) | +389 −3 |
+| 127 | [#188](https://github.com/craff/pml/pull/188) | 👀 look first | Attendre dans une fonction C sans arrêter le GC | `bench/par-sort-stages` (#187) | +87 −11 |
 
 ## Reviews
 
@@ -173,6 +175,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#183** 👀 look first: the collector: a list being built after a collection is not promoted block by block. Read `publish` and its three calls.
 - **#184** 👀 look first: the collector: the minor collections never wait. Read `doubt`: the values given to the other threads.
 - **#185** 👀 look first: the scheduler, in PML: the names and the way `out` is given from call to call.
+- **#186** 👀 look first: how unknown sizes are chosen, in `ordinal.ml` only: no rule changes. A review is running.
+- **#187** ✅ merge: benchmarks only.
+- **#188** 👀 look first: the collector: read `pml_call_c`, 12 lines.
 
 ## Branches to delete
 

@@ -13,7 +13,10 @@ let headers es =
   let of_type k = Option.map (fun (o : opaque) -> o.header) k.opaque in
   let kind = function Number k | Table (k,_) -> k in
   let fn (e : extern) = e.header :: List.filter_map of_type (Option.to_list e.res @ List.map kind e.args) in
-  let hs = List.sort_uniq compare (List.concat_map (String.split_on_char ' ') (List.concat_map fn es)) in
+  (* the order of the headers of a function matters on Windows *)
+  let add hs h = if List.mem h hs then hs else h :: hs in
+  let hs = List.rev (List.fold_left add [] (List.concat_map (String.split_on_char ' ')
+                                              (List.concat_map fn es))) in
   "#include <stdint.h>\n" ^ String.concat "" (List.map (Printf.sprintf "#include \"%s\"\n") hs)
 
 let numbered l = List.mapi (fun i k -> (Printf.sprintf "x%d" i, k)) l

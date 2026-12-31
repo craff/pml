@@ -378,7 +378,12 @@ let small_fields links repr wide index =
     Hashtbl.fold (fun (r',_) p n -> if r = r' then max n (end_ p) else n) res
       (try Hashtbl.find start r with Not_found -> 0)
   in
-  (repr_of, used, fun k l -> Hashtbl.find_opt res (repr_of k, l))
+  (* another record, linked by another label, may have a field with this name and a large type *)
+  let small k l = match Hashtbl.find_opt res (repr_of k, l) with
+    | Some (At_small(_,s)) as p when repr.small k l = Some s -> p
+    | _                                                      -> None
+  in
+  (repr_of, used, small)
 
 (** The records with one or two fields of both kinds, the same ones for all the records
     linked by projections, and no other raw integer. *)

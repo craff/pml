@@ -8,7 +8,7 @@ val put_at : array⟨uint64,uint64⟩ ⇒ uint64 ⇒ neg⟨{}⟩ → array⟨uin
   if inside t i { array_update t i (i + 1u64) } else { fail {} } }
 // The update comes after a [save], in the same function.
 val both : uint64 ⇒ uint64 → array⟨uint64,uint64⟩ = fun a b {
-  let t = array_make 0u64 9u64 0u64;
+  let t : array⟨uint64,uint64⟩ = array_make 0u64 9u64 0u64;
   let c = catch (fun fail { if a < 5u64 { a } else { fail {} } }) (fun _ { 1u64 });
   if inside t c { array_update t c b } else { t } }
 val main : {} = let t = delim { both 7u64 3u64 };

@@ -156,7 +156,6 @@ type sub_ih =
   | Specific of ordi array    (* being proved for a specific subject only, can
                                  not be applied *)
 
-(* Context. *)
 (* What was introduced since the last [delim]. The rest may only be used if its type is pure:
    otherwise, a continuation of outside could be called. *)
 type inside =
@@ -164,6 +163,7 @@ type inside =
   ; stacks : (swit, string) eps list
   ; fixs   : fix_schema list }
 
+(* Context. *)
 type ctxt  =
   { uvarcount : int ref
   ; equations : pool

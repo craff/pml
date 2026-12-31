@@ -551,6 +551,14 @@ and [@cache] term_atom  =
       '}'
       => (let t = pattern_matching _pos t ps in
           if e then in_pos _pos (EAnno("erased", _pos, t)) else t)
+  (* Term (case analysis with patterns inside patterns, or for several values) *)
+  ; _case_ (e::erased) (t::term) '{'
+      (ps::~+ ((~? '|') (p::pattern) arrow (t::term) => (p,t)))
+      '}'
+      => (if List.for_all (fun (p,_) -> Patterns.is_simple p) ps then Lex.give_up ();
+          let t = in_pos _pos (EPatt (lazy
+            (Patterns.translate _pos Env.constructors [t] (List.map (fun (p,t) -> ([p],t)) ps)))) in
+          if e then in_pos _pos (EAnno("erased", _pos, t)) else t)
   (* Term (case analysis for a machine integer) *)
   ; _case_ (t::term) '{' (~? '|') zero64 arrow (z::term)
                          (~? '|') (x::succ64) arrow (s::term) '}'
@@ -786,6 +794,40 @@ and patt =
   ; (c::luid)
                                    => (c                  , None )
   ; "0"                            => (in_pos _pos "Zero" , None)
+
+(* Pattern with other ones inside. *)
+and pattern =
+    (p::pattern_atom)                       => p
+  ; (p::pattern_atom) "::" (q::pattern)     =>
+      Patterns.(Cons(in_pos _pos "Cons", Some (Record [(none "hd", p); (none "tl", q)])))
+
+and pattern_atom =
+    (x::lid_wc)                             =>
+      (* the constructors begin with a capital letter *)
+      (if x.elt.[0] >= 'A' && x.elt.[0] <= 'Z' then Lex.give_up (); Patterns.Var(x, None))
+  ; '[' ']'                                 => Patterns.Cons(in_pos _pos "Nil", None)
+  ; "0"                                     => Patterns.Cons(in_pos _pos "Zero", None)
+  ; (c::luid)                               => Patterns.Cons(c, None)
+  ; (c::lbid) '[' (p::pattern_inner) ']'    => Patterns.Cons(c, Some p)
+  ; '{' (fs::~+ [comma] pattern_field) '}'  => Patterns.Record fs
+  ; '(' (p::pattern) ')'                    => p
+  ; '(' (x::lid_wc) ':' (a::prop) ')'       => Patterns.Var(x, Some a)
+  ; '(' (t::pattern_tuple) ')'              => t
+
+and pattern_tuple = (p::pattern) ',' (ps::~+ [comma] pattern) =>
+  Patterns.Record (List.mapi (fun i p -> (none (string_of_int (i+1)), p)) (p::ps))
+
+and pattern_field =
+    (l::lid)                                => (l, Patterns.Var(l, None))
+  ; (l::lid) '=' (p::pattern)               => (l, p)
+
+(* Inside a constructor, the parentheses and the braces are not necessary. *)
+and pattern_inner =
+    (p::pattern)                            => p
+  ; (t::pattern_tuple)                      => t
+  ; (fs::~+ [comma] pattern_field)          =>
+      (if List.for_all (fun (l,p) -> match p with Patterns.Var(x,None) -> x == l | _ -> false) fs then Lex.give_up ();
+       Patterns.Record fs)
 
 (* Patterns 0u64 and p + 1u64. *)
 and zero64 = (n::numb) => if n <> (Prim.u64, 0L) then Lex.give_up ()
@@ -1048,6 +1090,17 @@ and handle_file : bool -> string -> unit = fun nodep fn ->
   | Unbound_variable(x)   ->
      if has_pos x.pos then err_msg "%a" print_err_pos x.pos;
      err_msg "Unbound variable %s." x.elt;
+     exit 1
+  | Patterns.Mixed_patterns(c) ->
+     err_msg "The constructor %s and a record are in the same place at %a." c.elt print_err_pos c.pos;
+     exit 1
+  | Patterns.Unused_pattern(p) ->
+     err_msg "This line is never chosen: the ones before accept everything.";
+     err_msg "  %a" print_err_pos p;
+     exit 1
+  | Env.Unknown_constructors(l) ->
+     err_msg "The other constructors are not known, or several types have the constructors %s." (String.concat ", " l);
+     err_msg "Write all of them in the patterns.";
      exit 1
   | Already_matched(c)      ->
      if has_pos c.pos then err_msg "%a" print_err_pos c.pos;

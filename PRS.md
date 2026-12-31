@@ -140,6 +140,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 132 | [#193](https://github.com/craff/pml/pull/193) | 👀 look first | Scheduler : après une attente, une tâche est prête (preuve) | `lib/tasks-proof` (#192) | +55 −2 |
 | 133 | [#194](https://github.com/craff/pml/pull/194) | ✅ merge | Syntaxe : { t with champ = u } | `lib/wait-contract` (#193) | +133 −32 |
 | 134 | [#195](https://github.com/craff/pml/pull/195) | 👀 look first | Bug du GC : adresse de champ gardée pendant un appel | `syntax/record-with` (#194) | +155 −1 |
+| 135 | [#196](https://github.com/craff/pml/pull/196) | ✅ merge | Syntaxe : ¬ p, et plusieurs conditions sans parenthèses | `fix/field-choices` (#195) | +135 −112 |
 
 ## Reviews
 
@@ -192,6 +193,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#193** 👀 look first: `wait_for` in `lib/tasks.pml`, and the statement of `awaited_ready`.
 - **#194** ✅ merge: a translation in the parser: the kernel does not change.
 - **#195** 👀 look first: the compiler: read `split_choices` in `link.ml`. An important bug.
+- **#196** ✅ merge: a translation in the parser; the statements of `lib` are the same, with `¬`.
 
 ## Branches to delete
 

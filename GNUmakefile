@@ -25,9 +25,11 @@ check:
 # Lib target (PML handles the dependencies).
 LIB_FILES = $(shell find lib -name "*.pml")
 LIB_PMI   = $(LIB_FILES:.pml=.pmi)
+# Number of files compiled at the same time.
+JOBS = $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 .PHONY: lib
 lib: $(LIB_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(LIB_FILES)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(LIB_FILES)
 
 
 # Book test target, testing pml code in the book
@@ -38,13 +40,13 @@ TEXPML= book/part1_doc/basics.pml \
         book/part1_doc/advanced.pml \
         book/part1_doc/solutions.pml
 book_tests: lib $(TEXPML)
-	dune exec -- pml $(PML_OPTIONS) $(TEXPML)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEXPML)
 
 # Test target.
 .PHONY: tests
 TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/refused/*")
 tests: lib $(TEST_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEST_FILES)
 	tests/refused.sh
 
 # Compile programs and run them (needs LLVM).

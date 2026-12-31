@@ -93,6 +93,15 @@ let rec qed_failed = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
   | _ -> false
 
+(* Is the origin of the error a relation without unification variables, that is not
+   about the term [u]? *)
+let rec other_relation_failed u = function
+  | Failed_to_prove(Equiv(t,_,v),_)            ->
+     uvars t = [] && uvars v = []
+     && not (eq_expr ~strict:true t u || eq_expr ~strict:true v u)
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> other_relation_failed u e
+  | _                                          -> false
+
 (* Log functions registration. *)
 let log_sub = Log.register 's' (Some "sub") "subtyping informations"
 let log_sub = Log.(log_sub.p)
@@ -590,8 +599,24 @@ let is_conv : ordi -> bool = fun o ->
   | Conv -> true
   | _    -> false
 
+(** Time for one automatic proof, in seconds, over which there is a warning. *)
+let auto_time = ref 0.1
+
+(** Run a function, and print a warning with its position if it is too slow. *)
+let warn_slow : pos -> (unit -> 'a) -> 'a = fun pos fn ->
+  let start = Sys.time () in
+  let warn () =
+    let time = Sys.time () -. start in
+    if time > !auto_time then
+      wrn_msg "%.1fs for an automatic proof %a" time Pos.print_wrn_pos pos
+  in
+  match fn () with
+  | r           -> warn (); r
+  | exception e -> warn (); raise e
+
 let type_chrono = Chrono.create "typing"
 let sub_chrono = Chrono.create "subtyping"
+let auto_chrono = Chrono.create "auto"
 let check_fix_chrono = Chrono.create "chkfix"
 let check_sub_chrono = Chrono.create "chksub"
 
@@ -1301,16 +1326,19 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
          let r = check p in
          used l; add_proof ctx.proofs goal (Proof(l,p)); r
     in
-    match find_proof ctx.proofs goal, clvl, tlvl with
-    | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
-       used (c',t'); add_proof ctx.proofs goal r; failed ()
-    | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
-       begin
-         match check p with
-         | res -> used l; add_proof ctx.proofs goal r; res
-         | exception e when not (is_break e) -> new_proof ()
-       end
-    | _ -> new_proof ()
+    let prove () =
+      match find_proof ctx.proofs goal, clvl, tlvl with
+      | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
+         used (c',t'); add_proof ctx.proofs goal r; failed ()
+      | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
+         begin
+           match check p with
+           | res -> used l; add_proof ctx.proofs goal r; res
+           | exception e when not (is_break e) -> new_proof ()
+         end
+      | _ -> new_proof ()
+    in
+    if doing then prove () else warn_slow t.pos (Chrono.add_time auto_chrono prove)
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
@@ -2155,6 +2183,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;
+                     (* less is known: [auto] would fail again, and the time would
+                        be exponential in the number of arguments *)
+                     let ctx = if other_relation_failed u e then
+                                 { ctx with auto = { ctx.auto with auto = false } }
+                               else ctx in
                      try check_f ctx false a0 with
                      | Contradiction as e                      -> raise e
                      | e' when not (chk_exc e' || is_break e') ->
@@ -2346,7 +2379,8 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Repl(t,_) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Repl(t,u) ->
-        let p1 = type_term ctx u (Pos.none (Memb(t,c))) in
+        (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *)
+        let p1 = type_term { ctx with totality = Effect.bot } u (Pos.none (Memb(t,c))) in
         flow_later ctx (fun () -> flow_term ctx t c);
         Typ_Repl(p1)
     | Delm(u)     ->
@@ -2386,10 +2420,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             let time = List.fold_left (fun t v -> Timed.set t  v.value_clos b)
                          st vs;
             in
-            let equations =
-              if b then ctx.equations else reinsert_vdef vs ctx.equations
-            in
-            ({ ctx with equations = { equations with time } },
+            let equations = { ctx.equations with time } in
+            let equations = if b then equations else reinsert_vdef vs equations in
+            ({ ctx with equations },
              fun () -> Timed.Time.rollback st);
        in
        (try

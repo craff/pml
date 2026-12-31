@@ -14,6 +14,10 @@ open Mapper
 let log_equ = Log.register 'c' (Some "cmp") "comparing informations"
 let log_equ = Log.(log_equ.p)
 
+(* There is one record for each file that uses the value, but they share their fields. *)
+let same_value : value -> value -> bool = fun d1 d2 ->
+  d1.value_clos == d2.value_clos
+
 (* Setting a unification variable. (not in uvars.ml: needs print) *)
 let uvar_set : type a. a uvar -> a ex loc -> unit = fun u e ->
   log_uni "?%i ← %a" u.uvar_key Print.ex e;
@@ -222,32 +226,8 @@ let {eq_expr; eq_bndr } =
        else (uvar_set u2 e1; true)
     (* the variables with a negative key are only used by [Print], and are always set *)
     | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 ->
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Impl(c,e) when uvar_occurs_rel u1 c
-           -> remove_occur_check e
-         | Func(tot,{elt = Memb(t,a)}, b, l, f) when uvar_occurs u1 t
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | Func(tot,{elt = Rest(a,c)}, b, l, f) when uvar_occurs_rel u1 c
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e2 = remove_occur_check e2 in
        if uvar_occurs u1 e2 then false else (uvar_set u1 e2; true)
     | (_             , UVar(_,u2)    ) when not strict || u2.uvar_key < 0 ->
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Rest(e,c) when uvar_occurs_rel u2 c ->
-             remove_occur_check e
-         | Memb(t,a) when uvar_occurs u2 t     ->
-             remove_occur_check a
-         | Func(tot,{elt = Impl(c,a)}, b, l, f) when uvar_occurs_rel u2 c ->
-             remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e1 = remove_occur_check e1 in
        if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true)
     | (HApp(s1,f1,a1), HApp(s2,f2,a2)) ->
         begin
@@ -343,7 +323,7 @@ let {eq_expr; eq_bndr } =
     | (Reco(m1)      , Reco(m2)      ) ->
         A.equal (fun (_,v1) (_,v2) -> eq_expr v1 v2) m1 m2
     | (Scis          , Scis          ) -> true
-    | (VDef(d1)      , VDef(d2)      ) when d1 == d2
+    | (VDef(d1)      , VDef(d2)      ) when same_value d1 d2
                                        -> true
     | (VDef(d1)      , _             ) -> eq_expr (Lazy.force d1.value_eras) e2
     | (_             , VDef(d2)      ) -> eq_expr e1 (Lazy.force d2.value_eras)
@@ -361,8 +341,9 @@ let {eq_expr; eq_bndr } =
     | (Conv          , Conv          ) -> true
     | (Succ(o1)      , Succ(o2)      ) -> eq_expr o1 o2
     (* NOTE type annotations ignored. *)
-    | (Repl(_,u1)    , _             ) -> eq_expr u1 e2
-    | (_             , Repl(_,u2)    ) -> eq_expr e1 u2
+    (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *)
+    | (Repl(t1,_)    , _             ) -> eq_expr t1 e2
+    | (_             , Repl(t2,_)    ) -> eq_expr e1 t2
     | (Delm(u1)      , _             ) -> eq_expr u1 e2
     | (_             , Delm(u2)      ) -> eq_expr e1 u2
     | (Hint(_,u1)    , _             ) -> eq_expr u1 e2

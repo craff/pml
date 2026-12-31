@@ -222,7 +222,9 @@ val after_line : str ⇒ uint64 ⇒ uint64 ⇒ kind_of_line ⇒ uint64 ⇒ step 
         None    → Stop[400u64]
         Some[n] → if room < n { Stop[413u64] } else { if n =? 0u64 { Next[Text[Last]] } else { Next[Bytes[n]] } } }
     After → if e =? i { Next[Text[Size]] } else { Stop[400u64] }
-    Last  → if e =? i { Finished } else { Next[Text[Last]] } } }
+    Last  →
+      let n = find ends_name t i e;
+      if e =? i { Finished } else { if i < n && at t n =?₈ ':' { Next[Text[Last]] } else { Stop[400u64] } } } }
 
 //// Responses ///////////////////////////////////////////////////////////////
 

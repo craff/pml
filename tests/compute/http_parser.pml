@@ -22,7 +22,7 @@ val try_it : str ⇒ {} = fun t {
           print_str (concat (q.path :: " ? " :: q.query :: ", keep: " :: say q.keep :: ", header: " :: say q.only_header :: "\n" :: [])) } } }
 
 val try_file : str ⇒ {} = fun p {
-  case file_in "r" { only_header = false, path = p, query = "", keep = true } {
+  case file_in "r" { only_header = false, path = p, target = p, query = "", keep = true, since = "" } {
     Page[r] → print "refused\n"
     File[f] → print_str (concat (f.root :: f.path :: " " :: kind_of f.path :: "\n" :: [])) } }
 
@@ -54,4 +54,5 @@ val main : {} =
   try_file "/a/b.html"; try_file "/"; try_file "/a..b/c.PNG"; try_file "/../a"; try_file "/a/.."; try_file "/a/.git/b"; try_file "//a"; try_file "a";
   try_file ""; try_file "/a\\..\\b"; try_file "/c:"; try_file "/a\nb";
   print_str (write_response false true (page "<p>hello</p>\n"));
-  print_str (write_response true false (error_page 404u64))
+  print_str (write_response true false (error_page 404u64));
+  print_str (write_response false true (redirect "/a/"))

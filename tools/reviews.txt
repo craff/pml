@@ -23,8 +23,8 @@
 122 | ok | Axioms of the floats: each axiom about the operations, except the two of f64_make/f32_make (only read), was compared with the processor and exact integers on 58 x 58 extreme values per format (zeros, subnormals, bounds, infinities, nan), without any error. The nearest-number axioms were only compared with the neighbours of the result.
 135 | look | Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
 159 | look | the kernel forgot a condition on a unification variable, which proved false without any axiom. 24 lines are removed; do you remember why they were there (issue #48)?
-162 | look | three more proofs of false, with recursive types at the left of an arrow. Read `eq_body` (compare.ml), the 4 `Variance.monotone` (typing.ml), then `analyse` (variance.ml).
-164 | look | the last known proof of false. Three lemmas of examples/cantor_diagonal.pml are removed: they need the hole.
+162 | look | reviewed twice: a fourth proof of false was found and is corrected here. No legitimate program is refused. Read `eq_body`, then `align`.
+164 | look | the review found 7 ways around the rule: all refused now. To merge soon, it goes with #146.
 166 | ok | one character: `==` instead of `!=`, constraints between effects were forgotten.
 165 | look | new syntax: the sign `ꜝ` after an arrow. Say if you like it.
 167 | look | `try … with … finally …`: read the limits in the text of the PR.
@@ -47,3 +47,4 @@
 178 | ok | arrays: the functions on the bounds do not mix the elements. Only `repr.ml`.
 179 | look | the collector: a thread waits for the copies of the others only if it may have seen one. Read the reason in the text of the PR.
 180 | look | the sockets: the types of the functions of C are axioms, and the code in C for Windows is long.
+182 | look | the flow of a term that is executed but not typed: refused by the compiler when it is not known, instead of a crash.

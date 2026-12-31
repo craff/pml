@@ -12,10 +12,17 @@ include lib.string
 include lib.error
 include lib.file
 
-// For the version 4 of IP: 127.0.0.1 is the number [localhost].
-type address = { ip : uint32 ; port : uint16 }
-val localhost : uint32 = 2130706433u32
-val any_ip : uint32 = 0u32
+// The 128 bits of an address of the version 6 of IP. The ones of the version 4 are ::ffff:a.b.c.d.
+type ip = { high : uint64 ; low : uint64 }
+type address = { ip : ip ; port : uint16 }
+val ipv4 : uint8 ⇒ uint8 ⇒ uint8 ⇒ uint8 ⇒ ip = fun a b c d {
+  let n = ((u8_to_u64 a * 256u64 + u8_to_u64 b) * 256u64 + u8_to_u64 c) * 256u64 + u8_to_u64 d;
+  { high = 0u64, low = 281470681743360u64 + n } }
+val localhost : ip = ipv4 127u8 0u8 0u8 1u8
+val localhost6 : ip = { high = 0u64, low = 1u64 }
+// To listen on all the addresses of the machine: the ones of the version 4, or all.
+val any_ip : ip = ipv4 0u8 0u8 0u8 0u8
+val any_ip6 : ip = { high = 0u64, low = 0u64 }
 
 type tried⟨a⟩ = [ Later ; Done of a ]
 
@@ -26,26 +33,23 @@ type tried⟨a⟩ = [ Later ; Done of a ]
 extern "winsock2.h" type socket = SOCKET
 extern "winsock2.h" val socket_number : ∀s∈socket, int64 = "(long long)s"
 
-extern "winsock2.h" val c_listen : ∀ip∈uint32, ∀port∈uint16, {} ⇒ꜝ socket =
-  "({ WSADATA d; int e = WSAStartup(MAKEWORD(2, 2), &d);
-      SOCKET s = e ? INVALID_SOCKET : socket(AF_INET, SOCK_STREAM, 0);
-      u_long one = 1;
-      struct sockaddr_in a = {0};
-      a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(ip);
+// Listen if [server] is not 0, connect otherwise.
+extern "winsock2.h ws2tcpip.h stdint.h" val c_start :
+  ∀high low∈uint64, ∀port∈uint16, ∀server∈int32, {} ⇒ꜝ socket =
+  "({ WSADATA d; int v4 = !high && low >> 32 == 0xffff, e = WSAStartup(MAKEWORD(2, 2), &d);
+      SOCKET s = e ? INVALID_SOCKET : socket(v4 ? AF_INET : AF_INET6, SOCK_STREAM, 0);
+      u_long one = 1; char yes = 1, no[4] = {0};
+      union { struct sockaddr_in v4; struct sockaddr_in6 v6; } a = {0};
+      if (v4) { a.v4.sin_family = AF_INET; a.v4.sin_port = htons(port); a.v4.sin_addr.s_addr = htonl((uint32_t)low); }
+      else {
+        a.v6.sin6_family = AF_INET6; a.v6.sin6_port = htons(port);
+        for (int i = 0; i < 16; i++) a.v6.sin6_addr.s6_addr[i] = (uint8_t)((i < 8 ? high : low) >> (56 - 8 * (i % 8))); }
+      struct sockaddr *p = (struct sockaddr *)&a; int size = v4 ? sizeof a.v4 : sizeof a.v6;
       if (s == INVALID_SOCKET || ioctlsocket(s, (long)FIONBIO, &one)
-          || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, SOMAXCONN)) {
-        e = WSAGetLastError(); if (s != INVALID_SOCKET) closesocket(s); s = (SOCKET)(0LL - e); }
-      s; })"
-
-extern "winsock2.h" val c_connect : ∀ip∈uint32, ∀port∈uint16, {} ⇒ꜝ socket =
-  "({ WSADATA d; int e = WSAStartup(MAKEWORD(2, 2), &d);
-      SOCKET s = e ? INVALID_SOCKET : socket(AF_INET, SOCK_STREAM, 0);
-      u_long one = 1; char yes = 1;
-      struct sockaddr_in a = {0};
-      a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(ip);
-      if (s == INVALID_SOCKET || ioctlsocket(s, (long)FIONBIO, &one)
-          || setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes)
-          || (connect(s, (struct sockaddr *)&a, sizeof a) && WSAGetLastError() != WSAEWOULDBLOCK)) {
+          || (server ? (!v4 && setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, no, sizeof no))
+                       || bind(s, p, size) || listen(s, SOMAXCONN)
+                     : setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes)
+                       || (connect(s, p, size) && WSAGetLastError() != WSAEWOULDBLOCK))) {
         e = WSAGetLastError(); if (s != INVALID_SOCKET) closesocket(s); s = (SOCKET)(0LL - e); }
       s; })"
 
@@ -57,9 +61,9 @@ extern "winsock2.h" val c_accept : ∀l∈socket, {} ⇒ꜝ socket =
         int e = WSAGetLastError(); if (s != INVALID_SOCKET) closesocket(s); s = (SOCKET)(0LL - e); }
       s; })"
 
-extern "winsock2.h" val c_port : ∀s∈socket, {} ⇒ꜝ int32 =
-  "({ struct sockaddr_in a = {0}; int n = sizeof a;
-      getsockname(s, (struct sockaddr *)&a, &n) ? -WSAGetLastError() : (int)ntohs(a.sin_port); })"
+extern "winsock2.h ws2tcpip.h" val c_port : ∀s∈socket, {} ⇒ꜝ int32 =
+  "({ struct sockaddr_in6 a = {0}; int n = sizeof a;
+      getsockname(s, (struct sockaddr *)&a, &n) ? -WSAGetLastError() : (int)ntohs(a.sin6_port); })"
 extern "winsock2.h" val c_error_of : ∀s∈socket, {} ⇒ꜝ int32 =
   "({ int e = 0, n = sizeof e; getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&e, &n) ? -WSAGetLastError() : -e; })"
 
@@ -76,24 +80,21 @@ extern "winsock2.h" val c_must_wait : ∀e∈int64, int32 = "e == -WSAEWOULDBLOC
 extern "sys/socket.h" type socket = int
 extern "sys/socket.h" val socket_number : ∀s∈socket, int64 = "s + 0LL"
 
-extern "sys/socket.h netinet/in.h fcntl.h unistd.h errno.h" val c_listen : ∀ip∈uint32, ∀port∈uint16, {} ⇒ꜝ socket =
-  "({ int one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
-      struct sockaddr_in a = {0};
-      a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(ip);
+extern "sys/socket.h netinet/in.h netinet/tcp.h stdint.h fcntl.h unistd.h errno.h" val c_start :
+  ∀high low∈uint64, ∀port∈uint16, ∀server∈int32, {} ⇒ꜝ socket =
+  "({ int v4 = !high && low >> 32 == 0xffff, one = 1, no = 0, s = socket(v4 ? AF_INET : AF_INET6, SOCK_STREAM, 0);
+      union { struct sockaddr_in v4; struct sockaddr_in6 v6; } a = {0};
+      if (v4) { a.v4.sin_family = AF_INET; a.v4.sin_port = htons(port); a.v4.sin_addr.s_addr = htonl((uint32_t)low); }
+      else {
+        a.v6.sin6_family = AF_INET6; a.v6.sin6_port = htons(port);
+        for (int i = 0; i < 16; i++) a.v6.sin6_addr.s6_addr[i] = (uint8_t)((i < 8 ? high : low) >> (56 - 8 * (i % 8))); }
+      struct sockaddr *p = (struct sockaddr *)&a; socklen_t size = v4 ? sizeof a.v4 : sizeof a.v6;
       if (s < 0 || fcntl(s, F_SETFD, FD_CLOEXEC) || fcntl(s, F_SETFL, O_NONBLOCK)
-          || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one)
-          || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, SOMAXCONN)) {
-        int e = errno; if (s >= 0) close(s); s = -e; }
-      s; })"
-
-extern "sys/socket.h netinet/in.h netinet/tcp.h fcntl.h unistd.h errno.h" val c_connect :
-  ∀ip∈uint32, ∀port∈uint16, {} ⇒ꜝ socket =
-  "({ int one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
-      struct sockaddr_in a = {0};
-      a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(ip);
-      if (s < 0 || fcntl(s, F_SETFD, FD_CLOEXEC) || fcntl(s, F_SETFL, O_NONBLOCK)
-          || setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one)
-          || (connect(s, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS)) {
+          || (server ? setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one)
+                       || (!v4 && setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof no))
+                       || bind(s, p, size) || listen(s, SOMAXCONN)
+                     : setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one)
+                       || (connect(s, p, size) && errno != EINPROGRESS))) {
         int e = errno; if (s >= 0) close(s); s = -e; }
       s; })"
 
@@ -105,8 +106,8 @@ extern "sys/socket.h netinet/in.h netinet/tcp.h fcntl.h unistd.h errno.h" val c_
       s; })"
 
 extern "sys/socket.h netinet/in.h errno.h" val c_port : ∀s∈socket, {} ⇒ꜝ int32 =
-  "({ struct sockaddr_in a = {0}; socklen_t n = sizeof a;
-      getsockname(s, (struct sockaddr *)&a, &n) ? -errno : (int)ntohs(a.sin_port); })"
+  "({ struct sockaddr_in6 a = {0}; socklen_t n = sizeof a;
+      getsockname(s, (struct sockaddr *)&a, &n) ? -errno : (int)ntohs(a.sin6_port); })"
 // The error of a connection that is finished.
 extern "sys/socket.h errno.h" val c_error_of : ∀s∈socket, {} ⇒ꜝ int32 =
   "({ int e = 0; socklen_t n = sizeof e; getsockopt(s, SOL_SOCKET, SO_ERROR, &e, &n) ? -errno : -e; })"
@@ -130,7 +131,7 @@ val made : socket ⇒ fails⟨io_error⟩ →ꜝ socket = fun s fail {
   let n = socket_number s; if n <ᵢ₆₄ 0i64 { fail (error_of n) } else { s } }
 
 // The system chooses the port 0: see [port_of].
-val listen : address ⇒ fails⟨io_error⟩ →ꜝ socket = fun a fail { let s = c_listen a.ip a.port {}; made s fail }
+val listen : address ⇒ fails⟨io_error⟩ →ꜝ socket = fun a fail { let s = c_start a.ip.high a.ip.low a.port 1i32 {}; made s fail }
 val port_of : socket ⇒ fails⟨io_error⟩ →ꜝ uint16 = fun s fail {
   let n = c_port s {}; let n = i32_to_i64 n;
   if n <ᵢ₆₄ 0i64 { fail (error_of n) } else { u16_of_u64 (i64_to_u64 n) } }
@@ -141,7 +142,7 @@ val accept : socket ⇒ fails⟨io_error⟩ →ꜝ tried⟨socket⟩ = fun l fai
   if n <ᵢ₆₄ 0i64 { if must_wait n { Later } else { fail (error_of n) } } else { Done[s] } }
 
 // The connection starts. It is finished when the socket can send: then [connected] must be called.
-val connect : address ⇒ fails⟨io_error⟩ →ꜝ socket = fun a fail { let s = c_connect a.ip a.port {}; made s fail }
+val connect : address ⇒ fails⟨io_error⟩ →ꜝ socket = fun a fail { let s = c_start a.ip.high a.ip.low a.port 0i32 {}; made s fail }
 val connected : socket ⇒ fails⟨io_error⟩ →ꜝ {} = fun s fail {
   let e = c_error_of s {}; if e <ᵢ₃₂ 0i32 { fail (error_of (i32_to_i64 e)) } else { {} } }
 

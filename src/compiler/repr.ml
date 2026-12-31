@@ -49,7 +49,6 @@ type t =
   ; numbers : Flow.t -> string -> Prim.kind list (** integers of this field *)
   ; array  : int -> array
   ; var    : var -> kind
-  ; no_value : var -> bool (** the variable only contains [{}] *)
   ; glob   : glob -> kind
   ; arg    : Flow.t -> kind   (** to pass the argument of a function, or application *)
   ; result : Flow.t -> kind   (** to return the result, after this argument *)
@@ -299,7 +298,6 @@ let rec compute info calls links arrays =
   { field = (fun k l -> get (kind (Field(k,l)))); small; array
   ; numbers = (fun k l -> keys numbers (Field(k,l)))
   ; var = (fun x -> get (kind (Var_ x.id)))
-  ; no_value = (fun x -> kind (Var_ x.id) = None)
   ; glob = (fun g -> get (kind (Glob_ g.gname)))
   ; arg; result
   ; value = (fun a ->

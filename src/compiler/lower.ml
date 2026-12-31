@@ -323,8 +323,6 @@ let print : info -> out_channel -> unit = fun info ch ->
   let boxed = ref M.empty in
   (* the raw integers of the variables with two registers *)
   let mixed = ref M.empty in
-  (* the variables that only contain [{}] *)
-  let units = Hashtbl.create 101 in
   (* the blocks of the constants, last first *)
   let statics = ref [] in
   (* Is the closure useless for a direct call ? *)
@@ -365,7 +363,6 @@ let print : info -> out_channel -> unit = fun info ch ->
     match value_const info v with Some c -> k (const c) | None ->
     match v with
     | Var y           ->
-       if repr.no_value y then Hashtbl.replace units (vname y) ();
        k (match y.const with Some c -> const c | None -> Loc (vname y))
     | Glob g          ->
        let o = const (glob_expr g) in
@@ -471,10 +468,9 @@ let print : info -> out_channel -> unit = fun info ch ->
   (* The operands to give a value with this kind. *)
   and give kind o (k : op list -> code) = match (kind : Repr.kind) with
     | Word  -> close o (fun o -> k [o])
-    (* [{}] in a function which has the convention of another one, because they call the same one
-       at the end: this number is never read *)
-    | Raw kd when is_unit o -> k [Cst (CNum(kd,0L))]
-    | Raw _ -> numbers [o] k
+    (* The flow only has numbers here: the other values are [{}], for instance in a function
+       which has the convention of another one, because they call the same one at the end. *)
+    | Raw kd -> if has_number o then numbers [o] k else k [Cst (CNum(kd,0L))]
     | Mixed ->
        match o with
        | Cst (CNum(kd,_))           -> k [Cst (CMark kd); o]
@@ -483,10 +479,10 @@ let print : info -> out_channel -> unit = fun info ch ->
        | Loc x when M.mem x !mixed  -> k [o; M.find x !mixed]
        | _                          -> k [o; Cst CUnit]
 
-  and is_unit o = match o with
-    | Cst CUnit -> true
-    | Loc x     -> Hashtbl.mem units x && not (M.mem x !boxed || M.mem x !mixed)
-    | _         -> false
+  and has_number o = match o with
+    | Cst (CNum _) -> true
+    | Loc x        -> M.mem x !boxed || M.mem x !mixed
+    | _            -> false
 
   (* Put the integer in a block, if there is one. *)
   and close o k = match o with

@@ -148,6 +148,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 140 | [#201](https://github.com/craff/pml/pull/201) | 👀 look first | Sockets : version 6 de IP et noms de machines | `fix/stress-start` (#200) | +169 −47 |
 | 141 | [#202](https://github.com/craff/pml/pull/202) | ✅ merge | « if a || b » accepté sans annotation | `lib/ipv6` (#201) | +8 −1 |
 | 142 | [#203](https://github.com/craff/pml/pull/203) | 👀 look first | PMLHttp : la première page | `lib/or-in-if` (#202) | +445 −49 |
+| 143 | [#204](https://github.com/craff/pml/pull/204) | 👀 look first | Tableaux modifiés par C : refus à tort après catch_io | `lib/http` (#203) | +3 −2 |
+| 144 | [#205](https://github.com/craff/pml/pull/205) | 👀 look first | PMLHttp : fichiers statiques, sans sortir du répertoire (prouvé) | `fix/array-shapes` (#204) | +201 −29 |
 
 ## Reviews
 
@@ -208,6 +210,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#201** 👀 look first: the C code of `c_start` and `c_ask`: this is what is not proved. One type of address, of 128 bits.
 - **#202** ✅ merge: one line of `lib/bool.pml`. A question on typing in the PR.
 - **#203** 👀 look first: the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
+- **#204** 👀 look first: two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
+- **#205** 👀 look first: the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
 
 ## Branches to delete
 

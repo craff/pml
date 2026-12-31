@@ -65,7 +65,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] A task that is awake but has not continued when its connection is closed still uses the old number of the socket.
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
 - [x] PMLHttp: one page from the memory (#203), 50000 requests per second with one thread, nginx has about 3 times more.
-- [ ] PMLHttp: files, the body of requests, a time limit for a client that sends nothing, the date, several threads.
+- [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
+- [ ] PMLHttp: a time limit for a client that sends nothing, the body of requests, the date and 304, ranges, `/a` to `/a/`, several threads.
+- [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte.
 - [ ] A warning for `a; b` when the result of `a` is not `{}`? (question in #203)

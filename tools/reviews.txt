@@ -68,3 +68,5 @@
 201 | look | the C code of `c_start` and `c_ask`: this is what is not proved. One type of address, of 128 bits.
 202 | ok | one line of `lib/bool.pml`. A question on typing in the PR.
 203 | look | the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
+204 | look | two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
+205 | look | the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.

@@ -1882,7 +1882,11 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
               any term is ok! *)
            let ctx = learn_nobox ctx wit in
            (* learn equivalences both for subtyping below and typing *)
-           let (c, ctx) = learn_neg_equivalences ctx v (Some wit) c in
+           let (c, ctx) =
+             try learn_neg_equivalences ctx v (Some wit) c with Contradiction ->
+               (* it is never called, but this value still goes somewhere *)
+               flow_later ctx (fun () -> flow_term ctx t c); raise Contradiction
+           in
            let k = Flow.lam (fst f) v.pos in
            Flow.add_effects k tot;
            if l = NoLz then flow_var ctx a (Flow.var k "");

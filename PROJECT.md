@@ -35,28 +35,14 @@ an `option`. What `fail` receives is the proof of the reason. The example is
   after an error. Is this enough?
 - It can not leave a task of `parallel`: there, the error must be a value.
 
-## Open question of the kernel: `delim`
+## The kernel: `delim`
 
-**A proof of false remains** (30 December, found by the review). `delim { t }` is total when the type of `t` is
-pure. But its value may be a function `⇒` that keeps a continuation of the `delim`, hidden by a second `delim`
-inside of it. When this function is called, the first `delim` gives its value again, and another one:
+**Decided** (30 December, #164): in `delim { t }`, the type of `t` is pure, and the types of the free variables of
+`t` are pure too. A type is pure when no function in it may use a continuation. So a continuation cannot go out of a
+`delim`, nor be used in it when it comes from outside.
 
-```
-type em = [ L of nat ; R of nat → ∀x:ο, x ]
-val exm : {} → em = fun u { save k { R[fun n { restore k L[n] }] } }         // the excluded middle
-val g : ∀y∈em, is_r y ≡ false = fun y { delim { case y { L[n] → {} | R[c] → c 3 } } }
-type pack = ∃a:ο, ∃h:ι, { v : a ; h : h∈(a ⇒ bool) ; p : ∀y∈a, h y ≡ false }
-val p : {} ⇒ pack = fun u { delim { let x = exm {}; { v = x, h = is_r, p = g } } }
-```
-
-`r.h r.v` is `true`, and `r.p r.v` proves that it is `false`. The three ways to correct it:
-
-1. the type of a `delim` contains no function, no `∀` or `∃` on a type, and no abstract type: only data. This is
-   simple, but `option⟨a⟩` with an unknown `a` is refused, and `tests/exception.pml` and `tests/infinite.pml` need it;
-2. the same, with a condition on the abstract types: "`a` is data", given as an argument (as `indexes⟨i⟩`), or checked where
-   `a` is chosen;
-3. refuse the second `delim`: a variable whose type is classical (`→`) is not allowed below a function `⇒` when it comes from
-   the outside. The effect is then in the closure, and not only in the calls.
+**To do**: the proof on paper. A continuation may still be hidden in the result, in a function `⇒`. The argument is
+that nobody can call it: this needs a `delim` around a variable which is not pure.
 
 ## 1. Calling C
 
@@ -82,19 +68,9 @@ macOS) and on Windows.
   the rules of each system for the structures. It disappears when it is inlined, as the runtime is already
   given to LLVM with the program. The constants and `errno` are read in the same way.
 
-**Question that blocks the rest (30 December).** What is an unknown result, for the proofs? The clock already has the
-problem: this program is accepted today, and stops with an error, because the clock gives two numbers.
-
-```
-val c : nat ⇒ nat = fun x { χ x }
-val main : {} = let a = c 5; let b = c 5;       // a ≡ c 5 and b ≡ c 5, so a ≡ b
-  use eqn_refl a; let x : [true] = eqn a b; case x { true → print "same\n" }
-```
-
-`χ 5` written twice is not a problem, because the pool never identifies two of them. A function hides it.
-**Proposed**: a third effect, next to `Loop` and `CallCC`, for `χ` and for the functions of C. A function that has it
-does not have the arrow `⇒`, and `let a = t` does not give `a ≡ t` if `t` has it: only the type of `t` is known.
-Is `print` in this effect? Its result is always `{}`, so nothing is wrong today.
+**Decided** (30 December, #165): a third effect, "not deterministic", for `χ`, the functions of C, the files and the
+random numbers. It is the sign `?` after an arrow: `nat ⇒? nat`. After `let a = f x`, only the type of `a` is known.
+`delim` does not remove this effect. At toplevel, only a value of type `{}` may have it.
 
 **Open**
 - What does the PML type say more than the C type? For `read`, the size is at most the one of the
@@ -515,7 +491,7 @@ AI: can we show it?
    the same question as the infix symbols: `x ≤ y` for all the types of indices.
 2. **Names in modules**: `Array.get`, `U8.leq`, and not `array_get`, `u8_leq_law`. This has to be decided before
    `lib` is fixed.
-3. **`try … with …`** (decided) for `delim { catch (fun fail { … }) (fun reason { … }) }`.
+3. **`try … with … finally …`** (done, #158 and #167) for `delim { catch (fun fail { … }) (fun reason { … }) }`.
 4. (decided) `else if` without braces, a copy of a record with one other field, `¬ p` for `p ≡ false`, several conditions without
    parentheses (`{} | p | q | r`), and `5` for `5u64` when the type is known.
 5. Fewer reserved words: `set`, `from` or `open` are good names for variables.

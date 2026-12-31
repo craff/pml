@@ -14,7 +14,7 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 [`src/kernel/compare.ml`, lines 353 to 355](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L353-L355)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
-[`src/kernel/typing.ml`, lines 2488 to 2507](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2488-L2507)
+[`src/kernel/typing.ml`, lines 2496 to 2517](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2496-L2517)
 `u` doit être total. Relire aussi la condition de pureté de `delim`, absente de la thèse.
 
 ### `try_eval` dans le pool
@@ -37,6 +37,16 @@ De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le 
 **Conclusion de la dernière review** (batch5) sur les doutes ci-dessous : un argument, mais pas une preuve complète, dit que
 les règles sont correctes, sauf celles qui sont corrigées par #162, et `delim` (question ouverte dans `PROJECT.md`).
 
+### Le contexte de `delim` (#164)
+<!-- src/kernel/pure.ml |     | VWit(w)     -> if vars && todo e then (let (_,a,_) = !(w.valu) in iter a) |     | SWit(w)     -> raise Exit -->
+**Position lost**: `src/kernel/pure.ml`
+Les variables libres sont les témoins qui restent dans le terme. Est-ce que toutes les variables du contexte y sont ?
+
+### L'effet non déterministe (#165)
+<!-- src/kernel/typing.ml |                let strong = Effect.(not (know_present NonDet ctx_u.totality) |                                     && absent NonDet ctx_u.totality) in -->
+**Position lost**: `src/kernel/typing.ml`
+L'application forte donne `a ≡ u`. Y a-t-il un autre endroit où une valeur est reliée à un terme évalué ?
+
 ## 2. Équivalence et unification
 
 ### β-réduction dans le pool
@@ -49,31 +59,31 @@ Thèse 3.3.16 : (λx.t) v ≡ t[x:=v] demande que v ne soit pas □ (`get_bs`).
 
 ### Quantificateurs avec témoins
 <!-- src/kernel/typing.ml | (* Universal quantification on the right. *) | gen_subtype ctx a b -->
-[`src/kernel/typing.ml`, lines 819 to 826](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L819-L826)
+[`src/kernel/typing.ml`, lines 821 to 828](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L821-L828)
 Thèse 6.2 et figure 6.5 : ∀ à droite, et ∃ à gauche juste après, demandent que t soit équivalent à une valeur, sinon règle (Gen).
 `t_is_val` ignore si la valeur peut être □.
 
 ### Application forte
 <!-- src/kernel/typing.ml | (* it we are not checking for a total application, we | if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2) -->
-[`src/kernel/typing.ml`, lines 2324 to 2341](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2324-L2341)
+[`src/kernel/typing.ml`, lines 2330 to 2349](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2330-L2349)
 Thèse, lemme 5.3.8 : l'argument doit être équivalent à une valeur. Ici, l'absence de `CallCC` suffit, même si l'argument peut boucler.
 L'argument est évalué avant la fonction, donc cela me paraît correct. À confirmer, avec les flèches `lazy`.
 
 ### Résultat d'une fonction totale
 <!-- src/kernel/typing.ml | let check_right () = | Contradiction -> None -->
-[`src/kernel/typing.ml`, lines 1018 to 1028](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1018-L1028)
+[`src/kernel/typing.ml`, lines 1020 to 1030](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1020-L1030)
 Quand la flèche est totale, (t w) est supposé être une valeur pour prouver b1 ⊂ b2. Ce n'est pas dans la thèse, qui n'a pas d'effets dans les flèches.
 La totalité est lue à cet instant (`know_sub`) : à vérifier si elle est encore une variable.
 
 ### Hypothèses tirées de la négation du but
 <!-- src/kernel/typing.ml | let learn_neg_equivalences | | Func(t,b,_,_,_), Some arg -> (a, learn_equivalences ctx arg b) -->
-[`src/kernel/typing.ml`, lines 543 to 557](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L543-L557)
+[`src/kernel/typing.ml`, lines 545 to 559](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L545-L559)
 Pour prouver v : c, on suppose les conditions sans lesquelles c serait vrai. C'est la lecture sémantique des opérateurs de choix (thèse 6.4).
 Cas à relire : l'argument `arg` quand c = a ⇒ b.
 
 ### Buts retardés des restrictions
 <!-- src/kernel/typing.ml | let prove_goals : ctxt -> rel list -> term -> prop -> ctxt = fun ctx cs t a -> | { ctx with goals = [] } -->
-[`src/kernel/typing.ml`, lines 677 to 696](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L677-L696)
+[`src/kernel/typing.ml`, lines 679 to 698](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L679-L698)
 La règle « restriction à droite » demande la preuve de la condition. Ici elle est retardée jusqu'à la fin du sous-typage.
 À vérifier : chaque règle qui change de sujet ou ajoute une hypothèse prouve d'abord ses buts. J'ai relu les cas un par un sans trouver d'oubli.
 
@@ -87,12 +97,12 @@ TOPLAS, figure 1 et lemme 2.12. Le code admet ∞ < ∞ (`Conv` à droite), et u
 
 ### Taille donnée à μ∞ à gauche
 <!-- src/kernel/typing.ml | (* A size is needed to reason by induction. *) | Sub_FixM_l(false, subtype ctx t (none (FixM(s,o',f,l))) b) -->
-[`src/kernel/typing.ml`, lines 875 to 881](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L875-L881)
+[`src/kernel/typing.ml`, lines 877 to 883](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L877-L883)
 De t ∈ μ_∞ F, on tire t ∈ μ_o' F avec o' < ∞. Il faut que ∞ soit un ordinal limite. Cette règle n'est pas dans la figure 6.7.
 
 ### Dépliage à l'infini
 <!-- src/kernel/typing.ml | (* Mu right and Nu Left, infinite case. *) | Sub_FixN_l(true, subtype ctx t (unroll_FixN s o f l) b) -->
-[`src/kernel/typing.ml`, lines 1142 to 1146](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1142-L1146)
+[`src/kernel/typing.ml`, lines 1144 to 1148](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1144-L1148)
 μ_∞ F contient F(μ_∞ F), sans condition de positivité sur F.
 Je le crois vrai si μ_o est défini par une union croissante et si ∞ est assez grand. C'est à écrire quelque part.
 
@@ -104,13 +114,13 @@ L'instance de départ est exacte, donc la correction ne dépend pas de la polari
 
 ### Relations entre les ordinaux d'un schéma
 <!-- src/kernel/typing.ml | and get_relat  : ordi array -> (int * int) list = | !l -->
-[`src/kernel/typing.ml`, lines 1674 to 1690](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1674-L1690)
+[`src/kernel/typing.ml`, lines 1676 to 1692](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1676-L1692)
 Donne les o_i < o_j supposés dans la preuve du schéma ; ils ne sont pas revérifiés au premier usage.
 Le cas `Succ` donnerait la relation à l'envers (o+1 < o). Je crois qu'il n'arrive jamais : à supprimer ou à justifier.
 
 ### Usage d'une hypothèse d'induction
 <!-- src/kernel/typing.ml | (* Check positivity of ordinals. *) | Sub_Ind(ih) -->
-[`src/kernel/typing.ml`, lines 1451 to 1463](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1451-L1463)
+[`src/kernel/typing.ml`, lines 1453 to 1465](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1453-L1465)
 TOPLAS, définitions 4.4 et 4.6 : positivité et ordre des ordinaux de l'instance, puis arête du graphe d'appels.
 À vérifier : les variables d'ordinal encore libres ici, qui sont choisies plus tard par `build_matrix`.
 
@@ -118,13 +128,13 @@ TOPLAS, définitions 4.4 et 4.6 : positivité et ordre des ordinaux de l'instanc
 
 ### Quand la terminaison n'est pas vérifiée
 <!-- src/kernel/typing.ml | and has_loop : prop -> bool = | in fn c -->
-[`src/kernel/typing.ml`, lines 1599 to 1612](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1599-L1612)
+[`src/kernel/typing.ml`, lines 1601 to 1614](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1601-L1614)
 Si une flèche du résultat a l'effet `Loop`, aucun appel récursif fait sous `Loop` n'entre dans le graphe.
 Mes essais avec une flèche totale devant une flèche `⇏` ont été refusés, comme il faut.
 
 ### Preuve de sous-typage donnée par l'utilisateur
 <!-- src/kernel/typing.ml | | Univ(V,f) -> | ([],[],[],v,a1,a2) -->
-[`src/kernel/typing.ml`, lines 1563 to 1576](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1563-L1576)
+[`src/kernel/typing.ml`, lines 1565 to 1578](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L1565-L1578)
 L'effet `eff` de la flèche n'est pas regardé : une « preuve » qui boucle suffirait.
 Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acceptée. Un test `Effect.know_sub eff []` coûterait une ligne.
 
@@ -138,7 +148,7 @@ Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acc
 
 ### Mot-clé `axiom`
 <!-- src/kernel/typing.ml | | Hint({elt = Axiom; _},u) -> | let (_,_,r) = type_term ctx u (strip c) in r -->
-[`src/kernel/typing.ml`, lines 2539 to 2545](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2539-L2545)
+[`src/kernel/typing.ml`, lines 2551 to 2557](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2551-L2557)
 Admet toute équation du type, y compris une hypothèse d'appartenance t∈a, qui n'est pas qu'une équation.
 Question : l’utilisateur peut-il savoir qu’un théorème dépend d’un axiome ? Je n’ai pas cherché.
 

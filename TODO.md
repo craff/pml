@@ -50,7 +50,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 - [ ] The other systems: the programs run on Windows (tested with Wine), macOS and FreeBSD, and can be compiled from
       Linux. To do: read the continuous integration on the real systems, then PML itself on Windows.
-- [ ] **Waits for an answer** (PROJECT.md, section 1): an effect for the results that are unknown, for the clock and for C.
+- [x] An effect for the results that are unknown, for the clock and for C (#165).
 - [ ] Name a C function in a PML file and call it, without stubs. clang gives its type from the header.
 - [ ] The first example: read a file, on Unix, then on Windows.
 - [ ] A definition that depends on the system.
@@ -99,19 +99,14 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 ## 7. Language and runtime
 
-- [ ] **Waits for an answer: the last known proof of false**, with `delim` (PROJECT.md, before section 1).
-- [ ] The compiler is quadratic: 3 300 lines need 13 s, 6 600 lines 70 s, and 13 200 lines more than 4 minutes, without LLVM.
-      Each construction of a list or of a number reaches all the uses of this type (`Flow.users`): 9 million pairs for
-      6 600 lines. Needed before the bootstrap. To check a program without proofs is linear: 23 000 lines in 14 s.
-
+- [ ] The scale of the compiler (#163): 13 200 lines in 23 s without LLVM. The reuse of the blocks (`temporal.ml`) is still
+      quadratic. To check a program without proofs is linear: 23 000 lines in 14 s.
 - [ ] Every change of the syntax is used everywhere in `lib` and `examples`, not only in new files.
 - [ ] A local `open answer` does not use an equation learned before: `m ≡ answer {}` does not give `m ≡ 42`.
 - [ ] Overloaded infix symbols, chosen by typing.
 - [ ] Implicit arguments, in general: the hypotheses that are only proofs (`{}`), and the dictionaries that are
       found from the types (`indexes⟨i⟩`). See PROJECT.md, section 12.
-- [ ] **Waits for an answer**: `finally`. `try … with …` is written (#158). An error that goes to an outer `try` jumps over
-      the inner `finally`: must it be executed? Then a continuation has to know the ones it crosses. And if a continuation
-      that is saved inside is used again later, `finally` is executed twice: refused, or accepted?
+- [ ] `finally`: if a continuation that is saved inside is used again later, the end is executed twice. Refuse it?
 - [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today.
 - [ ] `use lib.array` instead of `include lib.array`, at the top level only. Both are accepted at first: the change of
       all the files waits for the pull requests to be merged.

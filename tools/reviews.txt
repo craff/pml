@@ -24,3 +24,9 @@
 135 | look | Parts of arrays for all the types of indexes: the axioms were read with empty sides, full ranges and signed bounds, without contradiction. Look at the new use of `eq_expr ~strict:false` in the subtyping rule of arrays (typing.ml).
 159 | look | the kernel forgot a condition on a unification variable, which proved false without any axiom. 24 lines are removed; do you remember why they were there (issue #48)?
 162 | look | three more proofs of false, with recursive types at the left of an arrow. Read `eq_body` (compare.ml), the 4 `Variance.monotone` (typing.ml), then `analyse` (variance.ml).
+164 | look | the last known proof of false. Three lemmas of examples/cantor_diagonal.pml are removed: they need the hole.
+166 | ok | one character: `==` instead of `!=`, constraints between effects were forgotten.
+165 | look | new syntax: the sign `?` after an arrow. Say if you like it.
+167 | look | `try … with … finally …`: read the limits in the text of the PR.
+163 | ok | the compiler is no longer quadratic, the code is the same.
+168 | ok | only a test, except one edge in the flow graph.

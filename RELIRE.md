@@ -38,8 +38,8 @@ De F(X) ⊂ G(X), on ne tire μF ⊂ μG que si G est croissant. Est-ce bien le 
 les règles sont correctes, sauf celles qui sont corrigées par #162, et `delim` (question ouverte dans `PROJECT.md`).
 
 ### Le contexte de `delim` (#164)
-<!-- src/kernel/pure.ml | | VWit(w)     -> if vars && todo e then (let (_,a,_) = !(w.valu) in iter a) | | SWit(w)     -> raise Exit -->
-[`src/kernel/pure.ml`, lines 98 to 99](https://github.com/craff/pml/blob/latest/src/kernel/pure.ml#L98-L99)
+<!-- src/kernel/pure.ml | let pure : type a. ?vars:bool -> a ex loc -> bool = | try iter e; true with Exit -> false -->
+[`src/kernel/pure.ml`, lines 15 to 108](https://github.com/craff/pml/blob/latest/src/kernel/pure.ml#L15-L108)
 Les variables libres sont les témoins qui restent dans le terme. Est-ce que toutes les variables du contexte y sont ?
 
 ### L'effet non déterministe (#165)

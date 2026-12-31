@@ -70,7 +70,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
 - [x] A limit for a whole header (#208).
 - [x] PMLHttp: dates, 304 and directories (#207), parts of files (#211), bodies of the requests (#212).
-- [ ] PMLHttp: several threads, `Transfer-Encoding: chunked`, a limit for a body that comes slowly.
+- [x] PMLHttp: several threads (#213).
+- [ ] PMLHttp: stop the server, with a test of several threads; the answers that are late with wine.
+- [ ] PMLHttp: `Transfer-Encoding: chunked`, a limit for a body that comes slowly.
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.

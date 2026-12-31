@@ -77,3 +77,4 @@
 210 | ok | the same dates as Python for 5000 values.
 211 | look | `part_of`: its type says that the part is in the file.
 212 | look | two sizes in a request are refused; the body is in memory, at most `max_body`.
+213 | look | `worker` in `lib/http_server.pml`: a scheduler inside `parallel`, under `delim`.

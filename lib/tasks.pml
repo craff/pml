@@ -7,6 +7,8 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.uint64_rec
 include lib.int32
+include lib.int64
+include lib.option
 include lib.uint8
 include lib.array
 include lib.string
@@ -14,6 +16,7 @@ include lib.error
 include lib.file
 include lib.socket
 include lib.poll
+include lib.time
 include lib.buckets
 include lib.scheduler
 
@@ -21,14 +24,13 @@ val number_of : uint64 ⇒ side ⇒ uint64 = fun who side {
   case side { Receive → 2u64 * who | Send → 2u64 * who + 1u64 } }
 val event_number : event ⇒ uint64 = fun e { number_of e.who e.side }
 
-// The functions that stop a task. The result contains the new scheduler.
-type awaited = { out : out ; closed : bool }
-val await : out → uint64 → side →ꜝ awaited = fun out who side {
+// The functions that stop a task. The result contains the new scheduler. [await] stops at the time [until].
+type awaited = { out : out ; reason : reason }
+val await : out → uint64 → side → uint64 →ꜝ awaited = fun out who side until {
   save k {
-    let rest : task = fun o { restore k { out = o, closed = false } };
-    let closed : task = fun o { restore k { out = o, closed = true } };
-    out Wait[{ number = number_of who side, waiter = { rest = rest, closed = closed } }];
-    { out = out, closed = true } } }
+    let rest : reason → task = fun r o { restore k { out = o, reason = r } };
+    out Wait[{ number = number_of who side, waiter = { rest = rest, until = until } }];
+    { out = out, reason = Closed } } }
 val fork : out → task →ꜝ out = fun out t {
   save k { out Fork[{ task = t, rest = fun o { restore k o } }]; out } }
 val wake_closed : out → uint64 →ꜝ out = fun out who {
@@ -36,12 +38,18 @@ val wake_closed : out → uint64 →ꜝ out = fun out who {
 
 val start : task →ꜝ step = fun t { save k { t (fun s { restore k s }); Done } }
 
-// Wait for the system. The result contains a number that a task waits for: then a task is ready, by [awaited_ready].
+// Wait for the system until the time [w.soon]. The result contains a number that a task waits for: then a task is ready,
+// by [awaited_ready]. Or it is empty, and it is time to resume the tasks that are late.
 // That this function ends when a socket is ready comes from the functions of C: see [c_expect] in lib/poll.pml.
 type some_awaited⟨w:τ⟩ = ∃l, l∈(list⟨uint64⟩ | is_awaited l w ≡ true)
-val rec wait_for : ∀o, sized64⟨o⟩ ⇒ poll ⇒ ∀w∈state, fails⟨io_error⟩ →ꜝ some_awaited⟨w⟩ = fun k p w fail {
-  let es = wait p -1i32 fail; let l = map event_number es;
-  if is_awaited l w { l } else { case k { 0u64 → fail { code = 0i32 } | k + 1u64 → wait_for k p w fail } } }
+val delay : uint64 ⇒ uint64 ⇒ int32 = fun now until {
+  if until =? never { -1i32 } else { if until ≤ now { 0i32 } else {
+  let d = until - now; if d < 1000000u64 { i32_of_i64 (i64_of_u64 d) } else { 1000000i32 } } } }
+val rec wait_for : ∀o, sized64⟨o⟩ ⇒ poll ⇒ ∀w∈state, fails⟨io_error⟩ →ꜝ option⟨some_awaited⟨w⟩⟩ = fun k p w fail {
+  let t = now {};
+  if w.soon ≤ t { None } else {
+    let es = wait p (delay t w.soon) fail; let l = map event_number es;
+    if is_awaited l w { some l } else { case k { 0u64 → fail { code = 0i32 } | k + 1u64 → wait_for k p w fail } } } }
 
 // Execute all the tasks until they are finished, with at most [k] steps.
 val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error⟩ →ꜝ {} = fun k p w fail {
@@ -53,9 +61,11 @@ val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → fails⟨io_error�
           let s = start t; run_from k p (next s { w with ready }) fail
         [] →
           if is_empty w.waiting { {} } else {
-          let l = wait_for (sized 18446744073709551615u64) p w fail; run_from k p (wake_all false l w) fail } } } }
+            case wait_for (sized 18446744073709551615u64) p w fail {
+              Some[l] → run_from k p (wake_all Number l w) fail
+              None    → let t = now {}; run_from k p (expire t w) fail } } } } }
 val run : poll ⇒ task → fails⟨io_error⟩ →ꜝ {} = fun p t fail {
-  run_from (sized 18446744073709551615u64) p { ready = t :: [], waiting = empty } fail }
+  run_from (sized 18446744073709551615u64) p (start_state t) fail }
 
 //// Input and output /////////////////////////////////////////////////////////
 
@@ -63,19 +73,33 @@ val run : poll ⇒ task → fails⟨io_error⟩ →ꜝ {} = fun p t fail {
 type task_error = { error : io_error ; out : out }
 #if windows
 val closed_error : io_error = { code = 10038i32 }
+val late_error : io_error = { code = 10060i32 }
+#elif linux
+val closed_error : io_error = { code = 9i32 }
+val late_error : io_error = { code = 110i32 }
 #else
 val closed_error : io_error = { code = 9i32 }
+val late_error : io_error = { code = 60i32 }
 #endif
 
-type connection = { poll : poll ; socket : socket ; who : uint64 }
+// A task waits at most [patience] milliseconds for this connection, or about one second more. It waits for ever with
+// [never].
+type connection = { poll : poll ; socket : socket ; who : uint64 ; patience : uint64 }
 val new_connection : poll ⇒ socket ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ connection = fun p s who fail {
-  watch p s who fail; { poll = p, socket = s, who = who } }
+  watch p s who fail; { poll = p, socket = s, who = who, patience = never } }
+
+// Whole seconds, so that the scheduler looks at the time at most once each second.
+val limit : uint64 ⇒ꜝ uint64 = fun patience {
+  if patience =? never { never } else { ((now {} + patience) / 1000u64 + 1u64) * 1000u64 } }
 
 // Wait until this side of the socket is ready.
 val ready : out → connection → side → fails⟨task_error⟩ →ꜝ out = fun out c side fail {
   expect c.poll c.socket c.who side (fun e { fail { error = e, out = out } });
-  let r = await out c.who side;
-  if r.closed { fail { error = closed_error, out = r.out } } else { r.out } }
+  let r = await out c.who side (limit c.patience);
+  case r.reason {
+    Came   → r.out
+    Closed → fail { error = closed_error, out = r.out }
+    Late   → fail { error = late_error, out = r.out } } }
 
 // The tasks that wait for this connection get an error.
 val close_connection : out → connection →ꜝ out = fun out c { close_socket c.socket; wake_closed out c.who }

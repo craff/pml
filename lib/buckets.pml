@@ -52,6 +52,14 @@ val rec find : ∀a, buckets⟨a⟩ ⇒ uint64 ⇒ uint64 ⇒ list⟨a⟩ = fun 
     Leaf[l] → leaf_find l n
     Node[t] → if is_even n d { find t.even (d + 1u64) n } else { find t.odd (d + 1u64) n } } }
 
+// All the numbers with their values.
+val rec fold_leaf : ∀a b, (b ⇒ uint64 ⇒ list⟨a⟩ ⇒ b) ⇒ b ⇒ list⟨bucket⟨a⟩⟩ ⇒ b = fun f acc l {
+  case l { [] → acc | b :: l → fold_leaf f (f acc b.key b.data) l } }
+val rec fold_buckets : ∀a b, (b ⇒ uint64 ⇒ list⟨a⟩ ⇒ b) ⇒ b ⇒ buckets⟨a⟩ ⇒ b = fun f acc t {
+  case t {
+    Leaf[l] → fold_leaf f acc l
+    Node[t] → let acc = fold_buckets f acc t.even; fold_buckets f acc t.odd } }
+
 // What remains without the values of [n].
 val rec leaf_remove : ∀a, list⟨bucket⟨a⟩⟩ ⇒ uint64 ⇒ list⟨bucket⟨a⟩⟩ = fun l n {
   case l { [] → [] | b :: l → if b.key =? n { leaf_remove l n } else { b :: leaf_remove l n } } }

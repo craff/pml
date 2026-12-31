@@ -1,4 +1,5 @@
-// A server for HTTP/1.1, with one thread and one task for each client.
+// A server for HTTP/1.1, with one thread and one task for each client. The pages and the files that it gives are
+// chosen by a function on the requests.
 include lib.bool
 include lib.option
 include lib.list
@@ -7,6 +8,7 @@ include lib.uint64_order
 include lib.uint64_rec
 include lib.uint8
 include lib.uint16
+include lib.int32
 include lib.array
 include lib.string
 include lib.chars
@@ -46,27 +48,60 @@ val rec read_header : ∀o, sized64⟨o⟩ ⇒ out → connection → input → 
                     { text = concat (text i.text i.first i.last :: text r.buffer 0u64 r.count :: []), first = 0u64, last = n + r.count } };
                 read_header k r.out c all (if n < 3u64 { 0u64 } else { n - 3u64 }) fail } } } } }
 
-val answer : out → connection → bool → bool → response → fails⟨task_error⟩ →ꜝ out = fun out c only keep r fail {
+val send_page : out → connection → bool → bool → response → fails⟨task_error⟩ →ꜝ out = fun out c only keep r fail {
   let s = write_response only keep r; let n = length s; use leq_refl64 n; send_all out c s n {} fail }
 
+// Send [n] bytes of a file. If it has less of them, the connection must be closed: the client waits for the others.
+val rec send_file : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun k out c f n fail {
+  if n =? 0u64 { out } else {
+    let t : str = array_make 0u64 (if n < 65536u64 { n - 1u64 } else { 65535u64 }) 0u8; let size = length t; use whole_room t;
+    let r = read f t 0u64 size {} (fun e { fail { error = e, out = out } });
+    let u = r.buffer; let m : uint64 = if r.count < n { r.count } else { n };
+    let stop : io_error = { code = 0i32 };
+    if m =? 0u64 { fail { error = stop, out = out } } else {
+      case k {
+        0u64     → fail { error = stop, out = out }
+        k + 1u64 →
+          if m ≤ length u { let out = send_all out c u m {} fail; send_file k out c f (n - m) fail }
+          else { fail { error = stop, out = out } } } } } }
+
+val respond : out → connection → request → answer → fails⟨task_error⟩ →ꜝ out = fun out c q a fail {
+  case a {
+    Page[r] → send_page out c q.only_header q.keep r fail
+    File[a] →
+      let opened = catch_io (fun fail { some (open_read (concat (a.root :: a.path :: [])) fail) }) (fun e { None });
+      case opened {
+        None    → send_page out c q.only_header q.keep (error_page 404u64) fail
+        Some[f] →
+          let close_and_fail : fails⟨task_error⟩ = fun e { close_file f; fail e };
+          let size = catch_io (fun fail { some (file_size f fail) }) (fun e { None });
+          let out =
+            case size {
+              None    → send_page out c q.only_header q.keep (error_page 404u64) close_and_fail
+              Some[n] →
+                let h = write_header q.keep 200u64 (kind_of a.path) n; let l = length h; use leq_refl64 l;
+                let out = send_all out c h l {} close_and_fail;
+                if q.only_header { out } else { send_file (sized 18446744073709551615u64) out c f n close_and_fail } };
+          close_file f; out } } }
+
 // The requests of a client, until it closes the connection.
-val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → (request ⇒ response) → input → fails⟨task_error⟩ →ꜝ out =
+val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → (request ⇒ answer) → input → fails⟨task_error⟩ →ꜝ out =
   fun k out c handler i fail {
     case k {
       0u64     → out
       k + 1u64 →
         case read_header (sized (max_header + 1u64)) out c i i.first fail {
           End[out]  → out
-          Long[out] → answer out c false false (error_page 431u64) fail
+          Long[out] → send_page out c false false (error_page 431u64) fail
           Header[h] →
             let i = h.input;
             case parse i.text i.first h.stop {
-              Refused[s] → answer h.out c false false (error_page s) fail
+              Refused[s] → send_page h.out c false false (error_page s) fail
               Request[q] →
-                let out = answer h.out c q.only_header q.keep (handler q) fail;
+                let out = respond h.out c q (handler q) fail;
                 if q.keep { serve_client k out c handler { i with first = h.stop } fail } else { out } } } } }
 
-val client_task : connection ⇒ (request ⇒ response) ⇒ task = fun c handler {
+val client_task : connection ⇒ (request ⇒ answer) ⇒ task = fun c handler {
   fun out {
     let none : input = { text = "", first = 0u64, last = 0u64 };
     let out = catch_io (fun fail { serve_client (sized 18446744073709551615u64) out c handler none fail }) (fun e { e.out });
@@ -74,7 +109,7 @@ val client_task : connection ⇒ (request ⇒ response) ⇒ task = fun c handler
 
 // Accept the clients, at most [k]. The number of the first one is [who]. An error is the one of a client, or there
 // are too many of them: the other ones go on.
-val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ response) → fails⟨task_error⟩ →ꜝ out =
+val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → fails⟨task_error⟩ →ꜝ out =
   fun k out l who handler fail {
     case k {
       0u64     → out
@@ -89,7 +124,7 @@ val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → 
               Some[c] → let out = fork out (client_task c handler); serve_from k out l (who + 1u64) handler fail } } } }
 
 // The port 0 is chosen by the system: [started] receives the port, before the first client.
-val serve : address ⇒ uint64 ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ response) ⇒ fails⟨io_error⟩ →ꜝ {} = fun a clients started handler fail {
+val serve : address ⇒ uint64 ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} = fun a clients started handler fail {
   let p = new_poll fail; let s = listen a fail; started (port_of s fail);
   let l = new_connection p s 0u64 fail;
   run p (fun out {

@@ -226,10 +226,6 @@ val round : format ⇒ uint64 ⇒ int64 ⇒ bool ⇒ uint64 = fun f m e more {
 
 type digits = { found : bool ; exp : int64 ; rest : chars }
 
-val value : char ⇒ uint64 = fun c {
-  if is_digit c { u8_to_u64 c - 48u64 } else {
-    if char_between 'a' 'f' (lowercase c) { u8_to_u64 (lowercase c) - 87u64 } else { 99u64 } }
-}
 
 // Decimal digits, with maybe one point: the number is n * 10^exp.
 val rec #loop read_digits : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ bignat
@@ -237,8 +233,8 @@ val rec #loop read_digits : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ bignat
   case l {
     []      → { n = n, d = { found = found, exp = e, rest = [] } }
     c :: l1 →
-      if value c < 10u64 {
-        read_digits l1 point true (if point { e -ᵢ₆₄ 1i64 } else { e }) (big_mul_add n 10u64 (value c))
+      if digit_value c < 10u64 {
+        read_digits l1 point true (if point { e -ᵢ₆₄ 1i64 } else { e }) (big_mul_add n 10u64 (digit_value c))
       } else { if c =?₈ '.' && not point { read_digits l1 true found e n }
       else { { n = n, d = { found = found, exp = e, rest = l } } } }
   }
@@ -250,10 +246,10 @@ val rec #loop read_hexa : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ uint64 ⇒ bool
   case l {
     []      → { n = n, more = more, d = { found = found, exp = e, rest = [] } }
     c :: l1 →
-      if value c < 16u64 {
+      if digit_value c < 16u64 {
         let full = 0u64 < u64_shr n 56u64;
-        let n1 = if full { n } else { n * 16u64 + value c };
-        let more1 : bool = if full { if value c =? 0u64 { more } else { true } } else { more };
+        let n1 = if full { n } else { n * 16u64 + digit_value c };
+        let more1 : bool = if full { if digit_value c =? 0u64 { more } else { true } } else { more };
         let e1 = e +ᵢ₆₄ (if full { 4i64 } else { 0i64 }) -ᵢ₆₄ (if point { 4i64 } else { 0i64 });
         read_hexa l1 point true e1 n1 more1
       } else { if c =?₈ '.' && not point { read_hexa l1 true found e n more }
@@ -264,9 +260,9 @@ val rec #loop read_hexa : chars ⇒ bool ⇒ bool ⇒ int64 ⇒ uint64 ⇒ bool
 val rec #loop read_int : chars ⇒ bool ⇒ int64 ⇒ option⟨int64⟩ = fun l found n {
   case l {
     []     → if found { Some[n] } else { None }
-    c :: l → if value c < 10u64 {
+    c :: l → if digit_value c < 10u64 {
         // larger exponents give the same result
-        read_int l true (if n <ᵢ₆₄ 1000000000i64 { n *ᵢ₆₄ 10i64 +ᵢ₆₄ to_signed (value c) } else { n })
+        read_int l true (if n <ᵢ₆₄ 1000000000i64 { n *ᵢ₆₄ 10i64 +ᵢ₆₄ to_signed (digit_value c) } else { n })
       } else { None }
   }
 }

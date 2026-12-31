@@ -46,6 +46,8 @@ val concat : list⟨str⟩ ⇒ str = fun l {
   let n = total_length l;
   if n =? 0u64 { "" } else { put_all (array_make 0u64 (n - 1u64) ' ') 0u64 l } }
 
+val at : str ⇒ uint64 ⇒ char = fun t i { if inside t i { array_get t i } else { 0u8 } }
+
 //// Numbers /////////////////////////////////////////////////////////////////
 
 val digit : uint64 ⇒ char = fun d { u8_of_u64 (if d < 10u64 { d + 48u64 } else { d + 87u64 }) }
@@ -60,3 +62,8 @@ val rec decimal_from : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ chars ⇒ chars = fun
 }
 
 val decimal : uint64 ⇒ str = fun n { of_chars (decimal_from (sized 20u64) n []) }
+// The value of a digit in hexadecimal, or 99.
+val digit_value : char ⇒ uint64 = fun c {
+  if is_digit c { u8_to_u64 c - 48u64 } else {
+    if char_between 'a' 'f' (lowercase c) { u8_to_u64 (lowercase c) - 87u64 } else { 99u64 } }
+}

@@ -5,7 +5,7 @@ let changed = Condition.create ()
 let tasks = ref []
 let stopped = ref false
 
-let fork f =
+let fork_task f =
   let result = ref None in
   let task () =
     let x = f () in
@@ -18,7 +18,8 @@ let fork f =
   tasks := task :: !tasks;
   Condition.signal changed;
   Mutex.unlock mutex;
-  result
+  (task, result)
+let fork f = snd (fork_task f)
 
 (* Run tasks until [finished ()]. *)
 let work finished =
@@ -34,6 +35,18 @@ let work finished =
 
 let join result =
   work (fun () -> Option.is_some !result);
+  Option.get !result
+
+(* The same for a result of [fork_task], but only its task is run by this thread: another one could need the task
+   that waits. *)
+let join_only (task, result) =
+  Mutex.lock mutex;
+  if List.memq task !tasks then begin
+    tasks := List.filter (fun t -> t != task) !tasks;
+    Mutex.unlock mutex; task (); Mutex.lock mutex
+  end;
+  while Option.is_none !result do Condition.wait changed mutex done;
+  Mutex.unlock mutex;
   Option.get !result
 
 (* The same as [Array.init], with a task for [size] elements. *)

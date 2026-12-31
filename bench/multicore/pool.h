@@ -37,6 +37,22 @@ static void work(int *finished) {
   pthread_mutex_unlock(&mutex);
 }
 static void join_task(task *t) { work(&t->done); }
+// The same, but only t is run by this thread: another task could need the one that waits.
+__attribute__((unused)) static void join_only(task *t) {
+  pthread_mutex_lock(&mutex);
+  task **p = &tasks;
+  while (*p && *p != t) p = &(*p)->next;
+  if (*p) {
+    *p = t->next;
+    pthread_mutex_unlock(&mutex);
+    t->run(t);
+    pthread_mutex_lock(&mutex);
+    t->done = 1;
+    pthread_cond_broadcast(&changed);
+  }
+  while (!t->done) pthread_cond_wait(&changed, &mutex);
+  pthread_mutex_unlock(&mutex);
+}
 
 // Compute f(0), ..., f(n - 1), with a task for size of them.
 typedef struct { task t; int first, last; void (*f)(int); } block_task;

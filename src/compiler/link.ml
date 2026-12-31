@@ -303,7 +303,8 @@ let link externs src exe =
     begin
       let write name code = let ch = open_out (file name) in output_string ch code; close_out ch in
       write "c.cpp" (C_stubs.check externs);
-      if Sys.command (Printf.sprintf "%s -std=c++14 -nostdinc++ -fsyntax-only %s" clang (q (file "c.cpp"))) <> 0 then
+      if Sys.command (Printf.sprintf "%s -std=c++14 -nostdinc++ %s -fsyntax-only %s" clang
+                        "-Werror=conversion -Werror=sign-conversion" (q (file "c.cpp"))) <> 0 then
         (Output.err_msg "The types of these functions of C are not the ones of the program."; exit 1);
       write "c.c" (C_stubs.code externs);
       run "%s %s -Xclang -disable-llvm-passes -fno-pic -emit-llvm -S %s -o %s" clang !level

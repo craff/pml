@@ -111,7 +111,13 @@ extern "stdio.h"  val close_file : file ⇒ꜝ int32 = fclose
 ```
 
 - When the program is compiled, clang checks that this type is the one of the header. The arguments of type `{}`, and
-  the proofs, are not given to C. A string after `=` is an expression of C without arguments.
+  the proofs, are not given to C.
+- A string after `=` is an expression of C, which can use the names of the arguments. It is also checked by clang, which
+  refuses the implicit conversions that lose something:
+
+  ```
+  extern "string.h" val length_from : ∀t∈array⟨uint64,uint8⟩, ∀p∈uint64, uint64 = "strlen(t + p)"
+  ```
 - The program knows nothing on the values of a type of C, such as `file`: they are only given by C, and given to C.
 - With `⇒`, the function always gives the same result for the same arguments: this is an axiom, listed by `--axioms`. It
   is refused for the floating point results, whose last bits depend on the library.

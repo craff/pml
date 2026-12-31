@@ -70,3 +70,4 @@
 203 | look | the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
 204 | look | two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
 205 | look | the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
+206 | look | `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.

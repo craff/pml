@@ -149,7 +149,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 141 | [#202](https://github.com/craff/pml/pull/202) | ✅ merge | « if a || b » accepté sans annotation | `lib/ipv6` (#201) | +8 −1 |
 | 142 | [#203](https://github.com/craff/pml/pull/203) | 👀 look first | PMLHttp : la première page | `lib/or-in-if` (#202) | +445 −49 |
 | 143 | [#204](https://github.com/craff/pml/pull/204) | 👀 look first | Tableaux modifiés par C : refus à tort après catch_io | `lib/http` (#203) | +3 −2 |
-| 144 | [#205](https://github.com/craff/pml/pull/205) | 👀 look first | PMLHttp : fichiers statiques, sans sortir du répertoire (prouvé) | `fix/array-shapes` (#204) | +201 −29 |
+| 144 | [#205](https://github.com/craff/pml/pull/205) | 👀 look first | PMLHttp : fichiers statiques, sans sortir du répertoire (prouvé) | `fix/array-shapes` (#204) | +200 −29 |
+| 145 | [#206](https://github.com/craff/pml/pull/206) | 👀 look first | Tâches : une limite au temps d'attente | `lib/http-files` (#205) | +197 −83 |
 
 ## Reviews
 
@@ -212,6 +213,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#203** 👀 look first: the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
 - **#204** 👀 look first: two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
 - **#205** 👀 look first: the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
+- **#206** 👀 look first: `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 
 ## Branches to delete
 

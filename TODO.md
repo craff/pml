@@ -66,7 +66,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `catch_io` is needed in a task, because the result of `try` cannot contain a continuation.
 - [x] PMLHttp: one page from the memory (#203), 50000 requests per second with one thread, nginx has about 3 times more.
 - [x] PMLHttp: files, and a proof that no name leaves the directory (#205).
-- [ ] PMLHttp: a time limit for a client that sends nothing, the body of requests, the date and 304, ranges, `/a` to `/a/`, several threads.
+- [x] A limit to the time that a task waits, and for a client that sends nothing (#206).
+- [ ] A limit for a whole header: a client may send one byte every 29 seconds.
+- [ ] PMLHttp: the body of requests, the date and 304, ranges, `/a` to `/a/`, several threads.
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte.

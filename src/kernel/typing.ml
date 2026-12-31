@@ -2564,7 +2564,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          | _                         -> List.map (fun _ -> mach) vs
        in
        Typ_Oper(p, List.map2 (type_valu ctx) vs types)
-    | Hint({elt = Trust deterministic; _},u) when ctx.flow = None ->
+    | Hint({elt = Trust deterministic; _},u) when ctx.flow_only = None ->
        if not deterministic && not Effect.(present NonDet ctx.totality) then
          type_error (E(T,t)) c (Illegal_effect NonDet);
        flow_later ctx (fun () -> flow_term ctx u c);

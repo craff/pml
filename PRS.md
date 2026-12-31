@@ -128,8 +128,13 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 120 | [#168](https://github.com/craff/pml/pull/168) | ✅ merge | Compare the flow graph with the evaluation in the CI | `syntax/finally` (#167) | +39 −15 |
 | 121 | [#169](https://github.com/craff/pml/pull/169) | ✅ merge | Small fields: a field of the same name in another record may be large | `compiler/check-flow` (#168) | +26 −1 |
 | 122 | [#170](https://github.com/craff/pml/pull/170) | 👀 look first | Patterns inside patterns in lib and examples | `fix/small-fields` (#169) | +446 −520 |
-| 123 | [#171](https://github.com/craff/pml/pull/171) | 👀 look first | Call functions of C: numbers | `lib/patterns` (#170) | +389 −46 |
+| 123 | [#171](https://github.com/craff/pml/pull/171) | 👀 look first | Call functions of C: numbers | `lib/patterns` (#170) | +390 −47 |
 | 124 | [#172](https://github.com/craff/pml/pull/172) | ✅ merge | Opaque types of C, and definitions that depend on the system | `runtime/c-functions` (#171) | +213 −19 |
+| 125 | [#173](https://github.com/craff/pml/pull/173) | ✅ merge | Arrays given to C | `runtime/c-types` (#172) | +290 −68 |
+| 126 | [#174](https://github.com/craff/pml/pull/174) | ✅ merge | Compilateur : {} là où le flow n'a que des nombres | `runtime/c-arrays` (#173) | +37 −1 |
+| 127 | [#175](https://github.com/craff/pml/pull/175) | 👀 look first | try sans lib/error.pml, et avec tous les effets | `fix/unit-result` (#174) | +27 −4 |
+| 128 | [#176](https://github.com/craff/pml/pull/176) | ✅ merge | Expressions de C avec les noms des arguments | `fix/try-types` (#175) | +59 −16 |
+| 129 | [#177](https://github.com/craff/pml/pull/177) | 👀 look first | lib/file.pml : lire et écrire des fichiers | `runtime/c-expressions` (#176) | +192 −7 |
 
 ## Reviews
 
@@ -173,6 +178,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#170** 👀 look first: only style in lib, but read `patterns.ml`: a variable could take the place of another one.
 - **#171** 👀 look first: functions of C. Read the two lines of `typing.ml`: a value is a strong argument.
 - **#172** ✅ merge: opaque types and `#if`: nothing in the kernel, except a new field in the kinds of numbers.
+- **#173** ✅ merge: arrays given to C: an array that C changes must be in the result.
+- **#174** ✅ merge: a program could crash: {} returned by a function that has the convention of the numbers. Only `give` in lower.ml.
+- **#175** 👀 look first: `try` without lib/error.pml. Three lines in `typing.ml`: an argument written as a goal becomes an unknown type.
+- **#176** ✅ merge: expressions of C with the names of the arguments.
+- **#177** 👀 look first: `lib/file.pml`: the names, and the types of the functions of C, which are axioms.
 
 ## Branches to delete
 

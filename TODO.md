@@ -52,8 +52,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       Linux. To do: read the continuous integration on the real systems, then PML itself on Windows.
 - [x] An effect for the results that are unknown, for the clock and for C (#165).
 - [x] Name a C function in a PML file and call it, without stubs (#171: numbers, #172: opaque types).
-- [ ] Arrays given to C: only read, or changed in place. Then strings.
-- [ ] The first example: read a file, on Unix, then on Windows.
+- [x] Arrays given to C, only read or changed in place (#173), and expressions of C (#176).
+- [x] Files (#177), on Unix and on Windows. To do: append, seek, standard input and output, directories.
 - [x] A definition that depends on the system: `#if` (#172).
 - [ ] Sockets, with one interface for Linux, macOS, FreeBSD and Windows from the beginning: `epoll`, `kqueue`,
       completion ports.
@@ -111,6 +111,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Names of another file without `include`: `lib.uint8.u8_leq` gives "Unbound variable lib" today.
 - [ ] `use lib.array` instead of `include lib.array`, at the top level only. Both are accepted at first: the change of
       all the files waits for the pull requests to be merged.
+- [ ] The type of the elements of `array_make 0u64 9u64 0u64` is `0u64 ∈ uint64`: `array_update` is then refused with
+      another number, if the array has no type. See `both` in `tests/compute/update_error.pml`.
+- [ ] `try` in a function `→`, without a `try` or a `save` around: "Useless delim".
 - [ ] Small syntax: `else if`, a copy of a record with another field, `¬ p`, `{} | p | q | r`, `5` for `5u64`.
 - [ ] Fewer reserved words: where does each of them appear, and which ones can be ordinary names (`young` already is)?
 - [ ] Read again the multi-thread part of the runtime.

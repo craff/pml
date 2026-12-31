@@ -39,3 +39,8 @@
 170 | look | only style in lib, but read `patterns.ml`: a variable could take the place of another one.
 171 | look | functions of C. Read the two lines of `typing.ml`: a value is a strong argument.
 172 | ok | opaque types and `#if`: nothing in the kernel, except a new field in the kinds of numbers.
+173 | ok | arrays given to C: an array that C changes must be in the result.
+174 | ok | a program could crash: {} returned by a function that has the convention of the numbers. Only `give` in lower.ml.
+175 | look | `try` without lib/error.pml. Three lines in `typing.ml`: an argument written as a goal becomes an unknown type.
+176 | ok | expressions of C with the names of the arguments.
+177 | look | `lib/file.pml`: the names, and the types of the functions of C, which are axioms.

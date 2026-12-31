@@ -14,7 +14,7 @@ Quand un endroit est relu, dis-le moi : je l'enlève d'ici.
 [`src/kernel/compare.ml`, lines 353 to 355](https://github.com/craff/pml/blob/latest/src/kernel/compare.ml#L353-L355)
 ### Typage de `check u for t` et de `delim`
 <!-- src/kernel/typing.ml | (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *) | Typ_Delm(p) -->
-[`src/kernel/typing.ml`, lines 2497 to 2518](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2497-L2518)
+[`src/kernel/typing.ml`, lines 2504 to 2525](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2504-L2525)
 `u` doit être total. Relire aussi la condition de pureté de `delim`, absente de la thèse.
 
 ### `try_eval` dans le pool
@@ -44,7 +44,7 @@ Les variables libres sont les témoins qui restent dans le terme. Est-ce que tou
 
 ### L'effet non déterministe (#165)
 <!-- src/kernel/typing.ml | let strong = Effect.(not (know_present NonDet ctx_u.totality) | && absent NonDet ctx_u.totality) in -->
-[`src/kernel/typing.ml`, lines 2341 to 2343](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2341-L2343)
+[`src/kernel/typing.ml`, lines 2348 to 2350](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2348-L2350)
 L'application forte donne `a ≡ u`. Y a-t-il un autre endroit où une valeur est reliée à un terme évalué ?
 
 ## 2. Équivalence et unification
@@ -65,7 +65,7 @@ Thèse 6.2 et figure 6.5 : ∀ à droite, et ∃ à gauche juste après, demande
 
 ### Application forte
 <!-- src/kernel/typing.ml | (* it we are not checking for a total application, we | if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2) -->
-[`src/kernel/typing.ml`, lines 2331 to 2350](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2331-L2350)
+[`src/kernel/typing.ml`, lines 2338 to 2357](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2338-L2357)
 Thèse, lemme 5.3.8 : l'argument doit être équivalent à une valeur. Ici, l'absence de `CallCC` suffit, même si l'argument peut boucler.
 L'argument est évalué avant la fonction, donc cela me paraît correct. À confirmer, avec les flèches `lazy`.
 
@@ -90,8 +90,8 @@ La règle « restriction à droite » demande la preuve de la condition. Ici ell
 ## 4. Ordinaux et preuves circulaires
 
 ### Ordre des ordinaux
-<!-- src/kernel/ordinal.ml | let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool = | | | (i > 0 && eq_expr ~strict:false (oadd o1 i) o2) -->
-**Position lost**: `src/kernel/ordinal.ml`
+<!-- src/kernel/ordinal.ml | let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool = | || (i > 0 && eq_expr ~strict:false (oadd o1 i) o2) -->
+[`src/kernel/ordinal.ml`, lines 38 to 65](https://github.com/craff/pml/blob/latest/src/kernel/ordinal.ml#L38-L65)
 TOPLAS, figure 1 et lemme 2.12. Le code admet ∞ < ∞ (`Conv` à droite), et un témoin est inférieur strict seulement si sa borne est positive.
 À vérifier : `eq_expr ~strict:false` peut instancier une variable d'ordinal pendant le test.
 
@@ -142,13 +142,13 @@ Je n'ai pas pu l'atteindre, car seule la notation `⊂`, qui est totale, est acc
 
 ### Axiome du choix par l'horloge
 <!-- src/kernel/ast.ml | let ac_right a v = | (equiv psi_n true (valu no_pos (box v))))) -->
-[`src/kernel/ast.ml`, lines 772 to 777](https://github.com/craff/pml/blob/latest/src/kernel/ast.ml#L772-L777)
+[`src/kernel/ast.ml`, lines 773 to 778](https://github.com/craff/pml/blob/latest/src/kernel/ast.ml#L773-L778)
 `χ v` donne n avec ψ⟨n⟩ ≡ v. C'est l'instruction « quote » de Krivine : il faut que les valeurs soient dénombrables modulo ≡.
 À l'exécution, deux appels donnent deux nombres. Le pool ne les identifie pas.
 
 ### Mot-clé `axiom`
 <!-- src/kernel/typing.ml | | Hint({elt = Axiom; _},u) -> | let (_,_,r) = type_term ctx u (strip c) in r -->
-[`src/kernel/typing.ml`, lines 2557 to 2563](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2557-L2563)
+[`src/kernel/typing.ml`, lines 2572 to 2578](https://github.com/craff/pml/blob/latest/src/kernel/typing.ml#L2572-L2578)
 Admet toute équation du type, y compris une hypothèse d'appartenance t∈a, qui n'est pas qu'une équation.
 Question : l’utilisateur peut-il savoir qu’un théorème dépend d’un axiome ? Je n’ai pas cherché.
 

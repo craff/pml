@@ -1,5 +1,4 @@
 // Insertions in a red-black tree without mutation (Okasaki), as in the benchmarks of Koka.
-// The version in C uses the trees of the C library.
 include lib.bool
 include lib.nat
 include lib.uint64

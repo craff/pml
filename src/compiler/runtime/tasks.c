@@ -8,6 +8,7 @@ static inline void spawn(val v) {
   if (events) is_parallel((word)F(v)[0], 1);
   int64_t n = self.last;
   if (n - __atomic_load_n(&self.first, __ATOMIC_ACQUIRE) >= TASKS) return;
+  publish();
   self.tasks[n & (TASKS - 1)] = v;
   __atomic_store_n(&self.last, n + 1, __ATOMIC_SEQ_CST);
   if (__atomic_load_n(&world.hungry, __ATOMIC_SEQ_CST)) {

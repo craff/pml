@@ -1,10 +1,12 @@
-// Product of two square matrices of integers. There is a task for 10 rows of the result.
+// Product of two square matrices of integers. There are at most 64 tasks.
 // The indexes are proved to be between the bounds, so there is no test.
 include lib.bool
+include lib.nat
 include lib.uint64
 include lib.array
 include lib.uint64_rec
 include lib.vector
+include lib.vector_par
 
 val last : uint64 = 499u64
 type row = vector⟨uint64,last⟩
@@ -20,7 +22,7 @@ val rec #loop dot : matrix ⇒ row ⇒ upto⟨last⟩ ⇒ ∀o, ∀k∈sized64�
     case k { 0u64 → acc | p + 1u64 → use pred_leq i last {} {}; dot y r j p {} acc }
   }
 val product : matrix ⇒ matrix ⇒ matrix = fun x y {
-  par_init last 10u64 (fun i {
+  par_init 6 last (fun i {
     let r = vector_get last x i; vector_init last (fun j { dot y r j (sized last) {} 0u64 }) })
 }
 val hash : matrix ⇒ uint64 = fun x {

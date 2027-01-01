@@ -1,11 +1,13 @@
 // Number of points in the Mandelbrot set, from a program of the Computer Language Benchmarks Game
-// which is in Sandmark (https://github.com/ocaml-bench/sandmark). There is a task for 10 rows.
+// which is in Sandmark (https://github.com/ocaml-bench/sandmark). There are at most 256 tasks.
 include lib.bool
+include lib.nat
 include lib.uint64
 include lib.array
 include lib.uint64_order
 include lib.uint64_rec
 include lib.vector
+include lib.vector_par
 include lib.list
 include lib.float64
 include lib.chars
@@ -36,5 +38,5 @@ val total : vector⟨uint64,last⟩ ⇒ uint64 = fun t {
   use leq_refl64 last; down last (fun i acc { acc + vector_get last t i }) (sized last) {} 0u64 }
 close last escape row total sized
 val main : {} =
-  print_str (decimal (total (par_init last 10u64 row)));
+  print_str (decimal (total (par_init 8 last row)));
   print "\n"

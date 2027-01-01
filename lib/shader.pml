@@ -20,12 +20,14 @@ type finite = ∃x, x∈(float32 | is_finite x)
 val rec number_at : ∀v, v ⇒ list⟨v⟩ ⇒ uint64 ⇒ v = fun d l i {
   case l { [] → d | x :: l → if i =? 0u64 { x } else { number_at d l (i - 1u64) } } }
 
-// The numbers [v], the conditions [b] and the pixels [p]. [share] computes a value once, and [repeat n x f] is f (… (f x)),
+// The numbers [v], the conditions [b] and the points of an object [p]. [place c d p] is the point [p] at the distance [d], from 0
+// to 1, and nothing when [c] is false. [share] computes a value once, and [repeat n x f] is f (… (f x)),
 // with [n] times [f].
 type ops⟨v,b,p⟩ =
   { num : finite ⇒ v ; add : v ⇒ v ⇒ v ; sub : v ⇒ v ⇒ v ; mul : v ⇒ v ⇒ v ; div : v ⇒ v ⇒ v ; sqrt : v ⇒ v
   ; leq : v ⇒ v ⇒ b ; both : b ⇒ b ⇒ b ; choose : b ⇒ v ⇒ v ⇒ v
-  ; repeat : uint64 ⇒ v ⇒ (v ⇒ v) ⇒ v ; share : v ⇒ (v ⇒ p) ⇒ p ; rgb : v ⇒ v ⇒ v ⇒ p }
+  ; repeat : uint64 ⇒ v ⇒ (v ⇒ v) ⇒ v ; share : v ⇒ (v ⇒ p) ⇒ p ; rgb : v ⇒ v ⇒ v ⇒ p
+  ; place : b ⇒ v ⇒ p ⇒ p }
 // The color of the point (x, y), from -1 to 1. The variables that the program gives for each picture (the "uniforms") are an
 // argument, of type [u⟨v⟩], usually a record: a picture cannot be drawn without them.
 type shader⟨u:ο→ο⟩ = ∀v b p, ops⟨v,b,p⟩ ⇒ u⟨v⟩ ⇒ v ⇒ v ⇒ p
@@ -50,7 +52,7 @@ val clamp_law : ∀x∈float32, in_unit (clamp x) = fun x {
   if 0f32 ≤ᶠ₃₂ x { if x ≤ᶠ₃₂ 1f32 { qed } else { qed } } else { qed } }
 // The type says that all the colors can be shown, for any shader.
 type unit_float = ∃x, x∈(float32 | in_unit x)
-type pixel = { r : unit_float ; g : unit_float ; b : unit_float }
+type pixel = { r : unit_float ; g : unit_float ; b : unit_float ; inside : bool ; depth : unit_float }
 
 val rec #loop times : ∀o, sized64⟨o⟩ ⇒ float32 ⇒ (float32 ⇒ float32) ⇒ float32 = fun n x f {
   case n { 0u64 → x | m + 1u64 → times m (f x) f } }
@@ -58,7 +60,8 @@ val run_ops : ops⟨float32,bool,pixel⟩ =
   { num = fun x { x }, add = fun x y { x +ᶠ₃₂ y }, sub = fun x y { x -ᶠ₃₂ y }, mul = fun x y { x *ᶠ₃₂ y }, div = fun x y { x /ᶠ₃₂ y }
   , sqrt = f32_sqrt, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
   , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }
-  , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b } } }
+  , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b, inside = true, depth = 0f32 } }
+  , place = fun c d p { use clamp_law d; { p with inside = if c { p.inside } else { false }, depth = clamp d } } }
 val color_at : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ float32 ⇒ float32 ⇒ pixel = fun s u x y { s run_ops u x y }
 
 //// For the card ////////////////////////////////////////////////////////////
@@ -89,15 +92,21 @@ val text_ops : ops⟨gen,gen,gen⟩ =
   , share = fun x f { fun n {
       let c = x n; let v = name "v" c.next; let d = f (constant v) (c.next + 1u64);
       { lines = app c.lines (concat ("let " :: v :: " = " :: c.expr :: ";\n" :: []) :: d.lines), expr = d.expr, next = d.next } } }
-  , rgb = apply3 "vec4f(clamp(vec3f(" "), vec3f(0.0), vec3f(1.0)), 1.0)" }
+  , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")" }
 
-// A program of WebGPU: one triangle covers the picture, and the shader gives the color of each point.
+// A program of WebGPU for one object: one triangle covers the picture, and the shader gives the color of each point. The second
+// target receives the number of the object: it says later which object is seen at each point.
 val wgsl : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun l s {
   let variable : uint64 ⇒ gen = fun i {
     constant (concat ("u.v[" :: decimal (i / 4u64) :: "][" :: decimal (i % 4u64) :: "]" :: [])) };
   let c = s text_ops (l.read variable) (constant "p.x") (constant "p.y") 0u64;
-  let head : str = if l.size =? 0u64 { "" } else { concat ("struct variables { v : array<vec4f, " :: decimal ((l.size + 3u64) / 4u64)
-    :: "> }\n@group(0) @binding(0) var<uniform> u : variables;\n\n" :: []) };
-  concat (head :: "struct point { @builtin(position) at : vec4f, @location(0) p : vec2f }\n\n@vertex fn vertex(@builtin(vertex_index) i : u32) -> point {\n"
+  let values : str = if l.size =? 0u64 { "" } else { concat (", v : array<vec4f, " :: decimal ((l.size + 3u64) / 4u64) :: ">" :: []) };
+  concat ("struct variables { number : u32" :: values :: " }\n@group(0) @binding(0) var<uniform> u : variables;\n\n"
+    :: "struct hit { color : vec4f, depth : f32, inside : bool }\n"
+    :: "fn rgb(r : f32, g : f32, b : f32) -> hit { return hit(vec4f(clamp(vec3f(r, g, b), vec3f(0.0), vec3f(1.0)), 1.0), 0.0, true); }\n"
+    :: "fn place(c : bool, d : f32, p : hit) -> hit { return hit(p.color, clamp(d, 0.0, 1.0), c && p.inside); }\n\n"
+    :: "struct point { @builtin(position) at : vec4f, @location(0) p : vec2f }\n\n@vertex fn vertex(@builtin(vertex_index) i : u32) -> point {\n"
     :: "let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;\nreturn point(vec4f(p, 0.0, 1.0), p);\n}\n\n"
-    :: "@fragment fn fragment(@location(0) p : vec2f) -> @location(0) vec4f {\n" :: app c.lines ("return " :: c.expr :: ";\n}\n" :: [])) }
+    :: "struct seen { @location(0) color : vec4f, @location(1) number : u32, @builtin(frag_depth) depth : f32 }\n\n"
+    :: "@fragment fn fragment(@location(0) p : vec2f) -> seen {\n"
+    :: app c.lines ("let h = " :: c.expr :: ";\nif (!h.inside) { discard; }\nreturn seen(h.color, u.number, h.depth);\n}\n" :: [])) }

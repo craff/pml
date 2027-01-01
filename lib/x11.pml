@@ -64,7 +64,7 @@ val key_of : str ⇒ꜝ str = fun number {
 // [rest] is what was received and not read.
 type input = { out : out ; rest : str }
 type window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 }
-type event = [ Key of uint64 ; Draw ; Size of { width : uint64 ; height : uint64 } ; Close ; Other ]
+type event = [ Key of uint64 ; Click of { x : uint64 ; y : uint64 } ; Draw ; Size of { width : uint64 ; height : uint64 } ; Close ; Other ]
 type opened = { input : input ; window : window }
 type read = { bytes : str ; input : input }
 
@@ -112,9 +112,9 @@ val open_window : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
         let id = first; let gc = first + 1u64;
         let r = atom r.input c "WM_PROTOCOLS" fail; let protocols = get32 r.bytes 8u64;
         let r = atom r.input c "WM_DELETE_WINDOW" fail; let close = get32 r.bytes 8u64;
-        // events: keys, exposure, and changes of the window
+        // events: keys, buttons of the mouse, exposure, and changes of the window
         let create = request 1u64 depth (W[id] :: W[root] :: H[0u64] :: H[0u64] :: H[w] :: H[h] :: H[0u64] :: H[1u64] :: W[visual]
-                                         :: W[2048u64] :: W[163841u64] :: []);
+                                         :: W[2048u64] :: W[163845u64] :: []);
         let named = request 18u64 0u64 (W[id] :: W[39u64] :: W[31u64] :: B[8u64] :: B[0u64] :: H[0u64] :: W[length title] :: S[title] :: []);
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
@@ -140,7 +140,7 @@ type next = { event : event ; input : input }
 val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
   let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64;
   let event : event =
-    if kind =? 2u64 { Key[get8 t 1u64] } else { if kind =? 12u64 { Draw } else {
+    if kind =? 2u64 { Key[get8 t 1u64] } else { if kind =? 4u64 && get8 t 1u64 =? 1u64 { Click[{ x = get16 t 24u64, y = get16 t 26u64 }] } else { if kind =? 12u64 { Draw } else {
     if kind =? 22u64 { Size[{ width = get16 t 20u64, height = get16 t 22u64 }] } else {
-    if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } };
+    if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } };
   { event = event, input = r.input } }

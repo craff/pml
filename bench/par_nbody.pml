@@ -1,6 +1,6 @@
 // Movement of 1024 bodies attracted by each other, from a program of the Computer Language
-// Benchmarks Game which is in Sandmark (https://github.com/ocaml-bench/sandmark). There is a task
-// for 16 bodies.
+// Benchmarks Game which is in Sandmark (https://github.com/ocaml-bench/sandmark). There are at most
+// 64 tasks.
 include lib.nat
 include lib.bool
 include lib.uint64
@@ -8,6 +8,7 @@ include lib.array
 include lib.uint64_order
 include lib.uint64_rec
 include lib.vector
+include lib.vector_par
 include lib.float64
 include lib.float_string
 include lib.string_print
@@ -36,7 +37,7 @@ val rec #loop attract : ∀o, system ⇒ uint64 ⇒ body ⇒ ∀k∈sized64⟨o�
 }
 val advance : system ⇒ system = fun s {
   use leq_refl64 last;
-  par_init last 16u64 (fun i {
+  par_init 6 last (fun i {
     let b = vector_get last s i;
     let v = attract s i b (sized last) {} b.vx b.vy b.vz;
     { x = b.x +ᶠ dt *ᶠ v.vx, y = b.y +ᶠ dt *ᶠ v.vy, z = b.z +ᶠ dt *ᶠ v.vz,

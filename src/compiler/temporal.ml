@@ -144,6 +144,9 @@ let below part l = match part with
      else Some (String.make 1 l.[0])
   | _                                       -> Some l
 
+(** The name without its part: a cut has no meaning in another call of the function. *)
+let whole l = if is_elements l || is_write l then String.make 1 l.[0] else l
+
 (** Two parts without a common element. What another thread does with one of them is not seen in the other one. *)
 let apart p q = match (p, q) with
   | (Some p, Some q) -> p.cut = q.cut && p.left <> q.left
@@ -167,7 +170,7 @@ let is_inside l = String.contains l '.'
 let all_fields = "a field"
 let inside l s =
   let fn x = match String.index_opt x '.' with
-    | None   -> l ^ "." ^ x
+    | None   -> l ^ "." ^ whole x
     | Some i -> l ^ "." ^ String.sub x 0 (i+1) ^ all_fields
   in
   S.map fn s
@@ -546,6 +549,9 @@ let read_later u =
 
 let any p = S.union p.now p.later
 
+(** Only the variables of a function keep the parts of the names: the other points are also used by other calls. *)
+let keep_parts p s = if p.name then s else S.map whole s
+
 (** Fields read by [v] after the use [u] of the same function. If [v] is before [u] and
     gives another name to the value, we look at the uses of this name. *)
 let rec read_after (u : use) (v : use) =
@@ -641,6 +647,7 @@ let propagate : point list -> unit = fun points ->
     let later = List.fold_left (fun s u -> S.union (read_later u) s) p.later p.uses in
     let later = List.fold_left (fun s q -> S.union (any q) s) later p.next in
     let kept = List.fold_left (fun s u -> S.union (read_kept u) s) p.kept p.uses in
+    let (now, later, kept) = (keep_parts p now, keep_parts p later, keep_parts p kept) in
     if not (S.equal now p.now && S.equal later p.later && S.equal kept p.kept) then
       (p.now <- now; p.later <- later; p.kept <- kept; changed := true);
     if S.mem thread (any p) || S.mem threads (any p) then
@@ -650,7 +657,8 @@ let propagate : point list -> unit = fun points ->
   in
   while !changed do changed := false; List.iter backward points done;
   let give q late others shared shape =
-    let late = union_why q.late late and others = S.union q.others others in
+    let late = if q.name then late else M.fold (fun l -> M.add (whole l)) late M.empty in
+    let late = union_why q.late late and others = S.union q.others (keep_parts q others) in
     let shape = join q.shape shape in
     if M.cardinal late > M.cardinal q.late || not (S.equal others q.others)
        || shape <> q.shape || (q.shared = None && shared <> None) then

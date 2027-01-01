@@ -1,6 +1,6 @@
 // Square root of the greatest eigenvalue of tA × A, for A(i,j) = 1 / ((i+j)(i+j+1)/2 + i+1), from a
 // program of the Computer Language Benchmarks Game which is in Sandmark
-// (https://github.com/ocaml-bench/sandmark). There is a task for 50 elements of a product.
+// (https://github.com/ocaml-bench/sandmark). There are at most 64 tasks for a product.
 // The error of these products is known: see lib/matrix_vector.pml.
 include lib.nat
 include lib.bool
@@ -21,8 +21,8 @@ type vec = vector⟨float64,last⟩
 val a : uint64 ⇒ uint64 ⇒ float64 = fun i j {
   1f64 /ᶠ f64_of_u64 ((i + j) * (i + j + 1u64) / 2u64 + i + 1u64) }
 val a_t : uint64 ⇒ uint64 ⇒ float64 = fun i j { a j i }
-val mult : vec ⇒ vec = fun u { matrix_vector last 50u64 a u }
-val mult_t : vec ⇒ vec = fun u { matrix_vector last 50u64 a_t u }
+val mult : vec ⇒ vec = fun u { matrix_vector 6 last a u }
+val mult_t : vec ⇒ vec = fun u { matrix_vector 6 last a_t u }
 val rec steps : nat ⇒ vec ⇒ vec ⇒ { u : vec ; v : vec } = fun n u v {
   case n {
     Zero → { u = u, v = v }

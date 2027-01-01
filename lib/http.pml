@@ -77,12 +77,30 @@ val rec decoded : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ option�
             case decoded k t (i + 3u64) j { None → None | Some[l] → some (u8_of_u64 (16u64 * a + b) :: l) } }
         } else { case decoded k t (i + 1u64) j { None → None | Some[l] → some (c :: l) } } } } }
 
-type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; bytes : option⟨uint64⟩ ; bad_size : bool ; expects : bool ; coded : bool ; chunked : bool ; date : str
+type fields = { hosts : uint64 ; close_it : bool ; keep_it : bool ; bytes : option⟨uint64⟩ ; wrong : bool ; expects : bool ; coded : bool ; chunked : bool ; date : str
               ; part : str ; if_range : str }
 type read_fields = [ Fields of fields ; Wrong ]
 
 val is_control : char ⇒ bool = fun c { if c <₈ 32u8 { if c =?₈ 9u8 { false } else { true } } else { c =?₈ 127u8 } }
-val ends_name : char ⇒ bool = fun c { c ≤₈ 32u8 || c =?₈ ':' || 127u8 ≤₈ c }
+// Is [c] one of the characters of [s]?
+val rec #loop one_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ char ⇒ bool = fun k s c {
+  case k { 0u64 → false | k + 1u64 → if at s k.int =?₈ c { true } else { one_from k s c } } }
+val one_of : str ⇒ char ⇒ bool = fun s c { one_from (sized (length s)) s c }
+val is_alnum : char ⇒ bool = fun c { char_between 'a' 'z' (lowercase c) || is_digit c }
+// A set of characters: 1 for each of them, so that it is fast to look.
+val rec #loop add_chars : ∀o, sized64⟨o⟩ ⇒ (char ⇒ bool) ⇒ str ⇒ str = fun k p s {
+  let c = u8_of_u64 k.int;
+  let s = if p c && inside s k.int { array_update s k.int 1u8 } else { s };
+  case k { 0u64 → s | k + 1u64 → add_chars k p s } }
+val set_of : (char ⇒ bool) ⇒ str = fun p { add_chars (sized 255u64) p (array_make 0u64 255u64 0u8) }
+val in_set : str ⇒ char ⇒ bool = fun s c { at s (u8_to_u64 c) =?₈ 1u8 }
+
+// The characters of the name of a field, and of the value of Host.
+val names : str = set_of (fun c { is_alnum c || one_of "-!#$%&'*+.^_`|~" c })
+val hosts : str = set_of (fun c { is_alnum c || one_of ".:-[]_~%!$&'()*+,;=" c })
+val ends_name : char ⇒ bool = fun c { not (in_set names c) }
+val ends_host : char ⇒ bool = fun c { not (in_set hosts c) }
+val ends_target : char ⇒ bool = fun c { c ≤₈ 32u8 || 127u8 ≤₈ c }
 val end_of_line : str ⇒ uint64 ⇒ bool = fun t i { at t i =?₈ '\r' && at t (i + 1u64) =?₈ '\n' }
 
 // The number written from [i] to [j - 1], with at most 18 digits.
@@ -95,7 +113,9 @@ val number : str ⇒ uint64 ⇒ uint64 ⇒ option⟨uint64⟩ = fun t i j {
 
 // The field with the name from [i] to [n - 1], and the value from [b] to [e - 1].
 val add_field : str ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ fields = fun t i n b e f {
-  if same_word t i n "host" { { f with hosts = f.hosts + 1u64 } } else {
+  if same_word t i n "host" {
+    let wrong : bool = f.wrong || find ends_host t b e < e; { f with hosts = f.hosts + 1u64, wrong }
+  } else {
   if same_word t i n "connection" {
     let k = sized (e - b + 1u64);
     let close_it : bool = f.close_it || has_word k t b e "close";
@@ -105,8 +125,8 @@ val add_field : str ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ f
   if same_word t i n "content-length" {
     // two sizes are refused, even the same
     case f.bytes {
-      Some[_] → { f with bad_size = true }
-      None    → case number t b e { None → { f with bad_size = true } | Some[n] → { f with bytes = some n } } }
+      Some[_] → { f with wrong = true }
+      None    → case number t b e { None → { f with wrong = true } | Some[n] → { f with bytes = some n } } }
   } else {
   if same_word t i n "expect" { let expects = same_word t b e "100-continue"; { f with expects } } else {
   if same_word t i n "transfer-encoding" {
@@ -129,7 +149,7 @@ val rec #loop fields_from : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 �
             let q = if b < e { trim_from (sized (e - b)) t e } else { e };
             fields_from k t (e + 2u64) j (add_field t i n b q f) } else { Wrong } } } else { Wrong } } }
 
-val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, bytes = None, bad_size = false, expects = false, coded = false, chunked = false, date = ""
+val no_field : fields = { hosts = 0u64, close_it = false, keep_it = false, bytes = None, wrong = false, expects = false, coded = false, chunked = false, date = ""
                         , part = "", if_range = "" }
 
 // The method, which is empty if it is unknown.
@@ -141,7 +161,7 @@ val method_of : str ⇒ uint64 ⇒ uint64 ⇒ str = fun t i j {
 val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parsed = fun method recent t p q f {
   if f.coded && not f.chunked { Refused[501u64] } else {
   let no_size : bool = case f.bytes { None → true | Some[_] → false };
-  if f.bad_size || (f.coded && not (recent && no_size)) { Refused[400u64] } else {
+  if f.wrong || (f.coded && not (recent && no_size)) { Refused[400u64] } else {
   let good_host : bool = if f.hosts =? 0u64 { not recent } else { f.hosts =? 1u64 };
   if not good_host { Refused[400u64] } else {
     let m = find (is '?') t p q;
@@ -176,8 +196,8 @@ val part_of : str ⇒ ∀n∈uint64, part⟨n⟩ = fun t n {
 
 // The header from [i] to [j - 1], with the empty line at the end.
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
-  let e = find is_control t i j; let m = find (is ' ') t i e; let q = find (is ' ') t (m + 1u64) e;
-  if end_of_line t e && i < m && at t (m + 1u64) =?₈ '/' && q < e {
+  let e = find is_control t i j; let m = find (is ' ') t i e; let q = find ends_target t (m + 1u64) e;
+  if end_of_line t e && i < m && at t (m + 1u64) =?₈ '/' && q < e && at t q =?₈ ' ' {
     let method = method_of t i m;
     let recent = is_text t (q + 1u64) e "HTTP/1.1";
     if recent || is_text t (q + 1u64) e "HTTP/1.0" {

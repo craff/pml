@@ -503,6 +503,7 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
                      let (l, po) = List.fold_right fn l ([], po) in
                      insert_v_node (VN_Arry(k,n,l)) po
     | VDef(d)     -> begin
+                       let d = Env.current d in
                        let cl = Timed.get po.time d.value_clos in
                        if cl then
                          insert_v_node (VN_Defi(d)) po

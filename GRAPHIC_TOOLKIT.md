@@ -24,6 +24,15 @@ drawing        triangles and shaders on the graphics card            PML, above 
 
 The two last layers are the only ones that know the system.
 
+**Where it is** (January 2027): `lib/window.pml` (the four systems), `lib/shader.pml` and `lib/scene.pml`, `lib/font.pml` and
+`lib/drawing.pml`, `lib/control.pml`, `lib/field.pml` and `lib/app.pml`. The toolkit is in the library of PML, and each step is
+finished on the four systems before the next one (both decided by the author).
+
+**Decided**: an object of the interface is a small machine, with a state that is not in the document. So a button goes down without
+any change of the document, and its effect can be proved: the message is sent if and only if the button is released where it was
+pressed, and `step` says what the message does. See `button_law` in `lib/control.pml` and `reset_law` in `examples/window.pml`.
+**Decided**: a key is special or gives a letter of Unicode.
+
 ## 2. A program is three things
 
 The document is a value. The screen is a function of it, and an action is a function from a document to a

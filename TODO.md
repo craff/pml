@@ -103,7 +103,15 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       for each instance of the type would separate the other values too.
 - [ ] A warning for `a; b` when the result of `a` is not `{}`? (question in #203)
 - [ ] `case` and `let` with an unknown type: it is fixed by the first branch (question in #202).
-- [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
+- [x] Shaders written in PML, for the card and for the processor (#244), scenes and clicks on their objects (#247).
+- [x] A window with the same functions on X11, Wayland (#246, #248), Windows and macOS (#249). macOS was never run: GitHub has no machine.
+- [x] Letters of any size from fonts TrueType (#252), Unicode (#254), keyboards (#255).
+- [x] First objects of an interface, with the proof of the effect of a button (#253), and a field of text (#255).
+- [ ] The other objects of an interface, on the four systems at each step: lists, scrolling, tabs, menus, sliders, a border that moves;
+      dialogues (files, colors, yes or no), trackball, tables, trees; text with colors as for a program, then rich text.
+- [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
+- [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
+- [ ] The interface drawn by the card. Then PMLSurf uses it: vertices, textures, matrices.
 
 - [ ] `pml` keeps too much memory from one file to the next: more than 6 GB for the whole library in one run without `.mem`.
 
@@ -176,6 +184,12 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Read again the multi-thread part of the runtime.
 - [ ] `TEMPORAL.md` and `UPDATE.md` say the same things: remove the first one, after moving what is still useful
       to the second one.
+- [ ] The flow of values is the same for all the uses of a small polymorphic function such as `some`: an update in place may be
+      refused because of another part of the program (#235, #253). One flow for each use.
+- [ ] A list of `n` elements written in a program is checked in a time cubic in `n`: 47 s for 80 numbers.
+- [ ] The values that are printed and the constants are computed by the interpreter without limit of time: a picture takes an hour.
+- [ ] `print "\x00"` prints nothing.
+- [ ] The messages of several objects of an interface need a type each: `button "Clear" Clear` beside another one is refused.
 - [ ] Ropes.
 - [ ] Patterns inside patterns (#157), also with machine integers (#197): use them everywhere in `lib` and `examples`, after
       the merges. The book explains them (#199).

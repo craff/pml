@@ -107,3 +107,17 @@
 240 | ok | `pause` in `lib/tasks.pml`, and `is_full` in `lib/socket.pml`.
 241 | look | `lib/bignat_laws.pml`: the statements of the laws. No axiom is new.
 242 | look | `Env.current`: `open` and `close` count for the definitions of the other files. On `master`, 7 lines with the tables that exist: see `latest`.
+243 | look | `GNUmakefile`: what `make install` writes, and where.
+244 | look | `lib/shader.pml`: the type `shader`, and the law of a layout.
+245 | ok | files that move to PMLHttp.
+246 | ok | `lib/x11.pml` follows the document of X11.
+247 | look | `lib/scene.pml`: a click is on the object that is seen.
+248 | ok | `lib/wayland.pml`, then the type `app`, which #253 changes.
+249 | look | the C code in `lib/window_windows.h` and `lib/window_macos.h`, and 9 lines in `main.c`.
+250 | ok | strings are one token of pacomb.
+251 | look | `Put_all` in `src/compiler/llvm.ml`: long arrays of numbers are data.
+252 | ok | `lib/font.pml` and `lib/drawing.pml`. The fonts are written by a program.
+253 | look | `lib/control.pml`: the type `control`, and `button_law`. This is the base of all the interface.
+254 | ok | `tools/unicode.pml` and `lib/unicode.pml`.
+255 | look | `lib/event.pml`: the type of the keys.
+256 | ok | a test.

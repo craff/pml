@@ -195,15 +195,16 @@ val part_of : str ⇒ ∀n∈uint64, part⟨n⟩ = fun t n {
             Some[b] → if b < a { Whole } else { let rest = n - a; let d = b - a; checked n a (if d < rest { d + 1u64 } else { rest }) } } } } } } } }
 
 // Where the path begins: a client may write the name of the machine before it, as for a proxy. The path may then be empty.
-val path_start : str ⇒ uint64 ⇒ uint64 ⇒ option⟨uint64⟩ = fun t i j {
-  if at t i =?₈ '/' { some i } else {
+type path_start = [ Bad ; Path of uint64 ]
+val find_path : str ⇒ uint64 ⇒ uint64 ⇒ path_start = fun t i j {
+  if at t i =?₈ '/' { Path[i] } else {
     let h = i + 7u64; let p = find ends_host t h j;
-    if same_word t i h "http://" && h < p && (p =? j || one_of "/?" (at t p)) { some p } else { None } } }
+    if same_word t i h "http://" && h < p && (p =? j || one_of "/?" (at t p)) { Path[p] } else { Bad } } }
 
 // The header from [i] to [j - 1], with the empty line at the end.
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
   let e = find is_control t i j; let m = find (is ' ') t i e; let q = find ends_target t (m + 1u64) e;
-  case path_start t (m + 1u64) q { None → Refused[400u64] | Some[p] →
+  case find_path t (m + 1u64) q { Bad → Refused[400u64] | Path[p] →
   if end_of_line t e && i < m && q < e && at t q =?₈ ' ' {
     let method = method_of t i m;
     let recent = is_text t (q + 1u64) e "HTTP/1.1";

@@ -143,12 +143,15 @@ val moved : input ⇒ wayland_window ⇒ str ⇒ uint64 ⇒ wayland_event = fun 
 val mouse_event : input ⇒ wayland_window ⇒ uint64 ⇒ str ⇒ wayland_event = fun i x code t {
   if code =? 0u64 { moved i x t 8u64 } else {
   if code =? 2u64 { moved i x t 4u64 } else {
+  // the wheel: the direction, and a number with 8 bits after the point
+  if code =? 4u64 && get32 t 4u64 =? 0u64 {
+    let b = if get32 t 8u64 < 2147483648u64 { 5u64 } else { 4u64 }; { event = Press[{ place = x.place, button = b }], input = i, window = x } } else {
   let b = get32 t 8u64;
   let n = if b =? 272u64 { 1u64 } else { if b =? 273u64 { 3u64 } else { if b =? 274u64 { 2u64 } else { 0u64 } } };
   let m : mouse = { place = x.place, button = n };
   if code =? 3u64 && 0u64 < n {
     let e : event = if get32 t 12u64 =? 1u64 { Press[m] } else { Release[m] }; { event = e, input = i, window = x } } else {
-    { event = Other, input = i, window = x } } } } }
+    { event = Other, input = i, window = x } } } } } }
 // A size of 0 lets us choose.
 val asked_size : wayland_window ⇒ str ⇒ wayland_window = fun x t {
   let w = get32 t 0u64; let h = get32 t 4u64;

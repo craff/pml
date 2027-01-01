@@ -4,7 +4,7 @@ include lib.uint64
 
 // A pixel of the window. If the mouse is on the left of the window or above it, this is an opposite modulo 2^64.
 type place = { x : uint64 ; y : uint64 }
-// The buttons are 1 for the left one, 2 for the middle and 3 for the right.
+// The buttons are 1 for the left one, 2 for the middle and 3 for the right. The wheel is 4 up and 5 down: it is pressed, but never released.
 type mouse = { place : place ; button : uint64 }
 // A key is special or writes a letter of Unicode.
 type special = [ Left ; Right ; Up ; Down ; Home ; End ; Page_up ; Page_down ; Enter ; Tab ; Backspace ; Delete ; Insert ; Escape

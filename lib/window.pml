@@ -1,0 +1,43 @@
+// A window, with the same functions for all the systems.
+include lib.bool
+include lib.option
+include lib.list
+include lib.uint64
+include lib.uint8
+include lib.array
+include lib.string
+include lib.chars
+include lib.error
+include lib.file
+include lib.environment
+include lib.socket
+include lib.poll
+include lib.scheduler
+include lib.tasks
+include lib.wire
+include lib.picture
+include lib.x11
+include lib.wayland
+
+type window = [ X11 of x11_window ; Wayland of wayland_window ]
+type opened = { input : input ; window : window }
+type next = { event : event ; input : input ; window : window }
+
+// The display is ":0" or ":0.0"; only its number is used.
+val display : {} ⇒ꜝ str = fun _ {
+  case variable "DISPLAY" { None → "0" | Some[s] → let n = length s;
+    if n < 2u64 { "0" } else { if at s (n - 2u64) =?₈ '.' { slice s 1u64 (n - 3u64) } else { slice s 1u64 (n - 1u64) } } } }
+
+// The size is a wish: the first event gives the real one. Wayland is used when there is a server for it.
+val open_window : out → poll ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨task_error⟩ →ꜝ opened = fun out p title w h fail {
+  case wayland_name {} {
+    Some[n] → let r = wayland_open out p n title w h fail; { input = r.input, window = Wayland[r.window] }
+    None    → let r = x11_open out p (display {}) title w h fail; { input = r.input, window = X11[r.window] } } }
+val show_picture : input → window → picture → fails⟨task_error⟩ →ꜝ opened = fun i x p fail {
+  case x {
+    X11[x]     → { input = x11_show i x p fail, window = X11[x] }
+    Wayland[x] → let r = wayland_show i x p fail; { input = r.input, window = Wayland[r.window] } } }
+val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
+  case x {
+    X11[x]     → let r = x11_next i x fail; { event = r.event, input = r.input, window = X11[x] }
+    Wayland[x] → let r = wayland_next i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }

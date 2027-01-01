@@ -72,6 +72,11 @@ jobs:
         run: |
           sudo apt-get install -y mesa-vulkan-drivers
           opam exec -- sh tests/webgpu/test.sh
+      - if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y xvfb weston imagemagick python3-xlib python3-pil
+          opam exec -- dune exec -- pml --quiet -c examples/window.pml -o window
+          /usr/bin/python3 tests/window/test.py ./window
 
   macos:
     name: LLVM (macos-15)

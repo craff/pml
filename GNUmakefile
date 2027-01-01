@@ -84,15 +84,25 @@ distclean: clean clean_mem
 	@find . -type f -name .\#\* -exec rm {} \;
 	@cd book && rubber --clean --module xelatex pml_book.tex
 
-# Install.
+# Install, after "make" or "make bin lib". It only copies files, with their dates: what is compiled stays valid.
+PREFIX = /usr/local
+BINDIR = $(DESTDIR)$(PREFIX)/bin
+LIBDIR = $(DESTDIR)$(PREFIX)/lib/pml
+PML_EXE = _build/default/src/pml.exe
+
 .PHONY: install
-install: bin
-	@dune install
-	cp -r ./lib $(shell opam var lib)/pml
+install:
+	@test -f $(PML_EXE) && test -f lib/bool.pmi || { echo 'Run "make bin lib" before.'; exit 1; }
+	mkdir -p $(BINDIR) $(LIBDIR)/lib
+	cp $(PML_EXE) $(BINDIR)/pml
+	chmod 755 $(BINDIR)/pml
+	cp -p lib/*.pml lib/*.pmi $(LIBDIR)/lib
+	chmod 644 $(LIBDIR)/lib/*
 
 .PHONY: uninstall
 uninstall:
-	@dune uninstall
+	rm -f $(BINDIR)/pml $(LIBDIR)/lib/*.pml $(LIBDIR)/lib/*.pmi
+	-rmdir $(LIBDIR)/lib $(LIBDIR)
 
 # Release.
 .PHONY: release

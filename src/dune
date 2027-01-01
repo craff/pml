@@ -11,13 +11,6 @@
   (libraries unix bindlib pacomb))
 
 (rule
-  (targets config.ml)
-  (action (with-stdout-to config.ml (progn
-    (echo "let path = [ String.trim \"") ; hack to remove newline.
-    (run opam var lib)
-    (echo "\" ^ \"/pml\"]\n")))))
-
-(rule
   (targets runtime.ml)
   (deps compiler/runtime.c)
   (action (with-stdout-to runtime.ml (progn

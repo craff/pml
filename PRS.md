@@ -179,8 +179,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 171 | [#232](https://github.com/craff/pml/pull/232) | 👀 look first | Mises à jour en place : résultat faux avec un tableau coupé dans une fonction récursive | `lib/par-init` (#231) | +73 −2 |
 | 172 | [#233](https://github.com/craff/pml/pull/233) | ✅ merge | Matrices pour tous les types d'indices | `fix/cut-names` (#232) | +108 −0 |
 | 173 | [#234](https://github.com/craff/pml/pull/234) | ✅ merge | Recherche et boucles sur les indices, sans copie en nat | `lib/table` (#233) | +40 −32 |
-| 174 | [#235](https://github.com/craff/pml/pull/235) | ✅ merge | PMLHttp : GET http://machine/chemin | `lib/nat-loops` (#234) | +18 −4 |
+| 174 | [#235](https://github.com/craff/pml/pull/235) | ✅ merge | PMLHttp : GET http://machine/chemin | `lib/nat-loops` (#234) | +19 −4 |
 | 175 | [#236](https://github.com/craff/pml/pull/236) | 👀 look first | PMLHttp refuse les nouveaux clients pendant l'arrêt | `lib/http-absolute` (#235) | +31 −19 |
+| 176 | [#237](https://github.com/craff/pml/pull/237) | ✅ merge | Preuve de la fusion de deux parties plus rapide | `lib/http-end-listening` (#236) | +3 −2 |
+| 177 | [#238](https://github.com/craff/pml/pull/238) | 👀 look first | Dossiers, ajout à la fin d'un fichier, entrée et sortie standard | `lib/slow-proofs` (#237) | +151 −0 |
+| 178 | [#239](https://github.com/craff/pml/pull/239) | ✅ merge | Message d'erreur d'un effet refusé : pml s'arrêtait | `lib/directories` (#238) | +6 −3 |
 
 ## Reviews
 
@@ -263,17 +266,20 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#223** ✅ merge: the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
 - **#224** ✅ merge: `open_regular` never waits; 503 when there are too many open files.
 - **#225** 👀 look first: `par_merge_part` in `lib/array_par_merge.pml`: the tasks write in parts that the types separate. The cut is found without a proof, then verified.
-- **#226** 👀 look first: `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header.
+- **#226** 👀 look first: `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header. An independent review found nothing wrong.
 - **#227** 👀 look first: `src/compiler/runtime/interrupt.c`, 70 lines. The signal calls a function of C given by PML, with a lock. An independent review found two defects, which are fixed.
 - **#228** ✅ merge: a wait does not count for a client: the programs that never ended on macOS.
 - **#229** 👀 look first: `apart` in `temporal.ml`, 9 lines: two parts of the same cut. Five programs try to deceive it.
 - **#230** ✅ merge: the type of `array_par_sort` says all: the list of the result is `isort` of the list. No axiom is new.
 - **#231** ✅ merge: the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
-- **#232** 👀 look first: `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
+- **#232** 👀 look first: `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function. An independent review found no other program.
 - **#233** ✅ merge: a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.
 - **#234** ✅ merge: the same proofs, with a machine integer for the size. `index_fold` is a loop on the indexes.
 - **#235** ✅ merge: `path_start` in `lib/http.pml`, 7 lines: `GET http://host/path`.
 - **#236** 👀 look first: `set_interrupt` in `interrupt.c` forgets only the stop that is given. The new clients are refused, on Linux only.
+- **#237** ✅ merge: names in one proof, which takes half of the time.
+- **#238** 👀 look first: the C code of `names_in` in `lib/directory.pml`, for Unix and for Windows.
+- **#239** ✅ merge: 3 lines in `src/pml.ml`: `<>` between two positions stopped `pml`.
 
 ## Branches to delete
 

@@ -54,7 +54,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] An effect for the results that are unknown, for the clock and for C (#165).
 - [x] Name a C function in a PML file and call it, without stubs (#171: numbers, #172: opaque types).
 - [x] Arrays given to C, only read or changed in place (#173), and expressions of C (#176).
-- [x] Files (#177), on Unix and on Windows. To do: append, seek, standard input and output, directories.
+- [x] Files (#177), on Unix and on Windows. Append, standard input and output, directories (#238).
 - [x] A definition that depends on the system: `#if` (#172).
 - [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
 - [x] A thread that waits in C is known by the collector (#188).

@@ -90,14 +90,17 @@
 223 | ok | the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
 224 | ok | `open_regular` never waits; 503 when there are too many open files.
 225 | look | `par_merge_part` in `lib/array_par_merge.pml`: the tasks write in parts that the types separate. The cut is found without a proof, then verified.
-226 | look | `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header.
+226 | look | `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header. An independent review found nothing wrong.
 227 | look | `src/compiler/runtime/interrupt.c`, 70 lines. The signal calls a function of C given by PML, with a lock. An independent review found two defects, which are fixed.
 228 | ok | a wait does not count for a client: the programs that never ended on macOS.
 229 | look | `apart` in `temporal.ml`, 9 lines: two parts of the same cut. Five programs try to deceive it.
 230 | ok | the type of `array_par_sort` says all: the list of the result is `isort` of the list. No axiom is new.
 231 | ok | the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
-232 | look | `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
+232 | look | `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function. An independent review found no other program.
 233 | ok | a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.
 234 | ok | the same proofs, with a machine integer for the size. `index_fold` is a loop on the indexes.
 235 | ok | `path_start` in `lib/http.pml`, 7 lines: `GET http://host/path`.
 236 | look | `set_interrupt` in `interrupt.c` forgets only the stop that is given. The new clients are refused, on Linux only.
+237 | ok | names in one proof, which takes half of the time.
+238 | look | the C code of `names_in` in `lib/directory.pml`, for Unix and for Windows.
+239 | ok | 3 lines in `src/pml.ml`: `<>` between two positions stopped `pml`.

@@ -26,11 +26,11 @@ statements, the order of the arguments and the list of the axioms.
 - [x] The parallel one (#225).
 - [x] A parallel sort of arrays, proved (#230). `merge_arrays` and `par_merge` have left `examples`.
 - [x] The creation of an array with several tasks, for all the types of indices, proved (#231).
-- [ ] All the types of indices: `vector`, `matrix`. Done: `array_part`, `array_ops`,
+- [ ] All the types of indices: `vector`. Done: `matrix`, `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [x] Move a region inside one array, in place (#221).
-- [ ] Matrices with all the types of indices, above the one that exists.
+- [x] Matrices with all the types of indices, above the one that exists (#233).
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
 - [ ] What is not general goes to `examples`. Done: LU.
 

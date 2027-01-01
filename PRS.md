@@ -177,6 +177,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 169 | [#230](https://github.com/craff/pml/pull/230) | ✅ merge | Tri parallèle de tableaux, prouvé | `compiler/parts-threads` (#229) | +268 −432 |
 | 170 | [#231](https://github.com/craff/pml/pull/231) | ✅ merge | Création parallèle de tableaux, prouvée, pour tous les types d'indices | `lib/par-sort` (#230) | +223 −78 |
 | 171 | [#232](https://github.com/craff/pml/pull/232) | 👀 look first | Mises à jour en place : résultat faux avec un tableau coupé dans une fonction récursive | `lib/par-init` (#231) | +73 −2 |
+| 172 | [#233](https://github.com/craff/pml/pull/233) | ✅ merge | Matrices pour tous les types d'indices | `fix/cut-names` (#232) | +108 −0 |
 
 ## Reviews
 
@@ -266,6 +267,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#230** ✅ merge: the type of `array_par_sort` says all: the list of the result is `isort` of the list. No axiom is new.
 - **#231** ✅ merge: the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
 - **#232** 👀 look first: `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
+- **#233** ✅ merge: a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.
 
 ## Branches to delete
 

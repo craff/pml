@@ -97,3 +97,4 @@
 230 | ok | the type of `array_par_sort` says all: the list of the result is `isort` of the list. No axiom is new.
 231 | ok | the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
 232 | look | `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
+233 | ok | a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.

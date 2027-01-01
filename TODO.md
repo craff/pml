@@ -25,7 +25,8 @@ statements, the order of the arguments and the list of the axioms.
 - [x] A merge of arrays that is proved to be the merge of the lists, for all the types of indices (#223).
 - [x] The parallel one (#225).
 - [x] A parallel sort of arrays, proved (#230). `merge_arrays` and `par_merge` have left `examples`.
-- [ ] All the types of indices, in this order: `vector`, `matrix`. Done: `array_part`, `array_ops`,
+- [x] The creation of an array with several tasks, for all the types of indices, proved (#231).
+- [ ] All the types of indices: `vector`, `matrix`. Done: `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [x] Move a region inside one array, in place (#221).
@@ -57,6 +58,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A definition that depends on the system: `#if` (#172).
 - [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
 - [x] A thread that waits in C is known by the collector (#188).
+- [ ] On Windows, `ask_stop` after Ctrl-C closes the same socket twice.
 - [x] IPv6, and the names of machines (#201).
 - [ ] The names of machines in PML, above UDP: `getaddrinfo` stops the other tasks of the thread.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).

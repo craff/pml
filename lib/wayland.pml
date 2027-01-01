@@ -25,9 +25,9 @@ include lib.picture
 // Send [n] bytes of [s] with a file that contains [t]: the server reads the picture there. The number of bytes that are sent, or
 // the opposite of the number of an error.
 #if windows
-extern "winsock2.h" val c_send_file : ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "-WSAEAFNOSUPPORT"
+extern "winsock2.h" val c_send_with_file : ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "-WSAEAFNOSUPPORT"
 #elif linux
-extern "sys/socket.h sys/mman.h sys/uio.h unistd.h errno.h string.h" val c_send_file :
+extern "sys/socket.h sys/mman.h sys/uio.h unistd.h errno.h string.h" val c_send_with_file :
   ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 =
   "({ int memfd_create(const char *, unsigned); int f = memfd_create(\"pml\", 1), e = f < 0 ? errno : 0; long long r = -1;
       for (size_t i = 0; !e && i < m;) { ssize_t k = write(f, t + i, m - i); if (k < 0) e = errno; else i += (size_t)k; }
@@ -39,7 +39,7 @@ extern "sys/socket.h sys/mman.h sys/uio.h unistd.h errno.h string.h" val c_send_
       if (f >= 0) close(f);
       e ? -(long long)e : r; })"
 #else
-extern "sys/socket.h sys/uio.h unistd.h stdlib.h errno.h string.h" val c_send_file :
+extern "sys/socket.h sys/uio.h unistd.h stdlib.h errno.h string.h" val c_send_with_file :
   ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 =
   "({ char name[] = \"/tmp/pmlXXXXXX\"; int f = mkstemp(name), e = f < 0 ? errno : 0; long long r = -1; if (f >= 0) unlink(name);
       for (size_t i = 0; !e && i < m;) { ssize_t k = write(f, t + i, m - i); if (k < 0) e = errno; else i += (size_t)k; }
@@ -85,7 +85,7 @@ val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals
 // [next] is the number of the next picture. [width] and [height] are the last size that the server asked, and [x] and [y] the
 // place of the mouse.
 type wayland_window =
-  { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; x : uint64 ; y : uint64 }
+  { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; place : place }
 type wayland_opened = { input : input ; window : wayland_window }
 
 // The name of the socket of the server, if there is one.
@@ -113,10 +113,10 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
           @ (message 4u64 0u64 (W[10u64] :: []) :: message 6u64 2u64 (W[11u64] :: W[10u64] :: []) :: message 11u64 1u64 (W[12u64] :: [])
              :: message 12u64 2u64 (text title) :: message 12u64 3u64 (text title) :: message 10u64 6u64 [] :: []);
         let i = send r.input c (concat surface) fail;
-        { input = i, window = { link = c, next = 13u64, width = w, height = h, x = 0u64, y = 0u64 } } } } }
+        { input = i, window = { link = c, next = 13u64, width = w, height = h, place = { x = 0u64, y = 0u64 } } } } } }
 
 val rec send_with : ∀o, sized64⟨o⟩ ⇒ input → connection → str → str → fails⟨task_error⟩ →ꜝ input = fun k i c s t fail {
-  let n = length s; let m = length t; use leq_refl64 n; use leq_refl64 m; let r = c_send_file c.socket s t n m {} {};
+  let n = length s; let m = length t; use leq_refl64 n; use leq_refl64 m; let r = c_send_with_file c.socket s t n m {} {};
   if r <ᵢ₆₄ 0i64 {
     if must_wait r { case k { 0u64 → wrong i.out fail | k + 1u64 → send_with k { out = ready i.out c Send fail, rest = i.rest } c s t fail } }
     else { fail { error = error_of r, out = i.out } }
@@ -132,14 +132,18 @@ val wayland_show : input → wayland_window → picture → fails⟨task_error�
   { input = i, window = { (x : wayland_window) with next = buffer + 1u64 } } }
 
 type wayland_event = { event : event ; input : input ; window : wayland_window }
-// The place of the mouse has 8 bits after the point, and 272 is the left button.
+// The place of the mouse has 8 bits after the point.
 val moved : input ⇒ wayland_window ⇒ str ⇒ uint64 ⇒ wayland_event = fun i x t k {
-  let w : wayland_window = { (x : wayland_window) with x = get32 t k / 256u64, y = get32 t (k + 4u64) / 256u64 };
-  { event = Other, input = i, window = w } }
+  let p : place = { x = signed 24u64 (get32 t k / 256u64), y = signed 24u64 (get32 t (k + 4u64) / 256u64) };
+  let w : wayland_window = { (x : wayland_window) with place = p }; { event = Move[p], input = i, window = w } }
 val mouse_event : input ⇒ wayland_window ⇒ uint64 ⇒ str ⇒ wayland_event = fun i x code t {
   if code =? 0u64 { moved i x t 8u64 } else {
   if code =? 2u64 { moved i x t 4u64 } else {
-  if code =? 3u64 && get32 t 8u64 =? 272u64 && get32 t 12u64 =? 1u64 { { event = Click[{ x = x.x, y = x.y }], input = i, window = x } } else {
+  let b = get32 t 8u64;
+  let n = if b =? 272u64 { 1u64 } else { if b =? 273u64 { 3u64 } else { if b =? 274u64 { 2u64 } else { 0u64 } } };
+  let m : mouse = { place = x.place, button = n };
+  if code =? 3u64 && 0u64 < n {
+    let e : event = if get32 t 12u64 =? 1u64 { Press[m] } else { Release[m] }; { event = e, input = i, window = x } } else {
     { event = Other, input = i, window = x } } } } }
 // A size of 0 lets us choose.
 val asked_size : wayland_window ⇒ str ⇒ wayland_window = fun x t {

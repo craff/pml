@@ -110,6 +110,8 @@ extern "stdio.h"  type file = "FILE *"
 extern "stdio.h"  val close_file : file ⇒ꜝ int32 = fclose
 ```
 
+- The header may also be a file next to the modules, written for the program: `extern "lib/window_windows.h"`. It is searched
+  after the ones of the system, in the current directory and then in the library.
 - When the program is compiled, clang checks that this type is the one of the header. The arguments of type `{}`, and
   the proofs, are not given to C.
 - A string after `=` is an expression of C, which can use the names of the arguments. It is also checked by clang, which

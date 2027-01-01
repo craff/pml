@@ -417,12 +417,14 @@ let link externs src exe =
   let stubs = if externs = [] then "" else
     begin
       let write name code = let ch = open_out (file name) in output_string ch code; close_out ch in
+      (* the headers of the libraries in PML *)
+      let dirs = String.concat "" (List.map (fun d -> " -idirafter " ^ q d) ("." :: Config.path)) in
       write "c.cpp" (C_stubs.check externs);
-      if Sys.command (Printf.sprintf "%s -std=c++14 -nostdinc++ %s -fsyntax-only %s" clang
-                        "-Werror=conversion -Werror=sign-conversion" (q (file "c.cpp"))) <> 0 then
+      if Sys.command (Printf.sprintf "%s -std=c++14 -nostdinc++ %s%s -fsyntax-only %s" clang
+                        "-Werror=conversion -Werror=sign-conversion" dirs (q (file "c.cpp"))) <> 0 then
         (Output.err_msg "The types of these functions of C are not the ones of the program."; exit 1);
       write "c.c" (C_stubs.code externs);
-      run "%s %s -Xclang -disable-llvm-passes -fno-pic -emit-llvm -S %s -o %s" clang !level
+      run "%s %s%s -Xclang -disable-llvm-passes -fno-pic -emit-llvm -S %s -o %s" clang !level dirs
         (q (file "c.c")) (q (file "c0.ll"));
       without_target "c0.ll" "c.ll"; Sys.remove (file "c.cpp"); Sys.remove (file "c.c"); Sys.remove (file "c0.ll");
       q (file "c.ll")
@@ -453,7 +455,7 @@ let link externs src exe =
   let frames = if is "\"x86_64" then "" else "--frame-pointer=all" in
   run "llc %s %s %s -filetype=obj %s -o %s" !level code frames
     (q (file "4.bc")) (q (file ".o"));
-  let libs = if is "windows" then "-lm -lws2_32 -lntdll" else "-lm" in
+  let libs = if is "windows" then "-lm -lws2_32 -lntdll -luser32 -lgdi32" else "-lm" in
   run "%s %s -pthread %s -o %s %s" linker exe_options (q (file ".o")) (q exe) libs;
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]

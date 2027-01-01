@@ -105,6 +105,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `case` and `let` with an unknown type: it is fixed by the first branch (question in #202).
 - [ ] PMLSurf: a window with a triangle on Windows, macOS, X11 and Wayland.
 
+- [ ] `pml` keeps too much memory from one file to the next: more than 6 GB for the whole library in one run without `.mem`.
+
 ## 4. Integers
 
 - [x] The addition, the subtraction, the comparison and the product with a digit of `bignat` are proved (#241).

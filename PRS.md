@@ -185,7 +185,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 177 | [#238](https://github.com/craff/pml/pull/238) | 👀 look first | Dossiers, ajout à la fin d'un fichier, entrée et sortie standard | `lib/slow-proofs` (#237) | +151 −0 |
 | 178 | [#239](https://github.com/craff/pml/pull/239) | ✅ merge | Message d'erreur d'un effet refusé : pml s'arrêtait | `lib/directories` (#238) | +6 −3 |
 | 179 | [#240](https://github.com/craff/pml/pull/240) | ✅ merge | PMLHttp : pause quand il y a trop de fichiers ouverts | `fix/print-positions` (#239) | +15 −2 |
-| 180 | [#241](https://github.com/craff/pml/pull/241) | 👀 look first | Entiers de taille quelconque : addition, soustraction et comparaison prouvées | `lib/http-pause` (#240) | +265 −5 |
+| 180 | [#242](https://github.com/craff/pml/pull/242) | 👀 look first | close et open agissent sur toutes les copies d'une définition | `lib/http-pause` (#240) | +23 −2 |
+| 181 | [#241](https://github.com/craff/pml/pull/241) | 👀 look first | Entiers de taille quelconque : addition, soustraction et comparaison prouvées | `fix/open-close-copies` (#242) | +265 −5 |
 
 ## Reviews
 
@@ -284,6 +285,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#239** ✅ merge: 3 lines in `src/pml.ml`: `<>` between two positions stopped `pml`.
 - **#240** ✅ merge: `pause` in `lib/tasks.pml`, and `is_full` in `lib/socket.pml`.
 - **#241** 👀 look first: `lib/bignat_laws.pml`: the statements of the laws. No axiom is new.
+- **#242** 👀 look first: `Env.current`: `open` and `close` count for the definitions of the other files. On `master`, 7 lines with the tables that exist: see `latest`.
 
 ## Branches to delete
 
@@ -311,7 +313,7 @@ git push origin --delete \
   fix/weak-application
 ```
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `draft/grammars`, `gc/wait-stats`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `draft/grammars`, `fix/close-copies`, `gc/wait-stats`.
 
 ## Local branches
 

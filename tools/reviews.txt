@@ -106,3 +106,4 @@
 239 | ok | 3 lines in `src/pml.ml`: `<>` between two positions stopped `pml`.
 240 | ok | `pause` in `lib/tasks.pml`, and `is_full` in `lib/socket.pml`.
 241 | look | `lib/bignat_laws.pml`: the statements of the laws. No axiom is new.
+242 | look | `Env.current`: `open` and `close` count for the definitions of the other files. On `master`, 7 lines with the tables that exist: see `latest`.

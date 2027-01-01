@@ -11,6 +11,7 @@ type infix = { name:string
 let infix_tbl : (string, infix) Hashtbl.t = Hashtbl.create 101
 
 module SMap = Map.Make(String)
+module IdMap = Map.Make(struct type t = string * Flow.loc let compare = compare end)
 
 type env =
   { global_sorts  : any_sort SMap.t
@@ -19,6 +20,7 @@ type env =
   ; local_exprs   : any_expr SMap.t
   ; global_values : value SMap.t
   ; local_values  : value SMap.t
+  ; copies        : value IdMap.t (** the values of [global_values], and the ones with a hidden name *)
   ; local_infix   : infix SMap.t }
 
 let empty =
@@ -28,6 +30,7 @@ let empty =
   ; local_exprs   = SMap.empty
   ; global_values = SMap.empty
   ; local_values  = SMap.empty
+  ; copies        = IdMap.empty
   ; local_infix  = SMap.empty }
 
 let env = ref empty
@@ -40,6 +43,13 @@ let find_expr : string -> any_expr =
 
 let find_value : string -> value =
   fun id -> SMap.find id !env.global_values
+
+let value_id : value -> string * Flow.loc = fun v -> (v.value_name.elt, Flow.loc v.value_name.pos)
+
+(** Each file that is loaded has its own copies of the values that it uses. This gives the one that [open] and [close]
+    change in the current file. *)
+let current : value -> value = fun v ->
+  try IdMap.find (value_id v) !env.copies with Not_found -> v
 
 let add_sort : type a. string -> a sort -> unit =
   fun id s ->
@@ -116,7 +126,8 @@ let add_value : strloc -> bool option -> term -> prop -> e_valu Lazy.t -> bool =
     in
     let global_values = SMap.add value_name.elt nv !env.global_values in
     let local_values = SMap.add value_name.elt nv !env.local_values in
-    env := {!env with global_values; local_values};
+    let copies = IdMap.add id nv !env.copies in
+    env := {!env with global_values; local_values; copies};
     closed
 
 let add_infix : string -> infix -> unit =
@@ -252,7 +263,8 @@ let load_file : string -> unit = fun fn ->
     let global_sorts  = SMap.fold SMap.add local_sorts !env.global_sorts  in
     let global_exprs  = SMap.fold SMap.add local_exprs !env.global_exprs  in
     let global_values = SMap.fold SMap.add local_values !env.global_values in
-    env := { !env with global_sorts; global_exprs; global_values }
+    let copies = SMap.fold (fun _ v -> IdMap.add (value_id v) v) local_values !env.copies in
+    env := { !env with global_sorts; global_exprs; global_values; copies }
 
 exception Unknown_constructors of string list
 exception Unknown_fields of string list

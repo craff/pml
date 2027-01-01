@@ -9,8 +9,9 @@ include lib.uint64_rec
 
 type bignat = list⟨uint64⟩
 
-val low32 : uint64 ⇒ uint64 = fun x { u64_and x 4294967295u64 }
-val high32 : uint64 ⇒ uint64 = fun x { u64_shr x 32u64 }
+val base : pos64 = 4294967296u64
+val low32 : uint64 ⇒ uint64 = fun x { x % base }
+val high32 : uint64 ⇒ uint64 = fun x { x / base }
 
 val big_of_u64 : uint64 ⇒ bignat = fun x { low32 x :: high32 x :: [] }
 
@@ -46,15 +47,16 @@ val rec big_add_carry : bignat ⇒ bignat ⇒ uint64 ⇒ bignat = fun a b c {
 }
 val big_add : bignat ⇒ bignat ⇒ bignat = fun a b { big_add_carry a b 0u64 }
 
+val first_digit : bignat ⇒ uint64 ⇒ uint64 = fun b c { case b { [] → c | y :: _ → y + c } }
+val other_digits : bignat ⇒ bignat = fun b { case b { [] → [] | _ :: b → b } }
 // a - b - c, when it is positive.
 val rec big_sub_carry : bignat ⇒ bignat ⇒ uint64 ⇒ bignat = fun a b c {
   case a {
     []      → []
     x :: a1 →
-      let y = case b { [] → c | y :: b1 → y + c };
-      let b1 : bignat = case b { [] → [] | y :: b1 → b1 };
+      let y = first_digit b c; let b1 = other_digits b;
       if y ≤ x { x - y :: big_sub_carry a1 b1 0u64 }
-      else { x + 4294967296u64 - y :: big_sub_carry a1 b1 1u64 }
+      else { x + base - y :: big_sub_carry a1 b1 1u64 }
   }
 }
 val big_sub : bignat ⇒ bignat ⇒ bignat = fun a b { big_sub_carry a b 0u64 }

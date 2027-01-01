@@ -22,8 +22,9 @@ include lib.window
 include lib.control
 include lib.theme
 
-// [s] is what the objects of the window remember. The view is computed from the document only.
-type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d }
+// [s] is what the objects of the window remember. The view is computed from the document only. The program ends when the document is
+// [finished], or when the window is closed.
+type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; finished : d ⇒ bool }
 
 // [late] says if the window does not show the last document.
 type shown⟨d,s⟩ = { document : d ; state : s ; width : uint64 ; height : uint64 ; late : bool }
@@ -46,20 +47,20 @@ val react_to : ∀d s m, theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) 
 
 val is_close : event ⇒ bool = fun e {
   case e { Close → true | Size[_] → false | Draw → false | Key[_] → false | Move[_] → false | Press[_] → false | Release[_] → false | Other → false } }
-val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun k c t view step i w x fail {
+val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ (d ⇒ bool) ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun k c t view step finished i w x fail {
     case k {
       0u64     → i.out
       k + 1u64 →
         // the other events that are there come before the next picture
-        if x.late && length i.rest =? 0u64 {
+        if finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
           let l = all_on c (drawings t (view x.document) x.state x.width x.height);
           let r = show_picture i w (draw_all l x.width x.height) fail;
-          events k c t view step r.input r.window (resized x x.width x.height false) fail
+          events k c t view step finished r.input r.window (resized x x.width x.height false) fail
         } else {
           let r = next_event i w fail;
           if is_close r.event { r.input.out }
-          else { events k c t view step r.input r.window (react_to t view step r.event x) fail } } } }
+          else { events k c t view step finished r.input r.window (react_to t view step r.event x) fail } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
@@ -67,7 +68,7 @@ val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
       let r = open_window out p title w h fail;
-      events (sized 18446744073709551615u64) c t a.view a.step r.input r.window
+      events (sized 18446744073709551615u64) c t a.view a.step a.finished r.input r.window
         { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false } fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

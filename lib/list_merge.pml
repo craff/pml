@@ -102,3 +102,55 @@ val rec merge_end : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀v
              use sorted_tail o z rv {}; use merge_end o r v e {} {}; qed
     }
   }
+
+//// In two parts ///////////////////////////////////////////////////////////
+
+// Are all the elements before [h], or equal to it? And is [h] before none of them?
+val rec all_before : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ a ⇒ bool = fun o l h {
+  case l { [] → true | x::l → o.cmp x h && all_before o l h } }
+val rec all_less : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ a ⇒ bool = fun o l h {
+  case l { [] → true | x::l → not (o.cmp h x) && all_less o l h } }
+
+// It is enough to look at the last element if the list is sorted.
+val rec last_before : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀z h∈a, sorted o (l @ (z::[])) ⇒ o.cmp z h ⇒
+    all_before o (l @ (z::[])) h = fun o l z h h1 h2 {
+  case l {
+    []   → qed
+    x::l → let s = l @ (z::[]); use first_last o l x z {}; use o.trans x z h {} {}; use sorted_tail o x s {};
+           use last_before o l z h {} {}; qed } }
+val rec last_less : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀z h∈a, sorted o (l @ (z::[])) ⇒ ¬ o.cmp h z ⇒
+    all_less o (l @ (z::[])) h = fun o l z h h1 h2 {
+  case l {
+    []   → qed
+    x::l → let s = l @ (z::[]); use first_last o l x z {}; use sorted_tail o x s {};
+           use last_less o l z h {} {}; if o.cmp h x { use o.trans h x z {} {}; ✂ } else { qed } } }
+
+// The elements of [l] come before the first one of [m], in the first list or in the second one.
+val before_first : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ ⇒ bool = fun o l m {
+  case m { [] → true | y::_ → all_before o l y } }
+val less_first : ∀a, total_preorder⟨a⟩ ⇒ list⟨a⟩ ⇒ list⟨a⟩ ⇒ bool = fun o l m {
+  case m { [] → true | y::_ → all_less o l y } }
+val rec merge_app : ∀a, ∀o∈total_preorder⟨a⟩, ∀l1 m1 l2 m2∈list⟨a⟩, before_first o l1 m2 ⇒ less_first o l2 m1 ⇒
+    merge o (l1 @ m1) (l2 @ m2) ≡ merge o l1 l2 @ merge o m1 m2 = fun o l1 m1 l2 m2 h1 h2 {
+  case l1 {
+    []    →
+      case l2 {
+        []    → qed
+        y::r2 →
+          case m1 {
+            []   → qed
+            x::_ → if o.cmp x y { ✂ } else { use merge_app o l1 m1 r2 m2 {} {}; qed } } }
+    x::r1 →
+      case l2 {
+        []    →
+          use merge_nil o r1;
+          case m2 {
+            []   → use merge_nil o m1; qed
+            y::_ → if o.cmp x y { use merge_app o r1 m1 l2 m2 {} {}; qed } else { ✂ } }
+        y::r2 →
+          if o.cmp x y {
+            show before_first o r1 m2 using { case m2 { [] → qed | z::_ → if o.cmp x z { qed } else { ✂ } } };
+            use merge_app o r1 m1 l2 m2 {} {}; qed
+          } else {
+            show less_first o r2 m1 using { case m1 { [] → qed | z::_ → if o.cmp z y { ✂ } else { qed } } };
+            use merge_app o l1 m1 r2 m2 {} {}; qed } } } }

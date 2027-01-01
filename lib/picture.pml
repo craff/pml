@@ -44,9 +44,10 @@ val rec strips : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ ui
         if rest =? 0u64 { [] } else {
           let n = if rest ≤ 16u64 { rest } else { 16u64 };
           (parallel { draw_lines (sized n) f w column line first (new_bytes (4u64 * w * n)) }) :: strips k f w column line (first + n) (rest - n) } } }
+val squares : pos64 ⇒ uint64 ⇒ uint64 = fun grain n { (n + grain - 1u64) / grain }
 // One point for each square of [grain] pixels. The last byte of a point is 0 where there is nothing.
 val draw_points : pos64 ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ picture = fun grain f w h {
-  let parts = fun n { (n + grain - 1u64) / grain }; let place = fun n i { coordinate (i * grain + grain / 2u64) n };
+  let parts = squares grain; let place = fun n i { coordinate (i * grain + grain / 2u64) n };
   let c = parts w; let l = parts h;
   let all = strips (sized l) f c (place w) (fun i { 0f32 -ᶠ₃₂ place h i }) 0u64 l;
   { width = c, height = l, bytes = concat (map (fun s { force s }) all) } }

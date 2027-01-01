@@ -1,4 +1,4 @@
-// What is drawn in a picture, in pixels from the top on the left: plates, texts and functions. The last ones hide the first ones.
+// What is drawn in a picture, in pixels from the top on the left: plates, texts, pictures and scenes. The last ones hide the first ones.
 include lib.bool
 include lib.option
 include lib.list
@@ -14,6 +14,7 @@ include lib.string
 include lib.chars
 include lib.shader
 include lib.picture
+include lib.scene
 include lib.font
 include lib.utf8
 
@@ -76,11 +77,12 @@ val paint : box ⇒ (uint64 ⇒ uint64 ⇒ point_color) ⇒ picture ⇒ picture 
 
 //// Drawings ////////////////////////////////////////////////////////////////
 
-// The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. A function has its coordinates from
-// -1 to 1 in its box, and it is computed once for each square of [grain] pixels. Nothing is drawn out of [clip].
+// The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. The pictures, also the ones of
+// the scenes, have one point for each square of [grain] pixels. Nothing is drawn out of [clip].
 type plate = { box : box ; high : color ; low : color ; border : color ; round : float32 }
 type form = [ Plate of plate ; Text of { left : uint64 ; top : uint64 ; face : face ; text : str ; color : color }
-            ; Function of { box : box ; grain : pos64 ; function : float32 ⇒ float32 ⇒ pixel } ]
+            ; Picture of { box : box ; grain : pos64 ; picture : picture }
+            ; Scene of { box : box ; grain : pos64 ; scene : scene⟨{}⟩ } ]
 type drawing = { clip : box ; form : form }
 
 // The distance to the border, positive outside.
@@ -105,15 +107,19 @@ val rec #loop draw_letters : list⟨letter_place⟩ ⇒ box ⇒ color ⇒ uint64
       let m = k.image; let x = left + k.x + m.left; let y = top + m.top;
       let b = common clip { left = x, top = y, width = m.width, height = m.height };
       draw_letters l clip c left top (paint b (draw_letter m c x y) p) } }
+// The last byte of a point of [q] is 0 where nothing is drawn.
+val put_picture : box ⇒ box ⇒ pos64 ⇒ picture ⇒ picture ⇒ picture = fun clip b grain q p {
+  paint (common clip b) (fun x y {
+    let i = 4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain); let byte = fun k { u8_to_u64 (at q.bytes (i + k)) };
+    { color = { red = byte 2u64, green = byte 1u64, blue = byte 0u64 }, cover = byte 3u64 } }) p }
 val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
   case d.form {
     Plate[q]    → paint (common d.clip q.box) (draw_plate q) p
     Text[t]     → draw_letters (line_of t.face t.text).letters d.clip t.color t.left (t.top + t.face.above) p
-    Function[f] →
-      let b = f.box; let grain = f.grain; let q = draw_points grain f.function b.width b.height;
-      paint (common d.clip b) (fun x y {
-        let i = 4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain); let byte = fun k { u8_to_u64 (at q.bytes (i + k)) };
-        { color = { red = byte 2u64, green = byte 1u64, blue = byte 0u64 }, cover = byte 3u64 } }) p } }
+    Picture[q]  → put_picture d.clip q.box q.grain q.picture p
+    Scene[s]    →
+      let b = s.box; let q = draw_points s.grain (fun x y { color_of black x y (look s.scene x y) }) b.width b.height;
+      put_picture d.clip b s.grain q p } }
 val blank : uint64 ⇒ uint64 ⇒ picture = fun w h {
   let n = 4u64 * w * h; { width = w, height = h, bytes = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 } }
 val draw_all : list⟨drawing⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun l w h { fold_left draw_form (blank w h) l }

@@ -176,7 +176,7 @@ val margin : ∀s m, uint64 ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun n c 
 val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l {
   { start = {}
   , width = fun _ _ { { least = w, wish = w, stretch = 1000u64 } }, height = fun _ _ _ { { least = h, wish = h, stretch = 1000u64 } }
-  , draw = fun _ b clip _ { drawn (common clip b) Function[{ box = b, grain = grain, function = fun x y { color_of black x y (look l x y) } }] :: [] }
+  , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = b, grain = grain, scene = map_scene (fun _ { {} }) l }] :: [] }
   , react = fun _ b e s {
       case e {
         Press[p] →

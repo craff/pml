@@ -440,7 +440,10 @@ let link externs src exe =
   (* the bounds of the arrays only leave the loops after the first vectorisation *)
   let passes =
     if !level = "-O0" || !level = "-O1" then passes else
-      passes ^ ",function(loop-vectorize,instcombine,simplifycfg)" in
+      (* this pass must not stop if it could do more: LLVM 18 and the next ones have an option, already in the others *)
+      let option = "no-verify-fixpoint" in
+      let combine = if contains passes option then "instcombine<" ^ option ^ ">" else "instcombine" in
+      passes ^ ",function(loop-vectorize," ^ combine ^ ",simplifycfg)" in
   run "opt -passes=%s -internalize-public-api-list=main \
        -vectorize-slp=false -S %s -o %s"
     (q passes) (q (file "1.bc")) (q (file "2.ll"));

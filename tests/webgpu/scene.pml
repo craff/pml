@@ -12,6 +12,7 @@ include lib.string_print
 include lib.chars
 include lib.error
 include lib.file
+include lib.environment
 include lib.shader
 include lib.picture
 include lib.scene
@@ -28,6 +29,8 @@ val clicks : sizes ⇒ pos64 ⇒ uint64 ⇒ str = fun d w h {
   array_init 0u64 (w * h - 1u64) (fun i { case click_scene (balls d) w h (i % w) (i / w) { None → '0' | Some[m] → case m { Red → '1' | Green → '2' } } }) }
 val main : {} =
   try fail {
+    // the checker stops at a function of C: it would be very slow to compute the picture
+    let _ = variable "HOME";
     let d : sizes = { red = 0.5f32, green = 0.4f32 };
     write_file "scene.ppm" (ppm (draw_scene black (balls d) 320u64 240u64)) fail;
     write_file "scene.clicks" (clicks d 320u64 240u64) fail;

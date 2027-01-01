@@ -36,7 +36,7 @@ val rec #loop draw_lines : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pix
       let y = 0f32 -ᶠ₃₂ coordinate k.int h; draw_lines k f w h (draw_line (sized w) f w y (4u64 * w * k.int) t) } }
 val draw : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun s u w h {
   let n = 4u64 * w * h; let t = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8;
-  { width = w, height = h, bytes = draw_lines (sized h) (run s u) w h t } }
+  { width = w, height = h, bytes = draw_lines (sized h) (color_at s u) w h t } }
 
 // The format PPM, to look at a picture.
 val ppm : picture ⇒ str = fun p {

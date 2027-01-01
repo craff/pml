@@ -316,10 +316,15 @@ let rec compute info calls links arrays bounds =
 
 type position =
   | At_value of int
-  | At_mixed of int * int  (** with the position in the mask of the header *)
+  | At_mixed of int * int * mixed  (** with the position in the mask of the header *)
   | At_raw   of int
   | At_small of int * small   (** first bit in the header *)
   | At_packed of packed
+
+(** The type of the integers of a field with both kinds. *)
+and mixed =
+  | Always    of Prim.kind
+  | In_header of int       (** 3 bits of the header, from this one *)
 
 (** A field with both kinds, in the header if it is small enough, and in a word otherwise.
     The words of these fields are after the values, only for the fields that need one. *)
@@ -461,6 +466,15 @@ let rec blocks info links repr index wide =
   let size (p : Layout.t) k = try Hashtbl.find p.sizes k with Not_found -> 0 in
   let size_field k l = if small k l = None then field k l else Word in
   let packed = packed_fields links repr repr_of used size_field (size values) in
+  (* the type of the integers of a field does not depend on the record, or is in the header *)
+  let numbers = Hashtbl.create 101 in
+  let add (k, u) = match (k, u) with
+    | (Flow.Rec _, Flow.Prj(_,l)) -> List.iter (fun n -> if not (List.mem n (Hashtbl.find_all numbers l)) then
+                                                           Hashtbl.add numbers l n) (repr.numbers k l)
+    | _                           -> ()
+  in
+  List.iter add links;
+  let type_of l first i = match Hashtbl.find_all numbers l with [n] -> Always n | _ -> In_header (first + 3 * i) in
   let position k l =
     let nb = size values k in
     match (small k l, field k l) with
@@ -469,7 +483,7 @@ let rec blocks info links repr index wide =
     | (None  , Mixed) ->
        (match packed k l with
         | Some p -> At_packed p
-        | None   -> let i = Layout.field mixed k l in At_mixed (nb + i, i))
+        | None   -> let i = Layout.field mixed k l in At_mixed (nb + i, i, type_of l (used k) i))
     | (None  , Raw _) -> At_raw (nb + size mixed k + Layout.field raws k l)
   in
   let positions = Hashtbl.create 101 in
@@ -495,7 +509,7 @@ let rec blocks info links repr index wide =
              | At_raw _   -> Dyn_raws (Layout.M.find l raws.labels)
              | At_mixed _ | At_small _ | At_packed _ -> Dyn_raws 0)
         | _                       -> ());
-       if size mixed k > max_mixed then bad := labels k @ !bad
+       if size mixed k > max_mixed || (used k + 3 * size mixed k > header_bits && packed k l = None) then bad := labels k @ !bad
     | _                           -> ()
   in
   List.iter add links;
@@ -514,7 +528,7 @@ let rec blocks info links repr index wide =
     | (Some s, _) when index k + bits s <= header_bits ->
        (word_size (0,0), At_small (index k, s))
     | (_, Word)  -> ((1,0), At_value 0)
-    | (_, Mixed) -> ((0,1), At_mixed(0,0))
+    | (_, Mixed) -> ((0,1), At_mixed(0, 0, match repr.numbers k c with [n] -> Always n | _ -> In_header (index k)))
     | (_, Raw _) -> ((0,1), At_raw 0)
   in
   { sizes = (fun k -> word_size (size values k, size mixed k + size raws k)); arg

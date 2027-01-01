@@ -449,7 +449,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let c = if packs = [] then c else Seq(Pack(x,last,packs), c) in
     let fn (p,l) c = match ((p : Repr.position), l) with
       | (At_raw i      , [r])   -> Seq(Fill(x,i,r), c)
-      | (At_mixed(i,b) , [p;r]) -> Seq(Fill_mixed(x,i,b,p,r), c)
+      | (At_mixed(i,b,n), [p;r]) -> Seq(Fill_mixed(x,i,b,n,p,r), c)
       | (At_small(i,s) , [o])   -> Seq(Fill_small(x,i,s,o), c)
       | _                       -> assert false
     in
@@ -489,7 +489,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Loc x when M.mem x !mixed ->
        if !filling then (Output.err_msg "Too many fields in a recursive value."; exit 1);
        let (y, z) = (temp (), temp ()) in
-       let box = Seq(Box(z, M.find x !mixed), Yield [Loc z]) in
+       let box = Seq(Box(z, M.find x !mixed, o), Yield [Loc z]) in
        Join([(y,false)], If([(Is_raw o, box)], Yield [o]), k (Loc y))
     | _                         -> k o
 
@@ -525,9 +525,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | At_small(i, (Number kd as s)) ->
        let r = temp () in Seq(Load_small(r,o,i,s,atomic), box kd x r k)
     | At_small(i,s) -> Seq(Load_small(x,o,i,s,atomic), k ())
-    | At_mixed(i,b) ->
+    | At_mixed(i,b,n) ->
        let r = temp () in
-       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,Prim.u64,atomic), k ())
+       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,n,atomic), k ())
     | At_packed p   ->
        let r = temp () in
        mixed := M.add x (Loc r) !mixed; Seq(Load_packed(x,r,o,p), k ())
@@ -536,7 +536,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   and integer kind = match (kind : Repr.kind) with Raw kd -> kd | _ -> Prim.u64
 
   (* A value for a raw integer that has just been read. *)
-  and box kd x r k = boxed := M.add x (kd, Loc r) !boxed; Seq(Box(x, Loc r), k ())
+  and box kd x r k = boxed := M.add x (kd, Loc r) !boxed; Seq(Box(x, Loc r, Cst (CMark kd)), k ())
 
   and values vs k = match vs with
     | []    -> k []
@@ -553,7 +553,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     let vars = List.map fst (vars @ late) in
     let nb = start + List.length vars in
     let nm = List.length mixeds in
-    let at_mixed i (y,_) = (y, Repr.At_mixed(nb + i, i)) in
+    let at_mixed i (y,_) = (y, Repr.At_mixed(nb + i, i, In_header (3 * i))) in
     (List.mapi (fun i y -> (y, Repr.At_value(start + i))) vars
      @ List.mapi at_mixed mixeds
      @ List.mapi (fun i (y,_) -> (y, Repr.At_raw(nb + nm + i))) raws,
@@ -706,7 +706,7 @@ let print : info -> out_channel -> unit = fun info ch ->
             (* an array of numbers has the same elements when its header says what it contains *)
             if not (List.mem a.elements [Numbers kind; Dynamic]) then
               (Output.err_msg "%s: the elements of this array are not kept as in C." e.code; exit 1);
-            args l (fun l -> k ((o, Some a)::l))
+            args l (fun l -> k ((o, Some (a, kind))::l))
        in
        values (List.map snd vs) (fun os ->
          args (List.map2 (fun (a,v) o -> (a,v,o)) (List.combine e.args vs) os) (fun l ->
@@ -1158,7 +1158,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in
   let has_hp f = allocates f || is_env f in
   let nums = Hashtbl.fold (fun c () l -> match c with
-    | CNum(_,n) when not (List.mem n l) -> n::l
+    | CNum(k,n) when not (List.mem (Repr.code k, n) l) -> (Repr.code k, n)::l
     | _                                 -> l) closures [] in
   let funs = add_last is_used funs in
   llvm_program allocates has_hp is_used parallel (index_bits info) nums !(info.externs) !statics funs (List.rev !main) ch

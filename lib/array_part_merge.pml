@@ -139,8 +139,8 @@ val rec merge_part_taken : ∀i j k a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes�
               use index_apart kx c hi e {} {} {}; let g = next_apart kx c hi {} {}; use index_refl kx c;
               merge_part_before ix jx kx o s t lo hi r' z n' m p' q c' {} {} {} {} c {} {} {} } };
           use merge_part_taken ix jx kx o s t lo hi r' z n' m p' q c' {} {} {} {}; use taken_next ix ls hs s p n {} {};
-          if m =? 0u64 { use eq_equal m 0u64 {}; use taken_none jx lt ht t q; use merge_nil o (taken ix ls hs s p' n' {});
-          qed } else {
+          let a1 = taken ix ls hs s p' n' {}; let b = taken jx lt ht t q m {};
+          if m =? 0u64 { use eq_equal m 0u64 {}; use taken_none jx lt ht t q; use merge_nil o a1; qed } else {
             use region_inside jx lt ht t q m {} {}; use taken_next jx lt ht t q m {} {}; let y = array_get t q;
             show o.cmp x y; use region_rest jx lt ht q m {} {}; qed }
         } else {
@@ -155,6 +155,7 @@ val rec merge_part_taken : ∀i j k a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes�
               use index_apart kx c hi e {} {} {}; let g = next_apart kx c hi {} {}; use index_refl kx c;
               merge_part_before ix jx kx o s t lo hi r' z n m' p q' c' {} {} {} {} c {} {} {} } };
           use merge_part_taken ix jx kx o s t lo hi r' z n m' p q' c' {} {} {} {}; use taken_next jx lt ht t q m {} {};
+          let b1 = taken jx lt ht t q' m' {}; let a = taken ix ls hs s p n {};
           if n =? 0u64 { use eq_equal n 0u64 {}; use taken_none ix ls hs s p; qed } else {
             use region_inside ix ls hs s p n {} {}; use taken_next ix ls hs s p n {} {}; let y = array_get s p;
             show ¬ o.cmp y x; use region_rest ix ls hs p n {} {}; qed }

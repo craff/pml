@@ -5,12 +5,14 @@ include lib.list
 include lib.uint64
 include lib.uint64_proofs
 include lib.uint64_order
+include lib.int32
 include lib.int64
 include lib.uint16
 include lib.uint8
 include lib.array
 include lib.string
 include lib.error
+include lib.interrupt
 include lib.file
 include lib.socket
 include lib.poll
@@ -26,8 +28,24 @@ val new_stop : fails⟨io_error⟩ →ꜝ stop = fun fail {
   connected s fail; { seen = s, asked = l } }
 // To call only once.
 val ask_stop : stop ⇒ꜝ {} = fun s { close_socket s.asked }
+
+// Ctrl-C asks the stop too. The system calls a function of C: it closes the side that is seen for reading, or the other one
+// on Windows.
+#if windows
+extern "winsock2.h stdint.h" val c_wake_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
+  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
+      pml_on_interrupt((void (*)(intptr_t, int))closesocket, (intptr_t)asked); 0; })"
+#else
+extern "sys/socket.h stdint.h" val c_wake_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
+  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
+      pml_on_interrupt((void (*)(intptr_t, int))shutdown, (intptr_t)seen); 0; })"
+#endif
+extern "stdint.h" val c_forget_stop : {} ⇒ꜝ int32 =
+  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t); pml_on_interrupt(0, 0); 0; })"
+val stop_on_interrupt : stop ⇒ꜝ {} = fun s { let _ = c_wake_stop s.seen s.asked {}; catch_interrupt {} }
+
 // When no task looks at it any more.
-val close_stop : stop ⇒ꜝ {} = fun s { close_socket s.seen }
+val close_stop : stop ⇒ꜝ {} = fun s { let _ = c_forget_stop {}; close_socket s.seen }
 
 // The tasks that wait for the number [who] are woken up when the stop is asked, if it is not already the case.
 val watch_stop : poll ⇒ stop ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun p s who fail {
@@ -37,4 +55,4 @@ type looked = { out : out ; stop : bool }
 val is_asked : out → stop →ꜝ looked = fun out s {
   let b = out.buffer; let n = length b; use leq_refl64 n; use first_room b n {}; let r = c_receive s.seen b 0u64 n {}; let e = r.result;
   let stop : bool = if e <ᵢ₆₄ 0i64 { not (must_wait e) } else { true };
-  { out = { back = out.back, buffer = r.t, closing = false }, stop = stop } }
+  { out = { back = out.back, buffer = r.t, closing = out.closing }, stop = stop } }

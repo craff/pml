@@ -65,6 +65,13 @@ let find_expr : string -> any_expr =
 let find_value : string -> value =
   fun id -> SMap.find id !env.global_values
 
+(** A value that was computed for another file contains the definitions of that file. This gives the ones that [open] and
+    [close] change in the current file. *)
+let current : value -> value = fun v ->
+  let id = (v.value_name.elt, Flow.loc v.value_name.pos) in
+  try DMap.find id !env.local_defs.values with Not_found ->
+  try DMap.find id !env.other_defs.values with Not_found -> v
+
 let add_sort : type a. string -> a sort -> unit =
   fun id s ->
     let global_sorts = SMap.add id (Sort s) !env.global_sorts in

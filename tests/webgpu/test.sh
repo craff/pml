@@ -4,9 +4,10 @@
 set -e
 dir=$(mktemp -d)
 here=$PWD
-dune exec -- pml --quiet -c tests/webgpu/shaders.pml -o "$dir/shaders"
+for f in shaders scene; do dune exec -- pml --quiet -c "tests/webgpu/$f.pml" -o "$dir/$f"; done
 cp tests/webgpu/run.mjs "$dir"; cd "$dir"
 npm install --silent webgpu
-./shaders
-node run.mjs triangle 320 240; node run.mjs bands 320 240; node run.mjs round 320 240 0.25 -0.5 0.4
+./shaders; ./scene
+for s in triangle bands round; do node run.mjs $s 320 240 $s; done
+node run.mjs scene 320 240 scene_0 scene_1 scene_2
 cd "$here"; rm -r "$dir"

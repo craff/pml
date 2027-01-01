@@ -30,6 +30,7 @@ val rec events : ∀o, sized64⟨o⟩ ⇒ input → window → uint64 → uint64
       case r.event {
         Close   → i.out
         Key[n]  → if n =? 9u64 { i.out } else { events k i x w h fail }
+        Click[_] → events k i x w h fail
         Draw    → let i = show_picture i x (draw triangle {} w h) fail; events k i x w h fail
         Size[s] → if s.width =? w && s.height =? h { events k i x w h fail } else {
                     let i = show_picture i x (draw triangle {} s.width s.height) fail; events k i x s.width s.height fail }

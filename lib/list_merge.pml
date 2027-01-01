@@ -50,6 +50,20 @@ val rec isort_app : ∀a, ∀o∈total_preorder⟨a⟩, ∀l1 l2∈list⟨a⟩,
     }
   }
 
+// The merge of sorted lists is sorted.
+val rec merge_sorted : ∀a, ∀o∈total_preorder⟨a⟩, ∀l1 l2∈list⟨a⟩,
+    sorted o l1 ⇒ sorted o l2 ⇒ sorted o (merge o l1 l2) = fun o l1 l2 h1 h2 {
+  case (l1, l2) {
+    ([], _)          → qed
+    (_::_, [])       → qed
+    (x1::r1, x2::r2) →
+      if o.cmp x1 x2 {
+        use sorted_tail o x1 r1 {}; use merge_sorted o r1 l2 {} {};
+        case r1 { [] → qed | y::s → use sorted_ineq o x1 y s {}; if o.cmp y x2 { qed } else { qed } }
+      } else {
+        use sorted_tail o x2 r2 {}; use merge_sorted o l1 r2 {} {}; use o.total x1 x2;
+        case r2 { [] → qed | y::s → use sorted_ineq o x2 y s {}; if o.cmp x1 y { qed } else { qed } } } } }
+
 //// Insertion from the end /////////////////////////////////////////////////
 
 // A larger element stays after the new one.

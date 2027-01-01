@@ -39,10 +39,13 @@ val field : ∀m, uint64 ⇒ str ⇒ (str ⇒ m) ⇒ control⟨writing,m⟩ = fu
   , width = fun t _ { let n = wish * text_width t.face "n"; { least = 40u64, wish = n + 12u64, stretch = 1u64 } }
   , height = fun t _ _ { rigid (t.face.line + 12u64) }
   , draw = fun t b clip x {
-      let i = inner_box b; let c = keep_cursor s x.cursor; let in = common clip i; let place = fun k { i.left + width_before t.face s k - x.start };
+      let i = inner_box b; let c = keep_cursor s x.cursor; let in = common clip i;
+      // the size of the box may have changed since the last key
+      let start = if x.active { see_cursor t.face s c.at i.width x.start } else { x.start };
+      let place = fun k { i.left + width_before t.face s k - start };
       let a = place (before c); let bar : box = { left = place c.at, top = i.top + 2u64, width = 1u64, height = i.height - 4u64 };
       let chosen : box = { left = a, top = i.top + 2u64, width = place (after c) - a, height = i.height - 4u64 };
-      let l : list⟨drawing⟩ = text_in t i clip (i.left - x.start) s t.ink :: [];
+      let l : list⟨drawing⟩ = text_in t i clip (i.left - start) s t.ink :: [];
       let l : list⟨drawing⟩ = if x.active { l @ (drawn in Plate[{ box = bar, high = t.ink, low = t.ink, border = t.ink, round = 0f32 }] :: []) } else { l };
       let l : list⟨drawing⟩ = if no_selection c { l } else {
         drawn in Plate[{ box = chosen, high = t.chosen, low = t.chosen, border = t.chosen, round = 0f32 }] :: l };

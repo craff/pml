@@ -20,6 +20,7 @@
 #include <windows.h>
 #define aligned_alloc(a, n) _aligned_malloc(n, a)
 #else
+#include <errno.h>
 #include <signal.h>
 #include <sys/mman.h>
 #ifndef __FreeBSD__

@@ -22,7 +22,7 @@ val interrupts : bool = false
 extern "stdlib.h" val send_signal : {} ⇒ꜝ int32 = "0"
 #else
 val interrupts : bool = true
-extern "signal.h" val send_signal : {} ⇒ꜝ int32 = "raise(SIGINT)"
+extern "signal.h" val send_signal : {} ⇒ꜝ int32 = "raise(SIGTERM)"
 #endif
 
 val test : bool ⇒ {} = fun b { if b { print "ok\n" } else { print "error\n" } }

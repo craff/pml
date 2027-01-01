@@ -19,27 +19,31 @@ include lib.picture
 include lib.drawing
 include lib.card
 include lib.window
+include lib.time
 include lib.control
 include lib.theme
 
+// While [running], the document receives [tick] about 30 times each second, with the number of milliseconds since the last time, at most 100.
+type clock⟨d,m⟩ = { running : d ⇒ bool ; tick : uint64 ⇒ list⟨m⟩ }
+val no_clock : ∀d m, clock⟨d,m⟩ = { running = fun _ { false }, tick = fun _ { [] } }
 // [s] is what the objects of the window remember. The view is computed from the document only. The program ends when the document is
 // [finished], or when the window is closed.
-type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; finished : d ⇒ bool }
+type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; finished : d ⇒ bool ; clock : clock⟨d,m⟩ }
 
 // [late] says if the window does not show the last document.
-type shown⟨d,s⟩ = { document : d ; state : s ; width : uint64 ; height : uint64 ; late : bool }
+type shown⟨d,s⟩ = { document : d ; state : s ; width : uint64 ; height : uint64 ; late : bool ; date : uint64 }
 val whole : uint64 ⇒ uint64 ⇒ box = fun w h { { left = 0u64, top = 0u64, width = w, height = h } }
 val drawings : ∀s m, theme ⇒ control⟨s,m⟩ ⇒ s ⇒ uint64 ⇒ uint64 ⇒ list⟨drawing⟩ = fun t c s w h {
   let b = whole w h; let back : plate = { box = b, high = t.back, low = t.back, border = t.back, round = 0f32 };
   drawn b Plate[back] :: c.draw t b b s }
 val resized : ∀d s, shown⟨d,s⟩ ⇒ uint64 ⇒ uint64 ⇒ bool ⇒ shown⟨d,s⟩ = fun x w h late {
-  { document = x.document, state = x.state, width = w, height = h, late = late } }
+  { document = x.document, state = x.state, width = w, height = h, late = late, date = x.date } }
 val some_message : ∀m, list⟨m⟩ ⇒ bool = fun l { case l { [] → false | _ :: _ → true } }
 val react_to : ∀d s m, theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ event ⇒ shown⟨d,s⟩ ⇒ shown⟨d,s⟩ = fun t view step e x {
   let act = fun _ {
     let r = (view x.document).react t (whole x.width x.height) e x.state;
     let changed = r.changed || some_message r.messages;
-    { document = fold_left (fun d m { step m d }) x.document r.messages, state = r.state, width = x.width, height = x.height, late = x.late || changed } };
+    { document = fold_left (fun d m { step m d }) x.document r.messages, state = r.state, width = x.width, height = x.height, late = x.late || changed, date = x.date } };
   case e {
     Size[s] → resized x s.width s.height true
     Draw    → resized x x.width x.height true
@@ -47,8 +51,8 @@ val react_to : ∀d s m, theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) 
 
 val is_close : event ⇒ bool = fun e {
   case e { Close → true | Size[_] → false | Draw → false | Key[_] → false | Move[_] → false | Press[_] → false | Release[_] → false | Other → false } }
-val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ (d ⇒ bool) ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun k c t view step finished i w x fail {
+val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ (d ⇒ bool) ⇒ clock⟨d,m⟩ ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun k c t view step finished clock i w x fail {
     case k {
       0u64     → i.out
       k + 1u64 →
@@ -56,11 +60,23 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
         if finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
           let l = all_on c (drawings t (view x.document) x.state x.width x.height);
           let r = show_picture i w (draw_all l x.width x.height) fail;
-          events k c t view step finished r.input r.window (resized x x.width x.height false) fail
+          events k c t view step finished clock r.input r.window (resized x x.width x.height false) fail
         } else {
-          let r = next_event i w fail;
-          if is_close r.event { r.input.out }
-          else { events k c t view step finished r.input r.window (react_to t view step r.event x) fail } } } } }
+          let running = clock.running x.document; let time = now {};
+          let h = if running { wait_event i w (x.date + 33u64) fail } else { { input = i, late = false } };
+          if h.late {
+            let time = now {}; let past = smallest 100u64 (time - x.date);
+            let document = fold_left (fun d m { step m d }) x.document (clock.tick past);
+            events k c t view step finished clock h.input w
+              { document = document, state = x.state, width = x.width, height = x.height, late = true, date = time } fail
+          } else {
+            let r = next_event h.input w fail;
+            if is_close r.event { r.input.out }
+            else {
+              let y = react_to t view step r.event x;
+              // the clock starts when the document begins to run
+              let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
+              events k c t view step finished clock r.input r.window y fail } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
@@ -68,7 +84,7 @@ val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
       let r = open_window out p title w h fail;
-      events (sized 18446744073709551615u64) c t a.view a.step a.finished r.input r.window
-        { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false } fail }) (fun e { fail e.error });
+      events (sized 18446744073709551615u64) c t a.view a.step a.finished a.clock r.input r.window
+        { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false, date = now {} } fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

@@ -8,6 +8,7 @@ include lib.uint64_order
 include lib.uint64_rec
 include lib.uint8
 include lib.int32
+include lib.int64
 include lib.array
 include lib.string
 include lib.chars
@@ -55,6 +56,24 @@ val rec read_more : ∀o, sized64⟨o⟩ ⇒ input → connection → uint64 →
 val read_bytes : input → connection → uint64 → fails⟨task_error⟩ →ꜝ read = fun i c n fail { read_more (sized 18446744073709551615u64) i c n fail }
 val send : input → connection → str → fails⟨task_error⟩ →ꜝ input = fun i c s fail {
   let n = length s; use leq_refl64 n; { out = send_all i.out c s n {} fail, rest = i.rest } }
+
+// Wait for bytes, but not after the time [until]: then [late] is true.
+type heard = { input : input ; late : bool }
+val rec wait_bytes : ∀o, sized64⟨o⟩ ⇒ input → connection → uint64 → fails⟨task_error⟩ →ꜝ heard = fun k i c until fail {
+  if 0u64 < length i.rest { { input = i, late = false } } else {
+    let t : str = array_make 0u64 4095u64 0u8; let n = length t; use whole_room t; let r = c_receive c.socket t 0u64 n {}; let e = r.result;
+    if e <ᵢ₆₄ 0i64 {
+      if must_wait e {
+        let e = c_expect c.poll c.socket (number_of c.who Receive) {};
+        if e <ᵢ₃₂ 0i32 { fail { error = error_of (i32_to_i64 e), out = i.out } } else {
+          let r = await i.out c.who Receive until;
+          case r.reason {
+            Late   → { input = { out = r.out, rest = "" }, late = true }
+            Closed → fail { error = closed_error, out = r.out }
+            Came   → case k { 0u64 → wrong r.out fail | k + 1u64 → wait_bytes k { out = r.out, rest = "" } c until fail } } }
+      } else { fail { error = error_of e, out = i.out } }
+    } else {
+      let n = i64_to_u64 e; if n =? 0u64 { wrong i.out fail } else { { input = { out = i.out, rest = slice r.t 0u64 n }, late = false } } } } }
 
 // A number of [n] bits with a sign.
 val signed : uint64 ⇒ uint64 ⇒ uint64 = fun n x { let half = u64_shl 1u64 (n - 1u64); if x < half { x } else { x - 2u64 * half } }

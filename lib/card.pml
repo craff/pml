@@ -55,13 +55,13 @@ val card_scene : ∀m, card ⇒ scene⟨m⟩ ⇒ uint64 ⇒ uint64 ⇒ꜝ drawn_
   let n = 4u64 * w * h; let t = new_bytes n; let size = length t;
   if n ≤ size { draw_in c t w h {} count texts values sizes } else { { picture = { width = w, height = h, bytes = t }, good = false } } }
 
-// The scenes of a list of drawings become pictures, if the card can draw them.
+// The scenes of a list of drawings become pictures, if the card can draw them: it is fast, and always gives all the pixels.
 val drawing_on : card ⇒ drawing ⇒ꜝ drawing = fun c d {
   case d.form {
     Scene[s] →
       if card_works c {
-        let r = card_scene c s.scene (squares s.grain s.box.width) (squares s.grain s.box.height);
-        if r.good { { clip = d.clip, form = Picture[{ box = s.box, grain = s.grain, picture = r.picture }] } } else { d }
+        let r = card_scene c s.scene s.box.width s.box.height;
+        if r.good { { clip = d.clip, form = Picture[{ box = s.box, grain = 1u64, picture = r.picture }] } } else { d }
       } else { d }
     Plate[_] → d | Text[_] → d | Picture[_] → d } }
 val rec all_on : card ⇒ list⟨drawing⟩ ⇒ꜝ list⟨drawing⟩ = fun c l {

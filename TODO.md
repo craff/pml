@@ -24,7 +24,7 @@ statements, the order of the arguments and the list of the axioms.
       an array, with it or written for `uint64`.
 - [x] A merge of arrays that is proved to be the merge of the lists, for all the types of indices (#223).
 - [x] The parallel one (#225).
-- [ ] A parallel sort of arrays, proved, with this merge: then `merge_arrays` and `par_merge` can leave `examples`.
+- [x] A parallel sort of arrays, proved (#230). `merge_arrays` and `par_merge` have left `examples`.
 - [ ] All the types of indices, in this order: `vector`, `matrix`. Done: `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
@@ -86,6 +86,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] After a wait, `out.buffer` has the bytes of another task, and nothing says it: this was the mistake of #219. A type
       that hides the buffer until something is written in it?
 - [x] PMLHttp: a pipe in the directory does not block the server, 503 when there are too many open files (#224).
+- [ ] PMLHttp: when there are too many open files, the thread that accepts the clients tries again without a pause.
 - [ ] PMLHttp: reading the disk stops the other tasks. Symbolic links are followed: an option to refuse them?
 - [ ] PMLHttp: when it stops, refuse the new clients at once: the socket is closed only when all the threads have finished.
 - [ ] PMLHttp: `GET http://host/path`, which the standard asks the servers to accept.

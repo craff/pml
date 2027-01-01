@@ -172,6 +172,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 164 | [#225](https://github.com/craff/pml/pull/225) | 👀 look first | Fusion parallèle de deux tableaux triés, prouvée | `lib/http-special-files` (#224) | +799 −155 |
 | 165 | [#226](https://github.com/craff/pml/pull/226) | 👀 look first | PMLHttp : l'en-tête et le fichier dans le même paquet | `lib/par-merge` (#225) | +60 −25 |
 | 166 | [#227](https://github.com/craff/pml/pull/227) | 👀 look first | Ctrl-C : un programme peut finir proprement, et arrêter le serveur | `lib/http-fill-buffer` (#226) | +109 −2 |
+| 167 | [#228](https://github.com/craff/pml/pull/228) | ✅ merge | Une attente ne compte plus pour un client (tests bloqués sur macOS) | `runtime/interrupt` (#227) | +31 −17 |
+| 168 | [#229](https://github.com/craff/pml/pull/229) | 👀 look first | Compilateur : les deux parties d'un tableau et les autres fils | `fix/accept-count` (#228) | +38 −0 |
+| 169 | [#230](https://github.com/craff/pml/pull/230) | ✅ merge | Tri parallèle de tableaux, prouvé | `compiler/parts-threads` (#229) | +268 −432 |
 
 ## Reviews
 
@@ -256,6 +259,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#225** 👀 look first: `par_merge_part` in `lib/array_par_merge.pml`: the tasks write in parts that the types separate. The cut is found without a proof, then verified.
 - **#226** 👀 look first: `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header.
 - **#227** 👀 look first: `src/compiler/runtime/interrupt.c`, 35 lines. The signal calls a function of C given by PML.
+- **#228** ✅ merge: a wait does not count for a client: the programs that never ended on macOS.
+- **#229** 👀 look first: `apart` in `temporal.ml`, 9 lines: two parts of the same cut. Five programs try to deceive it.
+- **#230** ✅ merge: the type of `array_par_sort` says all: the list of the result is `isort` of the list. No axiom is new.
 
 ## Branches to delete
 

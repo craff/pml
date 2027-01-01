@@ -58,6 +58,7 @@ val main : {} =
   try_it "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n";
   try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 12\r\nExpect: 100-continue\r\n\r\nabc";
   try_it "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: Chunked\r\n\r\n";
+  try_it "GET / HTTP/1.1\r\nHost: [::1]:8080\r\nX-Odd!#$%&'*+.^_`|~9: 1\r\n\r\n";
   print "refused\n";
   try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nContent-Length: 3\r\n\r\n";
   try_it "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +3\r\n\r\n";
@@ -75,6 +76,11 @@ val main : {} =
   try_it "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n";
   try_it "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n";
   try_it "POST / HTTP/1.0\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+  try_it "GET / HTTP/1.1\r\nHost: a\r\na(b: c\r\n\r\n";
+  try_it "GET / HTTP/1.1\r\nHost: a b/c\r\n\r\n";
+  try_it "GET / HTTP/1.1\r\nHost: a/b\r\n\r\n";
+  try_it "GET /a\tb HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET /\xe9 HTTP/1.1\r\nHost: a\r\n\r\n";
   try_it "get / HTTP/1.1\r\nHost: a\r\n\r\n";
   try_it "GET / HTTP/2.0\r\nHost: a\r\n\r\n";
   try_it "GET  / HTTP/1.1\r\nHost: a\r\n\r\n";

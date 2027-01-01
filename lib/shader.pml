@@ -59,7 +59,7 @@ val run_ops : ops⟨float32,bool,pixel⟩ =
   , sqrt = f32_sqrt, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
   , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }
   , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b } } }
-val run : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ float32 ⇒ float32 ⇒ pixel = fun s u x y { s run_ops u x y }
+val color_at : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ float32 ⇒ float32 ⇒ pixel = fun s u x y { s run_ops u x y }
 
 //// For the card ////////////////////////////////////////////////////////////
 

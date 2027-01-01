@@ -35,7 +35,7 @@ val reset_law : ∀h∈theme, ∀b∈box, ∀p∈mouse, ∀s∈held, ∀d∈docu
   (fold_left (fun d m { act m d }) d (reset.react h b Release[p] s).messages).sizes ≡ no_ball = fun h b p s d _ _ _ { qed }
 
 val program : app⟨document,action⟩ =
-  { start = { sizes = no_ball, wanted = true, clicks = 0u64 }, step = act
+  { start = { sizes = no_ball, wanted = true, clicks = 0u64 }, step = act, finished = fun _ { false }
   , view = fun d {
       margin 12u64 (above (canvas 1u64 200u64 150u64 (picture_of d))
         (beside reset (beside (check_box "Wall" d.wanted Wall) (beside space_beside (label (concat ("Clicks: " :: decimal d.clicks :: []))))))) } }

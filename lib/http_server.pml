@@ -344,7 +344,7 @@ val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → 
       0u64     → close_all out
       k + 1u64 →
         case wait_client (sized 18446744073709551615u64) out l v.stop fail {
-          Stopped[out] → let out = close_all out; last_clients (sized 65536u64) out l who v
+          Stopped[out] → let out = close_all out; let out = last_clients (sized 65536u64) out l who v; end_listening l.socket; out
           Client[r]    →
             let out = welcome r.out l r.socket who v;
             // the other threads can take the next client

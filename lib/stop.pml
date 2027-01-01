@@ -26,26 +26,30 @@ val new_stop : fails⟨io_error⟩ →ꜝ stop = fun fail {
   let s = connect { ip = localhost, port = port_of l fail } fail; let fail : fails⟨io_error⟩ = fun e { close_socket s; fail e };
   let p = new_poll fail; watch p s 0u64 fail; expect p s 0u64 Send fail; let _ = wait p (-1i32) fail; close_poll p;
   connected s fail; { seen = s, asked = l } }
-// To call only once.
-val ask_stop : stop ⇒ꜝ {} = fun s { close_socket s.asked }
 
 // Ctrl-C asks the stop too. The system calls a function of C: it closes the side that is seen for reading, or the other one
-// on Windows.
+// on Windows. To forget it gives 1 if it was already called.
 #if windows
 extern "winsock2.h stdint.h" val c_wake_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
-  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
-      pml_on_interrupt((void (*)(intptr_t, int))closesocket, (intptr_t)asked); 0; })"
+  "({ int pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
+      pml_on_interrupt((void (*)(intptr_t, int))closesocket, (intptr_t)asked); })"
+extern "stdint.h" val c_forget_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
+  "({ int pml_on_interrupt(void (*)(intptr_t, int), intptr_t); pml_on_interrupt(0, (intptr_t)asked); })"
+// To call only once.
+val ask_stop : stop ⇒ꜝ {} = fun s { if c_forget_stop s.seen s.asked {} =?ᵢ₃₂ 0i32 { close_socket s.asked } else { {} } }
 #else
 extern "sys/socket.h stdint.h" val c_wake_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
-  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
-      pml_on_interrupt((void (*)(intptr_t, int))shutdown, (intptr_t)seen); 0; })"
+  "({ int pml_on_interrupt(void (*)(intptr_t, int), intptr_t);
+      pml_on_interrupt((void (*)(intptr_t, int))shutdown, (intptr_t)seen); })"
+extern "stdint.h" val c_forget_stop : ∀seen∈socket, ∀asked∈socket, {} ⇒ꜝ int32 =
+  "({ int pml_on_interrupt(void (*)(intptr_t, int), intptr_t); pml_on_interrupt(0, (intptr_t)seen); })"
+// To call only once.
+val ask_stop : stop ⇒ꜝ {} = fun s { close_socket s.asked }
 #endif
-extern "stdint.h" val c_forget_stop : {} ⇒ꜝ int32 =
-  "({ void pml_on_interrupt(void (*)(intptr_t, int), intptr_t); pml_on_interrupt(0, 0); 0; })"
 val stop_on_interrupt : stop ⇒ꜝ {} = fun s { let _ = c_wake_stop s.seen s.asked {}; catch_interrupt {} }
 
 // When no task looks at it any more.
-val close_stop : stop ⇒ꜝ {} = fun s { let _ = c_forget_stop {}; close_socket s.seen }
+val close_stop : stop ⇒ꜝ {} = fun s { let _ = c_forget_stop s.seen s.asked {}; close_socket s.seen }
 
 // The tasks that wait for the number [who] are woken up when the stop is asked, if it is not already the case.
 val watch_stop : poll ⇒ stop ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun p s who fail {

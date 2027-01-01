@@ -80,6 +80,11 @@ static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
   case WM_LBUTTONUP: case WM_MBUTTONUP: case WM_RBUTTONUP:
     if (!(a & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON))) ReleaseCapture();
     pml_window_event(w, 3, x, y, button); return 0;
+  case WM_MOUSEWHEEL: {                 /* the place is the one on the screen */
+    POINT p = { x, y };
+    ScreenToClient(h, &p); pml_window_event(w, 2, (int)p.x, (int)p.y, (short)HIWORD(a) > 0 ? 4 : 5);
+    return 0;
+  }
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: {
     PAINTSTRUCT p;

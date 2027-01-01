@@ -92,6 +92,10 @@ static void pml_resized(pml_id v, pml_id s, pml_id o) {
   pml_window_event(w, 5, x, y, 0);
 }
 
+static void pml_wheel(pml_id v, pml_id s, pml_id e)  {
+  double d = PML_SEND(double)(e, PML_NAME("scrollingDeltaY"));
+  (void)s; if (d != 0) pml_mouse(v, e, 2, d > 0 ? 4 : 5);
+}
 static void pml_create(void *arg) {
   struct pml_window *w = (struct pml_window *)arg;
   static pml_id view_class;
@@ -103,7 +107,7 @@ static void pml_create(void *arg) {
     const struct { const char *name; void (*f)(pml_id, pml_id, pml_id); } l[] = {
       { "mouseMoved:", pml_moved }, { "mouseDragged:", pml_moved }, { "rightMouseDragged:", pml_moved }, { "otherMouseDragged:", pml_moved },
       { "mouseDown:", pml_down1 }, { "mouseUp:", pml_up1 }, { "otherMouseDown:", pml_down2 }, { "otherMouseUp:", pml_up2 },
-      { "rightMouseDown:", pml_down3 }, { "rightMouseUp:", pml_up3 }, { "keyDown:", pml_key },
+      { "rightMouseDown:", pml_down3 }, { "rightMouseUp:", pml_up3 }, { "scrollWheel:", pml_wheel }, { "keyDown:", pml_key },
       { "windowDidResize:", pml_resized }, { "windowDidChangeBackingProperties:", pml_resized } };
     for (size_t i = 0; i < sizeof l / sizeof *l; i++) add(view_class, PML_NAME(l[i].name), (void *)l[i].f, "v@:@");
     add(view_class, PML_NAME("acceptsFirstResponder"), (void *)pml_yes, "c@:");

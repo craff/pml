@@ -19,6 +19,7 @@ include lib.wire
 include lib.drawing
 include lib.scene
 include lib.control
+include lib.scroll
 include lib.app
 include lib.space
 include lib.solids
@@ -73,16 +74,19 @@ val dandelin_space : camera⟨float32⟩ ⇒ figure ⇒ space⟨float32⟩ = fun
 //// The window //////////////////////////////////////////////////////////////
 
 type view = { turn : float64 ; tilt : float64 ; quality : quality }
+// The time goes from 0 to 2π, and starts again.
 type document = { time : float64 ; speed : float64 ; paused : bool ; view : view }
-type action = [ Tick of uint64 ; Pause ; Restart ; Slower ; Faster ; Shadows ; Mirrors ; Turn of { x : uint64 ; y : uint64 } ; Stop ]
+type action = [ Tick of uint64 ; Go of uint64 ; Pause ; Restart ; Slower ; Faster ; Shadows ; Mirrors ; Turn of { x : uint64 ; y : uint64 } ; Stop ]
 val radians : uint64 ⇒ float64 = fun n { f64_of_i64 (i64_of_u64 n) *ᶠ 0.01f64 }
 val between64 : float64 ⇒ float64 ⇒ float64 ⇒ float64 = fun a b x { if x <ᶠ a { a } else { if b <ᶠ x { b } else { x } } }
 val new_view : document ⇒ view ⇒ document = fun d v { { time = d.time, speed = d.speed, paused = d.paused, view = v } }
 val new_speed : document ⇒ float64 ⇒ document = fun d k { { time = d.time, speed = between64 0.1f64 10f64 (d.speed *ᶠ k), paused = d.paused, view = d.view } }
+val in_turn : float64 ⇒ float64 = fun x { if x <ᶠ 6.283185307179586f64 { x } else { x -ᶠ 6.283185307179586f64 } }
 val act : action ⇒ document ⇒ document = fun a d {
   let v = d.view; let q = v.quality;
   case a {
-    Tick[n] → { time = d.time +ᶠ d.speed *ᶠ f64_of_u64 n *ᶠ 0.001f64, speed = d.speed, paused = d.paused, view = v }
+    Tick[n] → { time = in_turn (d.time +ᶠ d.speed *ᶠ f64_of_u64 n *ᶠ 0.001f64), speed = d.speed, paused = d.paused, view = v }
+    Go[n]   → { time = f64_of_u64 n *ᶠ 0.01f64, speed = d.speed, paused = d.paused, view = v }
     Pause   → { time = d.time, speed = d.speed, paused = not d.paused, view = v }
     Restart → { time = 0f64, speed = d.speed, paused = d.paused, view = v }
     Slower  → new_speed d 0.7f64
@@ -104,6 +108,7 @@ val pause_button : document ⇒ control⟨held,action⟩ = fun d { button (if d.
 val restart_button : control⟨held,action⟩ = button "Start again" Restart
 val slower_button : control⟨held,action⟩ = button "Slower" Slower
 val faster_button : control⟨held,action⟩ = button "Faster" Faster
+val time_slider : document ⇒ control⟨gripped,action⟩ = fun d { slider 628u64 (f64_to_u64 (d.time *ᶠ 100f64)) (fun n { Go[n] }) }
 val shadows_box : document ⇒ control⟨held,action⟩ = fun d { check_box "Shadows" d.view.quality.shadows Shadows }
 val mirrors_box : document ⇒ control⟨held,action⟩ = fun d { check_box "Mirrors" (not (d.view.quality.mirrors =? 0u64)) Mirrors }
 val program : app⟨document,action⟩ =
@@ -117,6 +122,6 @@ val program : app⟨document,action⟩ =
         case space_object v.quality (dandelin_space camera (figure_at d.time)) None { None → [] | Some[o] → o :: [] } };
       margin 12u64 (above (draggable (fun x y { Turn[{ x = x, y = y }] }) Stop (canvas_for 4u64 300u64 300u64 scene)) (above (label (lengths d))
         (beside (pause_button d) (beside restart_button (beside slower_button (beside faster_button
-          (beside space_beside (beside (shadows_box d) (mirrors_box d))))))))) } }
+          (beside (time_slider d) (beside (shadows_box d) (mirrors_box d))))))))) } }
 val main : {} =
   try fail { run_app program "Dandelin" 720u64 640u64 fail } with e { print_str (error_name e); print "\n" }

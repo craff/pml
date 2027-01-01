@@ -14,20 +14,23 @@ val array_size : ∀i a, indexes⟨i⟩ ⇒ array⟨i,a⟩ ⇒ uint64 = fun ix t
 
 //// Iteration ///////////////////////////////////////////////////////////////
 
-val rec #loop fold_region : ∀i a b, ∀ix∈indexes⟨i⟩, (b ⇒ a ⇒ b) ⇒ ∀t∈array⟨i,a⟩, ∀o, ∀k∈sized64⟨o⟩,
-    ∀p∈i, fits⟨ix,t,p,k.int⟩ ⇒ b ⇒ b = fun ix f t k p h acc {
-  let d = k.int; use fits_first ix t p d {};
-  let acc = f acc (array_get t p);
+// Compute with all the indexes from [p] to [hi], in this order.
+val rec #loop fold_from : ∀i b, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, (b ⇒ range⟨ix,i,lo,hi⟩ ⇒ b) ⇒ ∀o, ∀k∈sized64⟨o⟩,
+    ∀p∈i, ix.leq lo p ⇒ ix.leq p hi ⇒ k.int ≡ ix.dist p hi ⇒ b ⇒ b = fun ix lo hi f k p h1 h2 h3 acc {
+  let d = k.int; let acc = f acc p;
   case k {
     0u64     → acc
-    l + 1u64 → use fits_next ix t p d {} {}; let e = d - 1u64; show l.int ≡ e;
-               fold_region ix f t l (ix.shift p 1u64) {} acc
+    l + 1u64 → use leq_refl64 d; use index_apart ix p hi d {} {} {}; let s = index_step ix p hi {} {}; use s.below; use s.above; use s.dist;
+               let q = ix.shift p 1u64; use index_trans ix lo p q {} {}; let e = d - 1u64; show l.int ≡ e;
+               fold_from ix lo hi f l q {} {} {} acc
   }
 }
+val index_fold : ∀i b, ∀ix∈indexes⟨i⟩, ∀lo hi∈i, (b ⇒ range⟨ix,i,lo,hi⟩ ⇒ b) ⇒ b ⇒ b = fun ix lo hi f acc {
+  if ix.leq lo hi { use index_refl ix lo; let d = ix.dist lo hi; let k = sized d; fold_from ix lo hi f k lo {} {} {} acc } else { acc } }
 // The elements are taken in the order of the indexes.
 val array_fold : ∀i a b, indexes⟨i⟩ ⇒ (b ⇒ a ⇒ b) ⇒ b ⇒ array⟨i,a⟩ ⇒ b = fun ix f acc t {
-  let p = array_min t; let q = array_max t;
-  if ix.leq p q { let d = ix.dist p q; use fits_all ix t {}; fold_region ix f t (sized d) p {} acc } else { acc } }
+  let i such that ix : indexes⟨i⟩; let b such that acc : b; let p = array_min t; let q = array_max t;
+  let g : (b ⇒ range⟨ix,i,p,q⟩ ⇒ b) = fun acc k { use ix.bounds t k; f acc (array_get t k) }; index_fold ix p q g acc }
 val array_iter : ∀i a, indexes⟨i⟩ ⇒ (a ⇒ {}) ⇒ array⟨i,a⟩ ⇒ {} = fun ix f t {
   array_fold ix (fun u x { f x }) {} t }
 
@@ -120,4 +123,4 @@ val array_equal_law : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, 
       } else { ✂ }
     } else { ✂ }
   }
-close fold_region compare_region
+close fold_from compare_region

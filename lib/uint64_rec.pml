@@ -2,6 +2,7 @@
 include lib.bool
 include lib.nat
 include lib.uint64
+include lib.uint64_proofs
 include lib.uint64_order
 
 // A machine integer with its size, for the termination: the other fields are only in the
@@ -19,3 +20,6 @@ def case64⟨d:ι,z:τ,s:ι→τ⟩ =
     use dec64 x {}; let y = x - 1u64; let l = to_nat y;
     case #erased n { Zero → ✂ | S[m] → let p = { int = y, nat = m, same = {} }; s⟨p⟩ }
   }
+
+// The integer [x], smaller than the unary [n], for a recursion that does not go down one by one.
+def smaller64⟨n:ι,x:ι⟩ = { int = x, nat = size n x {}, same = {} }

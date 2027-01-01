@@ -68,6 +68,10 @@ jobs:
       - run: opam install . --deps-only
       - run: opam exec -- make compile_tests
       - run: opam exec -- tests/gc/stress.sh 60
+      - if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y mesa-vulkan-drivers
+          opam exec -- sh tests/webgpu/test.sh
 
   macos:
     name: LLVM (macos-15)

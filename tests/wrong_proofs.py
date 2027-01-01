@@ -132,6 +132,7 @@ VERSIONS = [
     ("lib/scheduler.pml", 'wake: the tasks stay in the table', 'waiting = remove w.waiting 0u64 n } }', 'waiting = w.waiting } }'),
     ("lib/scheduler.pml", 'next: the end of the task that creates another one is lost',
      'add_ready f.task (add_ready f.rest w)', 'add_ready f.task w'),
+    ("lib/scheduler.pml", 'retry: the tasks stay in the table', 'w.ready w.waiting, waiting = empty', 'w.ready w.waiting, waiting = w.waiting'),
     ("lib/scheduler.pml", 'awaited_ready: nobody waits for the numbers',
      '∀w∈state, is_awaited l w ⇒\n    ¬ no_task (wake_all', '∀w∈state, ¬ is_awaited l w ⇒\n    ¬ no_task (wake_all'),
     ("lib/scheduler.pml", 'expire: the tasks that are late are lost', '{ v with soon', '{ v with ready = [], soon'),

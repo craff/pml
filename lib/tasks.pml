@@ -25,27 +25,35 @@ val number_of : uint64 ⇒ side ⇒ uint64 = fun who side {
 val event_number : event ⇒ uint64 = fun e { number_of e.who e.side }
 
 // What a task has: the scheduler, and the buffer of the thread. The buffer is changed in place, so [out] must be used only
-// once: each function gives the next one. After a wait, the other tasks have changed the buffer.
-type out = { back : back ; buffer : str }
-val finish : out →ꜝ ∀x:ο, x = fun out { out.back Done out.buffer }
+// once: each function gives the next one. After a wait, the other tasks have changed the buffer. The tasks should
+// end when [closing] is true.
+type out = { back : back ; buffer : str ; closing : bool }
+val finish : out →ꜝ ∀x:ο, x = fun out { out.back Done out.closing out.buffer }
 
 // The functions that stop a task. [await] stops at the time [until].
 type awaited = { out : out ; reason : reason }
 val await : out → uint64 → side → uint64 →ꜝ awaited = fun out who side until {
   save k {
-    let rest : reason → task = fun r o b { restore k { out = { back = o, buffer = b }, reason = r } };
-    out.back Wait[{ number = number_of who side, waiter = { rest = rest, until = until } }] out.buffer } }
+    let rest : reason → task = fun r o c b { restore k { out = { back = o, buffer = b, closing = c }, reason = r } };
+    out.back Wait[{ number = number_of who side, waiter = { rest = rest, until = until } }] out.closing out.buffer } }
 val fork : out → (out →ꜝ ∀x:ο, x) →ꜝ out = fun out t {
   save k {
-    let first : task = fun o b { t { back = o, buffer = b } }; let rest : task = fun o b { restore k { back = o, buffer = b } };
-    out.back Fork[{ task = first, rest = rest }] out.buffer } }
+    let first : task = fun o c b { t { back = o, buffer = b, closing = c } };
+    let rest : task = fun o c b { restore k { back = o, buffer = b, closing = c } };
+    out.back Fork[{ task = first, rest = rest }] out.closing out.buffer } }
 val wake_closed : out → uint64 →ꜝ out = fun out who {
   save k {
-    let rest : task = fun o b { restore k { back = o, buffer = b } };
-    out.back Close[{ numbers = number_of who Receive :: number_of who Send :: [], rest = rest }] out.buffer } }
+    let rest : task = fun o c b { restore k { back = o, buffer = b, closing = c } };
+    out.back Close[{ numbers = number_of who Receive :: number_of who Send :: [], rest = rest }] out.closing out.buffer } }
 
-type stopped = { step : step ; buffer : str }
-val start : task → str →ꜝ stopped = fun t b { save k { t (fun s b { restore k { step = s, buffer = b } }) b } }
+// Ask all the tasks to end: they try again what they wait for, and they can see that.
+val close_all : out →ꜝ out = fun out {
+  save k {
+    let rest : task = fun o c b { restore k { back = o, buffer = b, closing = c } };
+    out.back Retry[rest] true out.buffer } }
+
+type stopped = { step : step ; buffer : str ; closing : bool }
+val start : task → bool → str →ꜝ stopped = fun t c b { save k { t (fun s c b { restore k { step = s, buffer = b, closing = c } }) c b } }
 
 // Wait for the system until the time [w.soon]. The result contains a number that a task waits for: then a task is ready,
 // by [awaited_ready]. Or it is empty, and it is time to resume the tasks that are late.
@@ -61,22 +69,22 @@ val rec wait_for : ∀o, sized64⟨o⟩ ⇒ poll ⇒ ∀w∈state, fails⟨io_er
     if is_awaited l w { some l } else { case k { 0u64 → fail { code = 0i32 } | k + 1u64 → wait_for k p w fail } } } }
 
 // Execute all the tasks until they are finished, with at most [k] steps.
-val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → str → fails⟨io_error⟩ →ꜝ {} = fun k p w b fail {
+val rec run_from : ∀o, sized64⟨o⟩ ⇒ poll ⇒ state → str → bool → fails⟨io_error⟩ →ꜝ {} = fun k p w b c fail {
   case k {
     0u64     → {}
     k + 1u64 →
       case w.ready {
         t :: ready →
-          let r = start t b; run_from k p (next r.step { w with ready }) r.buffer fail
+          let r = start t c b; run_from k p (next r.step { w with ready }) r.buffer r.closing fail
         [] →
           if is_empty w.waiting { {} } else {
             case wait_for (sized 18446744073709551615u64) p w fail {
-              Some[l] → run_from k p (wake_all Number l w) b fail
-              None    → let t = now {}; run_from k p (expire t w) b fail } } } } }
+              Some[l] → run_from k p (wake_all Number l w) b c fail
+              None    → let t = now {}; run_from k p (expire t w) b c fail } } } } }
 // The buffer has [size + 1] bytes.
 val run : poll ⇒ uint64 ⇒ (out →ꜝ ∀x:ο, x) → fails⟨io_error⟩ →ꜝ {} = fun p size t fail {
-  let first : task = fun o b { t { back = o, buffer = b } };
-  run_from (sized 18446744073709551615u64) p (start_state first) (array_make 0u64 size 0u8) fail }
+  let first : task = fun o c b { t { back = o, buffer = b, closing = c } };
+  run_from (sized 18446744073709551615u64) p (start_state first) (array_make 0u64 size 0u8) false fail }
 
 //// Input and output /////////////////////////////////////////////////////////
 
@@ -132,7 +140,7 @@ val receive_at : out → connection → uint64 → fails⟨task_error⟩ →ꜝ 
   let b = out.buffer; let l = length b;
   if p ≤ l {
     let n = l - p; use end_of b p {};
-    let r = c_receive c.socket b p n {}; let e = r.result; let out = { back = out.back, buffer = r.t };
+    let r = c_receive c.socket b p n {}; let e = r.result; let out = { back = out.back, buffer = r.t, closing = out.closing };
     if e <ᵢ₆₄ 0i64 { if must_wait e { { out = out, count = Later } } else { fail { error = error_of e, out = out } } }
     else { { out = out, count = Done[i64_to_u64 e] } }
   } else { { out = out, count = Done[0u64] } } }

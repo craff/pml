@@ -22,6 +22,7 @@ include lib.scheduler
 include lib.tasks
 include lib.http
 include lib.time
+include lib.stop
 include lib.date
 
 val max_header : uint64 = 16384u64
@@ -31,33 +32,36 @@ val buffer_size : uint64 = 65536u64
 // Write [t] at the beginning of the buffer.
 val put_back : out → str →ꜝ out = fun out t {
   let n = length t;
-  if n =? 0u64 { out } else { { back = out.back, buffer = put_from (sized n) out.buffer 0u64 t 0u64 } } }
+  if n =? 0u64 { out } else {
+  { back = out.back, buffer = put_from (sized n) out.buffer 0u64 t 0u64, closing = out.closing } } }
 
 // A header at the beginning of the buffer, which contains [last] bytes, and which ends before [stop].
 type header = [ Header of { stop : uint64 ; last : uint64 ; out : out }
               ; Long of out
               ; End of out ]
 
-// Wait for a whole header, after the bytes of [old]. There is none in the ones before [from].
+// Wait for a whole header, after the bytes of [old]. There is none in the ones before [from]. When the server is
+// closing, no other request is expected.
 val rec read_header : ∀o, sized64⟨o⟩ ⇒ out → connection → str → uint64 → fails⟨task_error⟩ →ꜝ header =
   fun k out c old from fail {
     let n = length old; let out = put_back out old;
     let found : option⟨uint64⟩ = if from + 3u64 < n { header_end (sized (n - from - 3u64)) out.buffer from } else { None };
     case found {
-      Some[stop] → Header[{ stop = stop, last = n, out = out }]
+      Some[next] → Header[{ stop = next, last = n, out = out }]
       None       →
         if max_header ≤ n { Long[out] } else {
           let r = receive_at out c n fail; let from = if n < 3u64 { 0u64 } else { n - 3u64 };
           case r.count {
             Later   →
-              let out = ready r.out c Receive fail;
-              case k { 0u64 → Long[out] | k + 1u64 → read_header k out c old from fail }
+              let out = r.out; if n =? 0u64 && out.closing { End[out] } else {
+                let out = ready out c Receive fail;
+                case k { 0u64 → Long[out] | k + 1u64 → read_header k out c old from fail } }
             Done[m] →
               if m =? 0u64 { End[r.out] } else {
                 let out = r.out; let n = n + m;
                 let found : option⟨uint64⟩ = if from + 3u64 < n { header_end (sized (n - from - 3u64)) out.buffer from } else { None };
                 case found {
-                  Some[stop] → Header[{ stop = stop, last = n, out = out }]
+                  Some[next] → Header[{ stop = next, last = n, out = out }]
                   None       →
                     let old = text out.buffer 0u64 n;
                     case k { 0u64 → Long[out] | k + 1u64 → read_header k out c old from fail } } } } } } }
@@ -234,12 +238,16 @@ val whole_request : out → connection → request → uint64 → uint64 → uin
 
 // A client that sends or receives nothing for [patience] milliseconds is forgotten, and one that takes more time to send a
 // whole header too. It has one millisecond more for each byte of a body, which has at most [max_body] bytes. A thread
-// stops when no client comes for [idle] milliseconds, and when the ones that it has are gone: with [never], it does not stop.
+// stops when no client comes for [idle] milliseconds: with [never], it does not stop.
 type limits = { patience : uint64 ; max_body : uint64 ; idle : uint64 }
 
+type service = { limits : limits ; handler : request ⇒ answer ; stop : stop }
+// A client that never waits lets the others work after this number of requests.
+val turn : uint64 = 64u64
+
 // The requests of a client, until it closes the connection. The bytes of [old] are already received.
-val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → (request ⇒ answer) → str → fails⟨task_error⟩ →ꜝ out =
-  fun k out c max_body handler old fail {
+val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → service → str → fails⟨task_error⟩ →ꜝ out =
+  fun k out c v old fail {
     case k {
       0u64     → out
       k + 1u64 →
@@ -252,57 +260,71 @@ val rec serve_client : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 �
             case parse out.buffer 0u64 h.stop {
               Refused[s] → send_page out c false false (error_page s) fail
               Request[q] →
-                case whole_request out c q max_body h.stop h.last fail {
+                case whole_request out c q v.limits.max_body h.stop h.last fail {
                   Failed[e] → send_page e.out c false false (error_page e.status) fail
                   Whole[w]  →
-                    let q = w.request; let out = respond w.out c q (handler q) fail;
-                    if q.keep { serve_client k out c max_body handler w.rest fail } else { out } } } } } }
+                    let out = w.out; let keep : bool = w.request.keep && not out.closing; let q = { (w.request : request) with keep };
+                    let out = respond out c q (v.handler q) fail;
+                    if keep {
+                      let out = if k.int % turn =? 0u64 { ready out c Send fail } else { out };
+                      serve_client k out c v w.rest fail } else { out } } } } } }
 
-val client_task : connection ⇒ uint64 ⇒ (request ⇒ answer) ⇒ (out →ꜝ ∀x:ο, x) = fun c max_body handler {
+val client_task : connection ⇒ service ⇒ (out →ꜝ ∀x:ο, x) = fun c v {
   fun out {
-    let out = attempt out (fun out fail { serve_client (sized 18446744073709551615u64) out c max_body handler "" fail }) (fun e { e.out });
+    let out = attempt out (fun out fail { serve_client (sized 18446744073709551615u64) out c v "" fail }) (fun e { e.out });
     end_sending c.socket; let out = close_connection out c; finish out } }
 
-// Accept the clients, at most [k]. The number of the first one is [who]. An error is the one of a client, or there
-// are too many of them: the other ones go on.
-val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → limits → (request ⇒ answer) → fails⟨task_error⟩ →ꜝ out =
-  fun k out l who limits handler fail {
+// The client number [who]. An error is its own one, or there are too many clients: the other ones go on.
+val welcome : out → connection → socket → uint64 → service →ꜝ out = fun out l s who v {
+  case catch_io (fun fail { some (new_connection l.poll s who fail) }) (fun e { close_socket s; None }) {
+    None    → out
+    Some[c] → let c = { (c : connection) with patience = v.limits.patience }; fork out (client_task c v) } }
+
+// The clients that came before the end.
+val rec last_clients : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → service →ꜝ out = fun k out l who v {
+  case k {
+    0u64     → out
+    k + 1u64 →
+      case catch_io (fun fail { accept l.socket fail }) (fun e { Later }) {
+        Later   → out
+        Done[s] → let out = welcome out l s who v; last_clients k out l (who + 1u64) v } } }
+
+// Accept the clients, at most [k]. The number of the first one is [who]. At the end, or when the stop is asked, the
+// connections that wait for a request are closed, and the other ones after their answer.
+val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → service → fails⟨task_error⟩ →ꜝ out =
+  fun k out l who v fail {
+    let r = is_asked out v.stop; let out = r.out;
+    if r.stop { let out = close_all out; last_clients (sized 65536u64) out l who v } else {
     case k {
-      0u64     → out
+      0u64     → close_all out
       k + 1u64 →
-        let r = catch_io (fun fail { accept l.socket fail }) (fun e { Later });
-        case r {
-          Later   → let out = ready out l Receive fail; serve_from k out l who limits handler fail
+        case catch_io (fun fail { accept l.socket fail }) (fun e { Later }) {
+          Later   → let out = ready out l Receive fail; serve_from k out l who v fail
           Done[s] →
-            let c = catch_io (fun fail { some (new_connection l.poll s who fail) }) (fun e { close_socket s; None });
-            case c {
-              None    → serve_from k out l (who + 1u64) limits handler fail
-              Some[c] → let c = { (c : connection) with patience = limits.patience };
-                        let out = fork out (client_task c limits.max_body handler);
-                        // the other threads can take the next client
-                        let out = ready out l Receive fail;
-                        serve_from k out l (who + 1u64) limits handler fail } } } }
+            let out = welcome out l s who v;
+            // the other threads can take the next client
+            let out = ready out l Receive fail; serve_from k out l (who + 1u64) v fail } } } }
 
 // One thread: it has its own scheduler. The result is the error that stops it, if there is one.
-val worker : socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun s clients limits handler {
+val worker : socket ⇒ uint64 ⇒ service ⇒ꜝ option⟨io_error⟩ = fun s clients v {
   delim { catch_io (fun fail {
-    let p = new_poll fail; let l = new_connection p s 0u64 fail; let l = { (l : connection) with patience = limits.idle };
+    let p = new_poll fail; let l = new_connection p s 0u64 fail; let l = { (l : connection) with patience = v.limits.idle }; watch_stop p v.stop 0u64 fail;
     run p (buffer_size - 1u64) (fun out {
-      let out = attempt out (fun out fail { serve_from (sized clients) out l 1u64 limits handler fail })
-                  (fun e { if e.error.code =?ᵢ₃₂ late_error.code { e.out } else { fail e.error } });
+      let out = attempt out (fun out fail { serve_from (sized clients) out l 1u64 v fail })
+                  (fun e { if e.error.code =?ᵢ₃₂ late_error.code { close_all e.out } else { fail e.error } });
       finish out }) fail;
     close_poll p; None }) (fun e { some e }) } }
-val rec workers : nat ⇒ socket ⇒ uint64 ⇒ limits ⇒ (request ⇒ answer) ⇒ꜝ option⟨io_error⟩ = fun n s clients limits handler {
+val rec workers : nat ⇒ socket ⇒ uint64 ⇒ service ⇒ꜝ option⟨io_error⟩ = fun n s clients v {
   case n {
     0    → None
     S[n] →
-      let x = parallel { worker s clients limits handler }; let y = workers n s clients limits handler;
+      let x = parallel { worker s clients v }; let y = workers n s clients v;
       case force x { None → y | Some[e] → some e } } }
 
-// With [n + 1] threads: each of them accepts at most [clients] clients. The port 0 is chosen by the system: [started]
-// receives the port, before the first client.
-val serve : address ⇒ nat ⇒ uint64 ⇒ limits ⇒ (uint16 →ꜝ {}) ⇒ (request ⇒ answer) ⇒ fails⟨io_error⟩ →ꜝ {} =
-  fun a n clients limits started handler fail {
+// With [n + 1] threads: each of them accepts at most [clients] clients, and a wait counts for one too. The port 0 is chosen
+// by the system: [started] receives the port, before the first client.
+val serve : address ⇒ nat ⇒ uint64 ⇒ service ⇒ (uint16 →ꜝ {}) ⇒ fails⟨io_error⟩ →ꜝ {} =
+  fun a n clients v started fail {
     let s = listen a fail; started (port_of s fail);
-    let r = workers S[n] s clients limits handler; close_socket s;
+    let r = workers S[n] s clients v; close_socket s;
     case r { None → {} | Some[e] → fail e } }

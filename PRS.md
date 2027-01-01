@@ -178,6 +178,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 170 | [#231](https://github.com/craff/pml/pull/231) | ✅ merge | Création parallèle de tableaux, prouvée, pour tous les types d'indices | `lib/par-sort` (#230) | +223 −78 |
 | 171 | [#232](https://github.com/craff/pml/pull/232) | 👀 look first | Mises à jour en place : résultat faux avec un tableau coupé dans une fonction récursive | `lib/par-init` (#231) | +73 −2 |
 | 172 | [#233](https://github.com/craff/pml/pull/233) | ✅ merge | Matrices pour tous les types d'indices | `fix/cut-names` (#232) | +108 −0 |
+| 173 | [#234](https://github.com/craff/pml/pull/234) | ✅ merge | Recherche et boucles sur les indices, sans copie en nat | `lib/table` (#233) | +40 −32 |
+| 174 | [#235](https://github.com/craff/pml/pull/235) | ✅ merge | PMLHttp : GET http://machine/chemin | `lib/nat-loops` (#234) | +18 −4 |
+| 175 | [#236](https://github.com/craff/pml/pull/236) | 👀 look first | PMLHttp refuse les nouveaux clients pendant l'arrêt | `lib/http-absolute` (#235) | +31 −19 |
 
 ## Reviews
 
@@ -268,6 +271,9 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#231** ✅ merge: the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
 - **#232** 👀 look first: `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
 - **#233** ✅ merge: a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.
+- **#234** ✅ merge: the same proofs, with a machine integer for the size. `index_fold` is a loop on the indexes.
+- **#235** ✅ merge: `path_start` in `lib/http.pml`, 7 lines: `GET http://host/path`.
+- **#236** 👀 look first: `set_interrupt` in `interrupt.c` forgets only the stop that is given. The new clients are refused, on Linux only.
 
 ## Branches to delete
 

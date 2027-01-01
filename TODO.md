@@ -26,12 +26,12 @@ statements, the order of the arguments and the list of the axioms.
 - [x] The parallel one (#225).
 - [x] A parallel sort of arrays, proved (#230). `merge_arrays` and `par_merge` have left `examples`.
 - [x] The creation of an array with several tasks, for all the types of indices, proved (#231).
-- [ ] All the types of indices: `vector`. Done: `matrix`, `array_part`, `array_ops`,
+- [x] All the types of indices: a loop on the indices (#234) was what remained for `vector`. Done: `matrix`, `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
 - [x] Move a region inside one array, in place (#221).
 - [x] Matrices with all the types of indices, above the one that exists (#233).
-- [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
+- [x] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`) (#234).
 - [ ] What is not general goes to `examples`. Done: LU.
 
 ## 2. Time to compile `lib`
@@ -58,7 +58,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A definition that depends on the system: `#if` (#172).
 - [x] Sockets (#180), with one interface for Linux, macOS, FreeBSD and Windows: `epoll`, `kqueue`, completion ports.
 - [x] A thread that waits in C is known by the collector (#188).
-- [ ] On Windows, `ask_stop` after Ctrl-C closes the same socket twice.
+- [x] (#236) On Windows, `ask_stop` after Ctrl-C closes the same socket twice.
 - [x] IPv6, and the names of machines (#201).
 - [ ] The names of machines in PML, above UDP: `getaddrinfo` stops the other tasks of the thread.
 - [x] A scheduler in PML for the tasks that wait: `lib/tasks.pml` (#185).
@@ -90,8 +90,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: a pipe in the directory does not block the server, 503 when there are too many open files (#224).
 - [ ] PMLHttp: when there are too many open files, the thread that accepts the clients tries again without a pause.
 - [ ] PMLHttp: reading the disk stops the other tasks. Symbolic links are followed: an option to refuse them?
-- [ ] PMLHttp: when it stops, refuse the new clients at once: the socket is closed only when all the threads have finished.
-- [ ] PMLHttp: `GET http://host/path`, which the standard asks the servers to accept.
+- [ ] PMLHttp: when it stops, the new clients are refused at once on Linux (#236). On the other systems, they wait until all the threads have finished.
+- [x] (#235) PMLHttp: `GET http://host/path`, which the standard asks the servers to accept.
 - [ ] The compiler refuses an update when `w.out` is read twice, and accepts it after `let out = w.out`.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte

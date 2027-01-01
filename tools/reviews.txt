@@ -98,3 +98,6 @@
 231 | ok | the type of `array_par_init` says all: the result is the array of `init`. No axiom is new.
 232 | look | `temporal.ml`, 10 lines: an old defect gave wrong results, with a cut in a recursive function.
 233 | ok | a table is a matrix of `lib/matrix.pml`, and the three laws are proved. No axiom is new.
+234 | ok | the same proofs, with a machine integer for the size. `index_fold` is a loop on the indexes.
+235 | ok | `path_start` in `lib/http.pml`, 7 lines: `GET http://host/path`.
+236 | look | `set_interrupt` in `interrupt.c` forgets only the stop that is given. The new clients are refused, on Linux only.

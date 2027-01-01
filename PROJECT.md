@@ -526,24 +526,46 @@ AI: can we show it?
 
 ## 13. Indentation and lines of 80 columns
 
-**Aim.** `pml --format file.pml` indents the code and cuts the lines at 80 columns (the files of `lib` go up to 150 today),
-always in the same way, so that a diff only shows what changed. An editor can use it too.
+**Aim.** `pml --format file.pml` indents the code and cuts the lines at 80 columns (the files of `lib` go up to 150 today).
+An editor can use it too.
+
+**Decided.** There are rules, and the tool makes sure that a file follows them. A file that already does is not changed: where
+the rules leave a choice, as the place where a line is cut, the choice of the user is kept.
 
 **Proposed**: written in PML, and proved
 - The program works on the tokens with their comments, and only chooses the spaces and the ends of lines between them. This is
   what makes the proof simple: `tokens (format s) ≡ tokens s`. So the program, its proofs and its comments are the same, and
   nobody has to trust the tool.
-- Two other laws: `format (format s) ≡ format s`, and a line of more than 80 columns only has one token (a string or a
-  comment), or nothing where it could be cut.
+- With `good : str ⇒ bool` for the rules, the two other laws are `good (format s)` and `good s ⇒ format s ≡ s`. So
+  `format (format s) ≡ format s`. `good` is the definition of the rules: it has to be short and easy to read, and
+  `pml --check-format` is this function alone, for the CI.
+- A line of more than 80 columns is good only if there is no place to cut it: a long string, or an address in a comment.
+- Only the lines that break a rule change, so a diff stays small.
 - Where to cut: the algorithm of Wadler or Oppen on a document with groups, which needs the tree of the program. It can be
   the one of the parser in PML (section 5), or only the brackets, `→`, `;`, `,` and the operators, which are in the tokens. The
   second one is possible now, also for a file with an error.
 - It is a good first part of section 7: the lexer of PML in PML, with a use at once.
 
 **Open**
-- The style: `{` at the end of a line, 2 spaces for each level, `in` and `;` at the end? It is chosen once, with an example.
-- Is the end of a line chosen by the user kept when it is possible, or never?
+- The rules: 2 spaces for each level, `{` at the end of a line, what else? A first list can come from the files of `lib`.
 - The comments of more than 80 columns: cut between words, or kept?
+
+## 14. The book
+
+**Aim.** `book/` covers all the language and all the libraries.
+
+**What we know**
+- The first part is a tutorial whose programs are checked (basics, subtyping, dependent types, solutions), with a description
+  of the language. `advanced.tex` has only begun, the second part (theory) is a draft, and the third one (implementation)
+  is empty.
+- Nothing in it describes the libraries, the effects (`⇒ꜝ`, `delim`, errors), the machine integers and floats, the arrays, the
+  interface with C, the tasks, or the graphical interface.
+
+**Proposed**
+- All the programs of the book are in files that the tests check, as today, so the book is never wrong.
+- One chapter for each group of `lib`: what it is for, an example, a proof with its laws. The list of the names and of the types comes
+  from the interface files (section 6): it is written by the compiler, and never late.
+- A program checks that each keyword of the parser and each file of `lib` is in the book: the CI says what is missing.
 
 ## Order
 

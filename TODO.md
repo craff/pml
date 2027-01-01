@@ -204,3 +204,4 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       the whole program, and refuses updates in place). To measure: the speed and the size of the code.
 - [ ] Interface files (`.pmlintf`): first the compiler writes them, see [PROJECT.md](PROJECT.md), section 6.
 - [ ] `pml --format`: indentation and 80 columns, written and proved in PML, section 13.
+- [ ] The book covers all the language and all the libraries, section 14.

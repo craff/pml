@@ -56,9 +56,11 @@ val first_index : ∀k a, indexes⟨k⟩ ⇒ array⟨k,a⟩ ⇒ k ⇒ k = fun kx
   let p = array_min t; if kx.leq p (array_max t) { p } else { q } }
 // An array with the first index [q] and the elements of the list [l].
 type with_list⟨k,a,kx:τ,q:τ,l:τ⟩ = ∃u, u∈((array⟨k,a⟩ | first_index kx u q ≡ q) | array_to_list kx u ≡ l)
+// The same when it is not empty, and its last index is [e].
+type placed⟨k,a,kx:τ,q:τ,e:τ,l:τ⟩ = ∃u, u∈(((array⟨k,a⟩ | array_min u ≡ q) | array_max u ≡ e) | array_to_list kx u ≡ l)
 // The array [r] has [d + 1] elements from the index [q].
 val finished : ∀k a, ∀kx∈indexes⟨k⟩, ∀r∈array⟨k,any⟩, ∀q e∈k, ∀d∈uint64, has_bounds⟨r,q,e⟩ ⇒ kx.leq q e ⇒ kx.dist q e ≡ d ⇒
-    fits⟨kx,r,q,d⟩ ⇒ filled⟨k,a,r⟩ ⇒ ∀l:τ, listed kx r (sized d) q {} ≡ l ⇒ with_list⟨k,a,kx,q,l⟩ =
+    fits⟨kx,r,q,d⟩ ⇒ filled⟨k,a,r⟩ ⇒ ∀l:τ, listed kx r (sized d) q {} ≡ l ⇒ placed⟨k,a,kx,q,e,l⟩ =
   fun kx r q e d h0 h1 h2 h3 g h4 { array_filled kx r {} g }
 // Nothing is computed: the list is only in the proof.
 val filled_from : ∀k a, ∀kx∈indexes⟨k⟩, ∀r∈array⟨k,any⟩, ∀q e∈k, ∀d∈uint64, has_bounds⟨r,q,e⟩ ⇒ kx.leq q e ⇒ kx.dist q e ≡ d ⇒
@@ -71,7 +73,8 @@ val last_of : ∀k, ∀kx∈indexes⟨k⟩, ∀q∈k, ∀d∈uint64, d ≤ kx.di
 
 // The same elements from the index [q].
 val from_index : ∀i k a, ∀ix∈indexes⟨i⟩, ∀kx∈indexes⟨k⟩, array⟨k,a⟩ ⇒ ∀t∈array⟨i,a⟩, ix.leq (array_min t) (array_max t) ⇒
-    ∀q∈k, ix.dist (array_min t) (array_max t) ≤ kx.dist q kx.last ⇒ with_list⟨k,a,kx,q,array_to_list ix t⟩ =
+    ∀q∈k, ix.dist (array_min t) (array_max t) ≤ kx.dist q kx.last ⇒
+    placed⟨k,a,kx,q,kx.shift q (ix.dist (array_min t) (array_max t)),array_to_list ix t⟩ =
   fun ix kx model t h q h1 {
     let p = array_min t; let d = ix.dist p (array_max t); let e = kx.shift q d; use last_of kx q d {}; use fits_all ix t {};
     use index_refl kx q; use leq_refl64 d; let r0 = kx.new model q e; use new_bounds kx model q e {};
@@ -126,7 +129,7 @@ val part_filled : ∀i a, ∀ix∈indexes⟨i⟩, ∀q e∈i, ∀d∈uint64, ∀
     filled_list ix u l {} }
 val part_result : ∀i a, ∀ix∈indexes⟨i⟩, ∀q e∈i, ∀d∈uint64, ∀r∈between_part⟨i,any,q,e⟩, result_part⟨ix,q,e,d⟩ ⇒
     region⟨ix,q,e,q,d + 1u64⟩ ⇒ filled⟨i,a,part_array q e r⟩ ⇒ ∀l:τ, taken ix q e r q (d + 1u64) {} ≡ l ⇒
-    with_list⟨i,a,ix,q,l⟩ =
+    placed⟨i,a,ix,q,e,l⟩ =
   fun ix q e d r h h1 g h2 {
     let u = part_array q e r; use bounds_array q e r; use part_fits ix q e d r {}; use part_listed ix q e d r {} {} {} {} {};
     finished ix u q e d {} {} {} {} g {} }
@@ -153,17 +156,50 @@ val array_merge : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀o
           use merge_part_taken ix jx ix o s t q e r0 (sized size) n1 m1 p1 p2 q {} {} {} {};
           let g : filled⟨i,a,part_array q e r⟩ = fun x {
             part_filled ix q e d r {} {} (merge o (array_to_list ix s) (array_to_list jx t)) {} x };
-          part_result ix q e d r {} {} g {}
+          let u = part_result ix q e d r {} {} g {}; show first_index ix u q ≡ q; u
         } else {
           let n = ix.dist p1 (array_max s); let room = ix.dist q ix.last; show n ≤ room;
-          use merge_nil o (array_to_list ix s); from_index ix ix s s {} q {} }
+          use merge_nil o (array_to_list ix s); use last_of ix q n {}; let u = from_index ix ix s s {} q {}; show first_index ix u q ≡ q; u }
       } else {
         if jx.leq p2 (array_max t) {
           let m = jx.dist p2 (array_max t); let room = ix.dist q ix.last; show m ≤ room;
           let l = array_to_list jx t; show array_to_list ix s ≡ []; show merge o (array_to_list ix s) l ≡ l;
-          from_index jx ix s t {} q {}
+          use last_of ix q m {}; let u = from_index jx ix s t {} q {}; show first_index ix u q ≡ q; u
         } else { s } }
     } else { fail {} } }
+
+// The last index of the result, when no array is empty.
+val merge_last : ∀i j a b, indexes⟨i⟩ ⇒ indexes⟨j⟩ ⇒ array⟨i,a⟩ ⇒ array⟨j,b⟩ ⇒ i ⇒ i = fun ix jx s t q {
+  ix.shift q ((ix.dist (array_min s) (array_max s) + 1u64) + jx.dist (array_min t) (array_max t)) }
+// Two sorted arrays that are not empty, with at most 2^[tasks] tasks.
+val merge_tasks : nat ⇒ ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀o∈total_preorder⟨a⟩, ∀s∈array⟨i,a⟩, ∀t∈array⟨j,a⟩, ∀q∈i,
+    ix.leq (array_min s) (array_max s) ⇒ jx.leq (array_min t) (array_max t) ⇒ merge_room ix jx s t q ⇒
+    sorted o (array_to_list ix s) ⇒ sorted o (array_to_list jx t) ⇒
+    placed⟨i,a,ix,q,merge_last ix jx s t q,merge o (array_to_list ix s) (array_to_list jx t)⟩ =
+  fun tasks ix jx o s t q h1 h2 h3 i1 i2 {
+    let i such that ix : indexes⟨i⟩; let a such that s : array⟨i,a⟩;
+    let p1 = array_min s; let p2 = array_min t;
+    let n = ix.dist p1 (array_max s); let m = jx.dist p2 (array_max t); let room = ix.dist q ix.last;
+    let d = (n + 1u64) + m;
+    show n < room; show m ≤ room - (n + 1u64); show d < d + 1u64;
+    let h = sum_places n m room {} {} {}; use h.below; use h.size; use h.n_next; use h.m_next; use h.pos;
+    let e = ix.shift q d; use last_of ix q d {}; let w1 = whole_list ix s {} {}; let w2 = whole_list jx t {} {};
+    use w1.region; use w2.region; use w1.list; use w2.list; use add_sub d 1u64; let size = d + 1u64;
+    let n1 = n + 1u64; let m1 = m + 1u64;
+    let r0 = ix.new s q e; use new_bounds ix s q e {}; use full_region ix q e size {};
+    let r = par_merge_part tasks ix jx ix o s t q e r0 n1 m1 p1 p2 size {} {} {} {};
+    use par_merge_taken tasks ix jx ix o s t q e r0 n1 m1 p1 p2 size {} {} {} {} {} {};
+    let g : filled⟨i,a,part_array q e r⟩ = fun x {
+      part_filled ix q e d r {} {} (merge o (array_to_list ix s) (array_to_list jx t)) {} x };
+    part_result ix q e d r {} {} g {}
+  }
+val merge_last_of : ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀s∈array⟨i,a⟩, ∀t∈array⟨j,a⟩, ∀q∈i,
+    ix.leq (array_min s) (array_max s) ⇒ jx.leq (array_min t) (array_max t) ⇒ merge_room ix jx s t q ⇒
+    ix.leq q (merge_last ix jx s t q) = fun ix jx s t q h1 h2 h3 {
+  let p1 = array_min s; let p2 = array_min t;
+  let n = ix.dist p1 (array_max s); let m = jx.dist p2 (array_max t); let room = ix.dist q ix.last;
+  let d = (n + 1u64) + m; show n < room; show m ≤ room - (n + 1u64); show d < d + 1u64;
+  let h = sum_places n m room {} {} {}; use h.below; use last_of ix q d {}; qed }
 
 // The same for sorted arrays, with at most 2^[tasks] tasks.
 val array_par_merge : nat ⇒ ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes⟨j⟩, ∀o∈total_preorder⟨a⟩, ∀s∈array⟨i,a⟩, ∀t∈array⟨j,a⟩, ∀q∈i,
@@ -175,26 +211,14 @@ val array_par_merge : nat ⇒ ∀i j a, ∀ix∈indexes⟨i⟩, ∀jx∈indexes�
     if merge_room ix jx s t q {
       if ix.leq p1 (array_max s) {
         if jx.leq p2 (array_max t) {
-          let n = ix.dist p1 (array_max s); let m = jx.dist p2 (array_max t); let room = ix.dist q ix.last;
-          let d = (n + 1u64) + m;
-          show n < room; show m ≤ room - (n + 1u64); show d < d + 1u64;
-          let h = sum_places n m room {} {} {}; use h.below; use h.size; use h.n_next; use h.m_next; use h.pos;
-          let e = ix.shift q d; use last_of ix q d {}; let w1 = whole_list ix s {} {}; let w2 = whole_list jx t {} {};
-          use w1.region; use w2.region; use w1.list; use w2.list; use add_sub d 1u64; let size = d + 1u64;
-          let n1 = n + 1u64; let m1 = m + 1u64;
-          let r0 = ix.new s q e; use new_bounds ix s q e {}; use full_region ix q e size {};
-          let r = par_merge_part tasks ix jx ix o s t q e r0 n1 m1 p1 p2 size {} {} {} {};
-          use par_merge_taken tasks ix jx ix o s t q e r0 n1 m1 p1 p2 size {} {} {} {} {} {};
-          let g : filled⟨i,a,part_array q e r⟩ = fun x {
-            part_filled ix q e d r {} {} (merge o (array_to_list ix s) (array_to_list jx t)) {} x };
-          part_result ix q e d r {} {} g {}
+          use merge_last_of ix jx s t q {} {} {}; let u = merge_tasks tasks ix jx o s t q {} {} {} {} {}; show first_index ix u q ≡ q; u
         } else {
           let n = ix.dist p1 (array_max s); let room = ix.dist q ix.last; show n ≤ room;
-          use merge_nil o (array_to_list ix s); from_index ix ix s s {} q {} }
+          use merge_nil o (array_to_list ix s); use last_of ix q n {}; let u = from_index ix ix s s {} q {}; show first_index ix u q ≡ q; u }
       } else {
         if jx.leq p2 (array_max t) {
           let m = jx.dist p2 (array_max t); let room = ix.dist q ix.last; show m ≤ room;
           let l = array_to_list jx t; show array_to_list ix s ≡ []; show merge o (array_to_list ix s) l ≡ l;
-          from_index jx ix s t {} q {}
+          use last_of ix q m {}; let u = from_index jx ix s t {} q {}; show first_index ix u q ≡ q; u
         } else { s } }
     } else { fail {} } }

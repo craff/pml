@@ -111,7 +111,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       dialogues (files, colors, yes or no), trackball, tables, trees; text with colors as for a program, then rich text.
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
 - [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
-- [ ] The interface drawn by the card. Then PMLSurf uses it: vertices, textures, matrices.
+- [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.
+- [ ] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`) and the article of the author. Loops with several variables in the shaders.
+- [ ] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.
+- [ ] The interface and the surfaces drawn by the card: vertices, textures, matrices.
 
 - [ ] `pml` keeps too much memory from one file to the next: more than 6 GB for the whole library in one run without `.mem`.
 

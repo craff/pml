@@ -201,6 +201,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 193 | [#254](https://github.com/craff/pml/pull/254) | ✅ merge | lib: Unicode, produit par un programme en PML | `lib/controls` (#253) | +167 −0 |
 | 194 | [#255](https://github.com/craff/pml/pull/255) | 👀 look first | lib: clavier sur les quatre systèmes, champ de texte | `lib/unicode` (#254) | +617 −78 |
 | 195 | [#256](https://github.com/craff/pml/pull/256) | ✅ merge | tests: applications partielles et mises à jour en place | `lib/keyboard` (#255) | +43 −0 |
+| 196 | [#257](https://github.com/craff/pml/pull/257) | ✅ merge | lib: objets que l'on tire avec la souris | `tests/partial` (#256) | +23 −2 |
 
 ## Reviews
 
@@ -314,6 +315,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#254** ✅ merge: `tools/unicode.pml` and `lib/unicode.pml`.
 - **#255** 👀 look first: `lib/event.pml`: the type of the keys.
 - **#256** ✅ merge: a test.
+- **#257** ✅ merge: `draggable` in `lib/control.pml`.
 
 ## Branches to delete
 

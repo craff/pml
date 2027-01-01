@@ -121,3 +121,4 @@
 254 | ok | `tools/unicode.pml` and `lib/unicode.pml`.
 255 | look | `lib/event.pml`: the type of the keys.
 256 | ok | a test.
+257 | ok | `draggable` in `lib/control.pml`.

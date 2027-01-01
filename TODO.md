@@ -208,3 +208,6 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] `pml --format`: indentation and 80 columns, written and proved in PML, section 13.
 - [ ] The book covers all the language and all the libraries, section 14.
 - [ ] `-O0` to `-O3` control the unrolling of the recursive functions and the copies, section 9. To measure for each level.
+- [x] Dialogs, a question with two answers, and shortcuts of the keyboard (#265).
+- [ ] A constant of a program that is an interface is evaluated by the checker, and `Erase.to_valu` loses what is shared: more than 3 GB for a
+      dialog with two buttons. `val close` avoids it.

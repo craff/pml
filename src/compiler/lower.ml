@@ -435,7 +435,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     | At_packed _ -> Mixed
     | At_small(_, Number k) -> Raw k
     | At_small(_, Atoms _)  -> Word
-    | At_raw _   -> Raw Prim.u64
+    | At_raw(_,kd) -> Raw kd
 
   and fill ?(last=false) x others c =
     let (packs, others) = List.partition (fun (p,_) ->
@@ -448,8 +448,8 @@ let print : info -> out_channel -> unit = fun info ch ->
                   (List.map pack packs) in
     let c = if packs = [] then c else Seq(Pack(x,last,packs), c) in
     let fn (p,l) c = match ((p : Repr.position), l) with
-      | (At_raw i      , [r])   -> Seq(Fill(x,i,r), c)
-      | (At_mixed(i,b) , [p;r]) -> Seq(Fill_mixed(x,i,b,p,r), c)
+      | (At_raw(i,_)   , [r])   -> Seq(Fill(x,i,r), c)
+      | (At_mixed(i,b,n), [p;r]) -> Seq(Fill_mixed(x,i,b,n,p,r), c)
       | (At_small(i,s) , [o])   -> Seq(Fill_small(x,i,s,o), c)
       | _                       -> assert false
     in
@@ -489,7 +489,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Loc x when M.mem x !mixed ->
        if !filling then (Output.err_msg "Too many fields in a recursive value."; exit 1);
        let (y, z) = (temp (), temp ()) in
-       let box = Seq(Box(z, M.find x !mixed), Yield [Loc z]) in
+       let box = Seq(Box(z, M.find x !mixed, o), Yield [Loc z]) in
        Join([(y,false)], If([(Is_raw o, box)], Yield [o]), k (Loc y))
     | _                         -> k o
 
@@ -519,24 +519,21 @@ let print : info -> out_channel -> unit = fun info ch ->
     | At_value i  when kind = Repr.Word && atomic -> assert (i = 0); Seq(Arg(x,o), k ())
     | At_value i  when kind = Repr.Word           -> Seq(Load(x,o,i), k ())
     | At_value i  -> let y = temp () in Seq(Load(y,o,i), open_ kind x (Loc y) k)
-    | At_raw i    ->
+    | At_raw(i,kd) ->
        let r = temp () in
-       Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box (integer kind) x r k)
+       Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box kd x r k)
     | At_small(i, (Number kd as s)) ->
        let r = temp () in Seq(Load_small(r,o,i,s,atomic), box kd x r k)
     | At_small(i,s) -> Seq(Load_small(x,o,i,s,atomic), k ())
-    | At_mixed(i,b) ->
+    | At_mixed(i,b,n) ->
        let r = temp () in
-       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,Prim.u64,atomic), k ())
+       mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,n,atomic), k ())
     | At_packed p   ->
        let r = temp () in
        mixed := M.add x (Loc r) !mixed; Seq(Load_packed(x,r,o,p), k ())
 
-  (* The integers of 64 bits include the other ones. *)
-  and integer kind = match (kind : Repr.kind) with Raw kd -> kd | _ -> Prim.u64
-
   (* A value for a raw integer that has just been read. *)
-  and box kd x r k = boxed := M.add x (kd, Loc r) !boxed; Seq(Box(x, Loc r), k ())
+  and box kd x r k = boxed := M.add x (kd, Loc r) !boxed; Seq(Box(x, Loc r, Cst (CMark kd)), k ())
 
   and values vs k = match vs with
     | []    -> k []
@@ -553,10 +550,10 @@ let print : info -> out_channel -> unit = fun info ch ->
     let vars = List.map fst (vars @ late) in
     let nb = start + List.length vars in
     let nm = List.length mixeds in
-    let at_mixed i (y,_) = (y, Repr.At_mixed(nb + i, i)) in
+    let at_mixed i (y,_) = (y, Repr.At_mixed(nb + i, i, In_header (3 * i))) in
     (List.mapi (fun i y -> (y, Repr.At_value(start + i))) vars
      @ List.mapi at_mixed mixeds
-     @ List.mapi (fun i (y,_) -> (y, Repr.At_raw(nb + nm + i))) raws,
+     @ List.mapi (fun i (y,kind) -> match kind with Repr.Raw kd -> (y, Repr.At_raw(nb + nm + i, kd)) | _ -> assert false) raws,
      (nb - 1, 1 + nm + List.length raws))
 
   and closure x n l k =
@@ -666,8 +663,8 @@ let print : info -> out_channel -> unit = fun info ch ->
          | At p                -> read kind x o p k
          | Dyn_values i        ->
             let y = temp () in Seq(Dyn(y, o, i), open_ kind x (Loc y) k)
-         | Dyn_raws i          ->
-            let r = temp () in Seq(Dyn_raw(r, o, i), box (integer kind) x r k)
+         | Dyn_raws(i,kd)      ->
+            let r = temp () in Seq(Dyn_raw(r, o, i), box kd x r k)
          | exception Not_found -> Abort "unknown record")
     | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
     | Prnt s       -> Seq(Print s, return k (Cst CUnit))
@@ -1158,7 +1155,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let parallel = List.exists (fun f -> f.lazy_ = Parallel) funs in
   let has_hp f = allocates f || is_env f in
   let nums = Hashtbl.fold (fun c () l -> match c with
-    | CNum(_,n) when not (List.mem n l) -> n::l
+    | CNum(k,n) when not (List.mem (Repr.code k, n) l) -> (Repr.code k, n)::l
     | _                                 -> l) closures [] in
   let funs = add_last is_used funs in
   llvm_program allocates has_hp is_used parallel (index_bits info) nums !(info.externs) !statics funs (List.rev !main) ch

@@ -267,13 +267,15 @@ let static_block : int * int -> int -> (Repr.position * const) list -> int64 * s
     let packed = ref [] in
     let add (p, c) = match (p : Repr.position) with
       | At_value i     -> words.(i) <- Const c
-      | At_raw i       -> words.(i) <- Int (number c)
+      | At_raw(i,_)    -> words.(i) <- Int (number c)
       | At_small(i,s)  ->
          let n = match s with Repr.Number _ -> number c | Atoms _ -> atom c in
          add_bits (32 + i) Int64.(logand n (sub (shift_left 1L (Repr.bits s)) 1L))
-      | At_mixed(i,b)  ->
+      | At_mixed(i,b,t) ->
          (match c with
-          | CNum(_,n) -> words.(i) <- Int n
+          | CNum(k,n) ->
+             words.(i) <- Int n;
+             (match t with Always _ -> () | In_header b -> add_bits (32 + b) (Int64.of_int (Repr.code k)))
           | _         -> words.(i) <- Const c; add_bits (24 + b) 1L)
       | At_packed p    -> packed := (p, c) :: !packed
     in
@@ -304,8 +306,8 @@ let llvm_const c = match c with
   | CClos f    ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @%s_clos, i64 8) to %s)" f gc
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
-  | CNum(_,n)  ->
-     Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%Lu, i64 8) to %s)" n gc
+  | CNum(k,n)  ->
+     Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%d.%Lu, i64 8) to %s)" (Repr.code k) n gc
   | CData id   ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @data.%d, i64 8) to %s)" id gc
   | CMark k    -> Printf.sprintf "inttoptr (i64 %d to %s)" (- 2 * Repr.code k - 3) gc
@@ -519,6 +521,11 @@ let print_llvm :
       (fun () -> load "ptr" (set "inttoptr i64 %s to ptr" w))
   in
   let is_raw p = set "icmp slt i64 %s, 0" (int p) in
+  (* the type of an integer, from its mark, and the mark from 3 bits of a word *)
+  let type_code p = set "lshr i64 %s, 1" (set "sub i64 -3, %s" (int p)) in
+  let mark_at h bit =
+    let code = set "and i64 %s, 7" (set "lshr i64 %s, %d" h bit) in
+    set "inttoptr i64 %s to %s" (set "sub i64 -3, %s" (set "shl i64 %s, 1" code)) gc in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
   let index_in h = set "and i64 %s, %d" (set "lshr i64 %s, 32" h) (1 lsl index_bits - 1) in
   let atomic_op env o = match group o with
@@ -721,14 +728,17 @@ let print_llvm :
             (set "or i64 %s, %s" (set "load i64, %s %s" ty at)
                (set "shl i64 %s, %d" n (32 + i))) ty at;
           hp
-       | Fill_mixed(_,i,bit,p,r) ->
+       | Fill_mixed(_,i,bit,n_type,p,r) ->
           (* the address is written as an integer: it must not be computed before a GC *)
           let p = value env p and n = numb env r in
           let is = is_raw p in
           let a = set "ptrtoint ptr %s to i64" (raw p) in
           pr "  store i64 %s, %s %s\n" (set "select i1 %s, i64 %s, i64 %s" is n a)
             ty (field_at (string_of_int i));
-          let m = set "select i1 %s, i64 0, i64 %d" is (1 lsl (24 + bit)) in
+          let number = match n_type with
+            | Repr.Always _ -> "0"
+            | In_header b   -> set "shl i64 %s, %d" (type_code p) (32 + b) in
+          let m = set "select i1 %s, i64 %s, i64 %d" is number (1 lsl (24 + bit)) in
           pr "  store i64 %s, %s %s\n"
             (set "or i64 %s, %s" (set "load i64, %s %s" ty at) m) ty at;
           hp
@@ -777,7 +787,7 @@ let print_llvm :
        | _ -> assert false
        in
        (* the fields are read after a possible GC, and given with their types *)
-       let alloc x (n,m) kind fs =
+       let alloc ?more x (n,m) kind fs =
          let (hp, env) =
            if reserved then (hp, env) else
              let size = 8 * (n + m + 1 + run c) in
@@ -797,7 +807,9 @@ let print_llvm :
              (hp, if !young = [] then env else M.add young_key (phi "i1" !young) env)
          in
          let fs = List.map (fun (i,f) -> (i, f ())) fs in
-         pr "  store i64 %d, ptr %s\n" (word (n,m) kind) hp;
+         let first = string_of_int (word (n,m) kind) in
+         let first = match more with None -> first | Some r -> set "or i64 %s, %s" first (set "shl i64 %s, 32" r) in
+         pr "  store i64 %s, ptr %s\n" first hp;
          let p = set "getelementptr ptr, ptr %s, i64 1" hp in
          List.iter (fun (i,v) ->
            pr "  store %s, ptr %s\n" v (set "getelementptr ptr, ptr %s, i64 %d" p i)) fs;
@@ -805,7 +817,7 @@ let print_llvm :
          (* the other fields are written before [of_raw]: LLVM does not know that its
             result is the same address, and would write the header several times *)
          let rec fields hp c = match c with
-           | Seq((Fill(y,_,_) | Fill_small(y,_,_,_) | Fill_mixed(y,_,_,_,_) | Pack(y,_,_))
+           | Seq((Fill(y,_,_) | Fill_small(y,_,_,_) | Fill_mixed(y,_,_,_,_,_) | Pack(y,_,_))
                  as i, c) when y = x && not (List.mem (Loc x) (written i)) ->
               fields (write ("ptr", p) hp i) c
            | _ -> (hp, c)
@@ -899,7 +911,8 @@ let print_llvm :
           next env
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
-       | Box(x,o)   -> alloc x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
+       | Box(x,o,p) ->
+          alloc ~more:(type_code (value env p)) x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o,i)   ->
           bind x (match group o with
                   | Some g -> word_piece g i
@@ -915,14 +928,16 @@ let print_llvm :
           let v = value env o in
           let read () = set "load i64, %s %s" gc v in
           bind x (choose (atomic v) "i64" (fun () -> "0") read)
-       | Fill(x,_,_) | Fill_small(x,_,_,_) | Fill_mixed(x,_,_,_,_) | Pack(x,_,_) ->
+       | Fill(x,_,_) | Fill_small(x,_,_,_) | Fill_mixed(x,_,_,_,_,_) | Pack(x,_,_) ->
           let hp = write (gc, value env (Loc x)) hp i in next ~hp env
        | Load_mixed(x,y,o,i,bit,k,atomic_) ->
           let v = value env o in
           let read () =
             let b = set "and i64 %s, %d" (header v) (1 lsl (24 + bit)) in
             choose (set "icmp ne i64 %s, 0" b) gc (fun () -> load v i)
-              (fun () -> llvm_const (CMark k))
+              (fun () -> match k with
+                 | Repr.Always k -> llvm_const (CMark k)
+                 | In_header b   -> mark_at (header v) (32 + b))
           in
           let number () =
             set "load i64, %s %s" gc (field v (string_of_int i)) in
@@ -1142,7 +1157,7 @@ let print_llvm :
           let boxed = choose atom "i1" (fun () -> "false")
                         (fun () -> set "icmp ne i64 %s, 0" (set "and i64 %s, %d" (header v) boxed_flag)) in
           let n = choose boxed "i64" (fun () -> set "load i64, %s %s" gc v) (fun () -> "0") in
-          let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const (CMark Prim.u64)) gc v in
+          let p = choose boxed gc (fun () -> mark_at (header v) 32) (fun () -> v) in
           next (M.add x p (M.add y n env))
        | Call_c(x,e,l) ->
           let arg (o,a) = match a with
@@ -1234,9 +1249,9 @@ let llvm_program allocates has_hp is_used parallel index_bits nums externs stati
       Printf.bprintf data "@%s_clos = internal global { i64, ptr%s } { i64 %d, ptr @%s%s }\n"
         f.name (if n = 3 then ", ptr, ptr" else "") (word (0,n) Static) code slots
   in
-  let num n =
-    Printf.bprintf data "@num.%Lu = private constant { i64, i64 } { i64 %d, i64 %Ld }\n"
-      n (word (0,1) Static lor boxed_flag) n
+  let num (code, n) =
+    Printf.bprintf data "@num.%d.%Lu = private constant { i64, i64 } { i64 %d, i64 %Ld }\n"
+      code n (word (0,1) Static lor boxed_flag lor (code lsl 32)) n
   in
   List.iter num nums;
   let static (id, (header, words)) =

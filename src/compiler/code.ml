@@ -76,13 +76,13 @@ type instr =
   (** the same after the values, with a position modulo the number of raw integers *)
   | Arg_raw of string * op                     (** the first word, if it may be atomic *)
   | Fill  of string * int * op                 (** write a raw integer *)
-  | Load_mixed of string * string * op * int * int * Prim.kind * bool
+  | Load_mixed of string * string * op * int * int * Repr.mixed * bool
   (** Value and raw integer, one of them is used. Position in the block and in the mask,
       type of the integers, and is it possibly atomic ? *)
   | Load_packed of string * string * op * Repr.packed
   | Pack  of string * bool * (Repr.packed * op * op) list
   (** Write all the packed fields. If the block is the last one, free the unused words. *)
-  | Fill_mixed of string * int * int * op * op (** write one of them, in a new block *)
+  | Fill_mixed of string * int * int * Repr.mixed * op * op (** write one of them, in a new block *)
   | Load_small of string * op * int * Repr.small * bool
   (** raw integer, or constructor: position in the header, and is it possibly atomic ? *)
   | Fill_small of string * int * Repr.small * op (** in a new block *)
@@ -110,7 +110,7 @@ type instr =
   (** array and element, such that the element can be put in the array *)
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
-  | Box   of string * op                       (** block with a raw integer *)
+  | Box   of string * op * op                  (** block with a raw integer, and the mark of its type *)
   | Call_c of string * Prim.extern * (op * Repr.array option) list
   (** function of C: raw integers and arrays *)
   | Prim  of string * Prim.kind * Prim.op * op list * (op * op) option
@@ -244,7 +244,7 @@ let rec quiet : (string -> bool) -> code -> bool = fun allocates c -> match c wi
 (** Operands that these instructions write in a block. *)
 let written i = match i with
   | Fill(_,_,o) | Fill_small(_,_,_,o) -> [o]
-  | Fill_mixed(_,_,_,p,r)             -> [p; r]
+  | Fill_mixed(_,_,_,_,p,r)           -> [p; r]
   | Pack(_,_,l)                       -> List.concat_map (fun (_,p,r) -> [p; r]) l
   | _                                 -> []
 
@@ -262,12 +262,12 @@ let uses : string -> code -> bool = fun x c ->
     | Throw(k,o)      -> k = x || op o
   and instr i = match i with
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
-    | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
+    | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o)
     | Load_mixed(_,_,o,_,_,_,_) | Load_packed(_,_,o,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
     | Header(_,_,_,l)         -> List.exists (fun (_,_,o) -> op o) l
     | Group(_,_,l)            -> List.mem x l
     | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
-    | Size(_,_,a,b)           -> op a || op b
+    | Size(_,_,a,b) | Box(_,a,b) -> op a || op b
     | New_array(_,_,k,a,b,l)  ->
        let l = match l with Element l -> l | Like t -> [t] | Nothing -> [] in
        List.exists op (a::b::l) || (match k with Same_index t -> op t | Index _ -> false)
@@ -278,7 +278,7 @@ let uses : string -> code -> bool = fun x c ->
     | Put_all(a,_,_,_)        -> op a
     | Fit(_,_,a,b,c)          -> op a || op b || op c
     | Fill_small(y,_,_,o)     -> y = x || op o
-    | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
+    | Fill_mixed(y,_,_,_,p,r)  -> y = x || op p || op r
     | Call_c(_,_,l)             -> List.exists (fun (o,_) -> op o) l
     | Prim(_,_,_,os,None)       -> List.exists op os
     | Prim(_,_,_,os,Some(t,f))  -> List.exists op (t::f::os)
@@ -354,7 +354,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_,_) | Dyn_raw(x,_,_)
-         | Arg_raw(x,_) | Load_small(x,_,_,_,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
+         | Arg_raw(x,_) | Load_small(x,_,_,_,_) | Box(x,_,_) | Prim(x,_,_,_,_)) as i, c) ->
      let c = sink c in
      if not (uses x c) then c else
      let free = match i with Box _ | Prim _ -> true | _ -> false in

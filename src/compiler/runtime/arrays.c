@@ -85,7 +85,7 @@ API mixed pml_get(val t, word i) {
   if (r != BOXED) return (mixed){ MARK_OF(r), read_raw((char *)d, i, r) };
   val v = LOAD(d + i);
   if (IS_ATOMIC(v) || !v || !(header(v) & NUMBER)) return (mixed){ v, 0 };
-  return (mixed){ MARK_OF(7), ((word *)v)[0] };
+  return (mixed){ MARK_OF((header(v) >> 32) + 1), ((word *)v)[0] };
 }
 
 /* Write a value in an array being built, that may be in the major heap. */
@@ -189,9 +189,10 @@ API word pml_fit_size(val t, val p) {
   return box + 1 + START(w) + n + (r ? 2 * n : 0);
 }
 
-static val box(val **hp, word n) {
+/* A number of the type [r]. */
+static val box(val **hp, word n, int64_t r) {
   val *p = *hp;
-  p[0] = (val)((word)1 << 18 | NUMBER | 1);
+  p[0] = (val)((word)(r - 1) << 32 | (word)1 << 18 | NUMBER | 1);
   p[1] = (val)n;
   *hp = p + 2;
   return p + 1;
@@ -202,7 +203,7 @@ API void pml_fit(val *hp, val t, val p, word n) {
   t = resolve(t);             /* a GC may have copied it */
   word w = header(t);
   int64_t r = REPR(w);
-  if ((int64_t)p < 0) p = box(&hp, n);
+  if ((int64_t)p < 0) p = box(&hp, n, pml_repr(p));
   if (r != BOXED) {
     word nb = ((word *)t)[0], start = START(w);
     val *d = F(t) + start;
@@ -212,7 +213,7 @@ API void pml_fit(val *hp, val t, val p, word n) {
                   | 1);
     memcpy(u, t, start * sizeof(val));
     for (word i = 0; i < nb; i++)
-      u[start + i] = r ? box(&hp, read_raw((char *)d, i, r)) : LOAD(d + i);
+      u[start + i] = r ? box(&hp, read_raw((char *)d, i, r), r) : LOAD(d + i);
     t = u;
   }
   self.array = t;

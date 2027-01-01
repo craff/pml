@@ -316,10 +316,15 @@ let rec compute info calls links arrays bounds =
 
 type position =
   | At_value of int
-  | At_mixed of int * int  (** with the position in the mask of the header *)
-  | At_raw   of int
+  | At_mixed of int * int * mixed  (** with the position in the mask of the header *)
+  | At_raw   of int * Prim.kind
   | At_small of int * small   (** first bit in the header *)
   | At_packed of packed
+
+(** The type of the integers of a field with both kinds. *)
+and mixed =
+  | Always    of Prim.kind
+  | In_header of int       (** 3 bits of the header, from this one *)
 
 (** A field with both kinds, in the header if it is small enough, and in a word otherwise.
     The words of these fields are after the values, only for the fields that need one. *)
@@ -336,7 +341,7 @@ let code (k : Prim.kind) =
 type read =
   | At         of position
   | Dyn_values of int      (** modulo the number of values *)
-  | Dyn_raws   of int      (** modulo the number of raw integers, after the values *)
+  | Dyn_raws   of int * Prim.kind  (** modulo the number of raw integers, after the values *)
 
 type blocks =
   { sizes    : Flow.t -> int * int      (** of a record: values, other words *)
@@ -445,9 +450,21 @@ let packed_fields links repr repr_of used field sizes =
     the record. [index] is the number of bits for the index of the constructor. *)
 let rec blocks info links repr index wide =
   let (repr_of, used, small) = small_fields links repr wide index in
+  (* the types of the integers that a projection may read *)
+  let types = Hashtbl.create 101 in
+  List.iter (fun (k, u) -> match (k, u) with
+    | (Flow.Rec _, Flow.Prj(_,l)) ->
+       (match repr.field k l with
+        | Raw n when not (List.mem n (Hashtbl.find_all types u)) -> Hashtbl.add types u n
+        | _                                                      -> ())
+    | _                           -> ()) links;
+  let several = Hashtbl.create 101 in
+  List.iter (fun (_, u) -> match (u, Hashtbl.find_all types u) with
+    | (Flow.Prj(_,l), _::_::_) -> Hashtbl.replace several l ()
+    | _                        -> ()) links;
   let field k l = match repr.field k l with
-    | Mixed when List.mem l wide -> Word
-    | kind                       -> kind
+    | Raw _ | Mixed as kind when kind = Mixed || Hashtbl.mem several l -> if List.mem l wide then Word else Mixed
+    | kind                                                             -> kind
   in
   let part kind =
     let test (k, u) = match (k, u) with
@@ -461,6 +478,15 @@ let rec blocks info links repr index wide =
   let size (p : Layout.t) k = try Hashtbl.find p.sizes k with Not_found -> 0 in
   let size_field k l = if small k l = None then field k l else Word in
   let packed = packed_fields links repr repr_of used size_field (size values) in
+  (* the type of the integers of a field does not depend on the record, or is in the header *)
+  let numbers = Hashtbl.create 101 in
+  let add (k, u) = match (k, u) with
+    | (Flow.Rec _, Flow.Prj(_,l)) -> List.iter (fun n -> if not (List.mem n (Hashtbl.find_all numbers l)) then
+                                                           Hashtbl.add numbers l n) (repr.numbers k l)
+    | _                           -> ()
+  in
+  List.iter add links;
+  let type_of l first i = match Hashtbl.find_all numbers l with [n] -> Always n | _ -> In_header (first + 3 * i) in
   let position k l =
     let nb = size values k in
     match (small k l, field k l) with
@@ -469,8 +495,8 @@ let rec blocks info links repr index wide =
     | (None  , Mixed) ->
        (match packed k l with
         | Some p -> At_packed p
-        | None   -> let i = Layout.field mixed k l in At_mixed (nb + i, i))
-    | (None  , Raw _) -> At_raw (nb + size mixed k + Layout.field raws k l)
+        | None   -> let i = Layout.field mixed k l in At_mixed (nb + i, i, type_of l (used k) i))
+    | (None  , Raw n) -> At_raw (nb + size mixed k + Layout.field raws k l, n)
   in
   let positions = Hashtbl.create 101 in
   let add (k,l) live = match k with
@@ -492,10 +518,10 @@ let rec blocks info links repr index wide =
         | Some (At q) when q <> p ->
            Hashtbl.replace read u (match p with
              | At_value _ -> Dyn_values (Layout.M.find l values.labels)
-             | At_raw _   -> Dyn_raws (Layout.M.find l raws.labels)
-             | At_mixed _ | At_small _ | At_packed _ -> Dyn_raws 0)
+             | At_raw(_,n) -> Dyn_raws (Layout.M.find l raws.labels, n)
+             | At_mixed _ | At_small _ | At_packed _ -> Dyn_raws(0, Prim.u64))   (* and [bad], below *)
         | _                       -> ());
-       if size mixed k > max_mixed then bad := labels k @ !bad
+       if size mixed k > max_mixed || (used k + 3 * size mixed k > header_bits && packed k l = None) then bad := labels k @ !bad
     | _                           -> ()
   in
   List.iter add links;
@@ -514,8 +540,8 @@ let rec blocks info links repr index wide =
     | (Some s, _) when index k + bits s <= header_bits ->
        (word_size (0,0), At_small (index k, s))
     | (_, Word)  -> ((1,0), At_value 0)
-    | (_, Mixed) -> ((0,1), At_mixed(0,0))
-    | (_, Raw _) -> ((0,1), At_raw 0)
+    | (_, Mixed) -> ((0,1), At_mixed(0, 0, match repr.numbers k c with [n] -> Always n | _ -> In_header (index k)))
+    | (_, Raw n) -> ((0,1), At_raw(0,n))
   in
   { sizes = (fun k -> word_size (size values k, size mixed k + size raws k)); arg
   ; position = (fun k i -> Hashtbl.find positions (k,i))

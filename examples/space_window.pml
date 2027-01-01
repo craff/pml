@@ -21,7 +21,7 @@ include lib.space
 include lib.solids
 include examples.space
 
-// [coarse] asks for a larger grain while the mouse moves, if the picture is too slow.
+// [coarse] asks for a larger grain while the mouse moves, if the processor draws the picture.
 type view = { turn : float64 ; tilt : float64 ; quality : quality ; coarse : bool ; moving : bool }
 type change = [ Shadows ; Mirrors ; Coarse ; Turn of { x : uint64 ; y : uint64 } ; Stop ]
 val angle : uint64 ⇒ float64 = fun n { f64_of_i64 (i64_of_u64 n) *ᶠ 0.01f64 }
@@ -61,7 +61,7 @@ val shadows_law : ∀h∈theme, ∀b∈box, ∀p∈mouse, ∀s∈held, ∀d∈do
 
 val first_view : view = { turn = 0.2f64, tilt = 0.35f64, quality = { shadows = true, mirrors = 2u64 }, coarse = false, moving = false }
 val program : app⟨document,action⟩ =
-  { start = { view = first_view, asked = false, finished = false }, step = act, finished = fun d { d.finished }
+  { start = { view = first_view, asked = false, finished = false }, step = act, finished = fun d { d.finished }, clock = no_clock
   , view = fun d {
       let v = d.view;
       let scene : uint64 ⇒ uint64 ⇒ scene⟨action⟩ = fun w h {

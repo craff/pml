@@ -148,6 +148,14 @@ val port_of : socket ⇒ fails⟨io_error⟩ →ꜝ uint16 = fun s fail {
   let n = c_port s {}; let n = i32_to_i64 n;
   if n <ᵢ₆₄ 0i64 { fail (error_of n) } else { u16_of_u64 (i64_to_u64 n) } }
 
+// Is an error of [accept] a lack of descriptors or of memory? Then the client still waits, and it is useless to try at once.
+#if windows
+extern "winsock2.h" val c_is_full : ∀e∈int32, int32 = "e == WSAEMFILE || e == WSAENOBUFS ? 1 : 0"
+#else
+extern "errno.h" val c_is_full : ∀e∈int32, int32 = "e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM ? 1 : 0"
+#endif
+val is_full : io_error ⇒ bool = fun e { if c_is_full e.code =?ᵢ₃₂ 0i32 { false } else { true } }
+
 // The next client of a socket given by [listen].
 val accept : socket ⇒ fails⟨io_error⟩ →ꜝ tried⟨socket⟩ = fun l fail {
   let s = c_accept l {}; let n = socket_number s;

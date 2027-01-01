@@ -184,6 +184,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 176 | [#237](https://github.com/craff/pml/pull/237) | ✅ merge | Preuve de la fusion de deux parties plus rapide | `lib/http-end-listening` (#236) | +3 −2 |
 | 177 | [#238](https://github.com/craff/pml/pull/238) | 👀 look first | Dossiers, ajout à la fin d'un fichier, entrée et sortie standard | `lib/slow-proofs` (#237) | +151 −0 |
 | 178 | [#239](https://github.com/craff/pml/pull/239) | ✅ merge | Message d'erreur d'un effet refusé : pml s'arrêtait | `lib/directories` (#238) | +6 −3 |
+| 179 | [#240](https://github.com/craff/pml/pull/240) | ✅ merge | PMLHttp : pause quand il y a trop de fichiers ouverts | `fix/print-positions` (#239) | +15 −2 |
+| 180 | [#241](https://github.com/craff/pml/pull/241) | 👀 look first | Entiers de taille quelconque : addition, soustraction et comparaison prouvées | `lib/http-pause` (#240) | +265 −5 |
 
 ## Reviews
 
@@ -280,6 +282,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#237** ✅ merge: names in one proof, which takes half of the time.
 - **#238** 👀 look first: the C code of `names_in` in `lib/directory.pml`, for Unix and for Windows.
 - **#239** ✅ merge: 3 lines in `src/pml.ml`: `<>` between two positions stopped `pml`.
+- **#240** ✅ merge: `pause` in `lib/tasks.pml`, and `is_full` in `lib/socket.pml`.
+- **#241** 👀 look first: `lib/bignat_laws.pml`: the statements of the laws. No axiom is new.
 
 ## Branches to delete
 

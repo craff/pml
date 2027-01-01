@@ -88,11 +88,13 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] After a wait, `out.buffer` has the bytes of another task, and nothing says it: this was the mistake of #219. A type
       that hides the buffer until something is written in it?
 - [x] PMLHttp: a pipe in the directory does not block the server, 503 when there are too many open files (#224).
-- [ ] PMLHttp: when there are too many open files, the thread that accepts the clients tries again without a pause.
+- [x] PMLHttp: when there are too many open files, the thread that accepts the clients waits 100 ms (#240).
 - [ ] PMLHttp: reading the disk stops the other tasks. Symbolic links are followed: an option to refuse them?
 - [ ] PMLHttp: when it stops, the new clients are refused at once on Linux (#236). On the other systems, they wait until all the threads have finished.
 - [x] (#235) PMLHttp: `GET http://host/path`, which the standard asks the servers to accept.
-- [ ] The compiler refuses an update when `w.out` is read twice, and accepts it after `let out = w.out`.
+- [ ] The compiler refuses some updates in a record in a record: two records of the same type have the same node in the flow
+      graph, so a field that is read at the end of the program counts for both. With `type w = { out : out ; n : uint64 }`
+      and an array in `out`: `fun w { let o = put w.out 2u64; { w with out = o } }` is refused, even after `let out = w.out`.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte
       when the elements have no known representation. This is so for strings as soon as the program has lists of
@@ -105,7 +107,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 
 ## 4. Integers
 
-- [ ] Integers of any size with an array of `uint32`, proved from the examples that exist (`bignat`).
+- [x] The addition, the subtraction, the comparison and the product with a digit of `bignat` are proved (#241).
+- [ ] `big_shift` (a law for `u64_shl`), `big_mul_pow10`, the general product and the division.
+- [ ] Integers of any size with an array of `uint32`, proved from `bignat`.
       `nat` is only used for the induction on the size. They are for the programs: no proof computes
       in unary now.
 

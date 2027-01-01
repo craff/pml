@@ -17,16 +17,16 @@ type buffer = array⟨uint64,uint8⟩
 
 // What a task says to the scheduler. [rest] is the end of the task, which gets the scheduler, and for a task that waits
 // the reason too. A task waits until the time [until]. The string goes with the scheduler from task to task: it is the
-// buffer where they read.
+// buffer where they read. So does the boolean: it is true when the tasks should end.
 type rec step = [ Done
-                ; Fork of { task : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x
-                          ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x }
+                ; Fork of { task : (step → bool → buffer →ꜝ ∀x:ο, x) → bool → buffer →ꜝ ∀x:ο, x
+                          ; rest : (step → bool → buffer →ꜝ ∀x:ο, x) → bool → buffer →ꜝ ∀x:ο, x }
                 ; Wait of { number : uint64
-                          ; waiter : { rest : reason → (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x ; until : uint64 } }
-                ; Close of { numbers : list⟨uint64⟩ ; rest : (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x }
-                ; Retry of (step → buffer →ꜝ ∀x:ο, x) → buffer →ꜝ ∀x:ο, x ]
-type back = step → buffer →ꜝ ∀x:ο, x
-type task = back → buffer →ꜝ ∀x:ο, x
+                          ; waiter : { rest : reason → (step → bool → buffer →ꜝ ∀x:ο, x) → bool → buffer →ꜝ ∀x:ο, x ; until : uint64 } }
+                ; Close of { numbers : list⟨uint64⟩ ; rest : (step → bool → buffer →ꜝ ∀x:ο, x) → bool → buffer →ꜝ ∀x:ο, x }
+                ; Retry of (step → bool → buffer →ꜝ ∀x:ο, x) → bool → buffer →ꜝ ∀x:ο, x ]
+type back = step → bool → buffer →ꜝ ∀x:ο, x
+type task = back → bool → buffer →ꜝ ∀x:ο, x
 type waiter = { rest : reason → task ; until : uint64 }
 val never : uint64 = 18446744073709551615u64
 
@@ -42,7 +42,7 @@ val add_ready : task ⇒ state ⇒ state = fun t w { { w with ready = t :: w.rea
 type signal = [ Number ; End ; Again ; Time of uint64 ]
 val reason_for : signal ⇒ waiter ⇒ reason = fun e t {
   case e { Number → Came | End → Closed | Again → Came | Time[now] → if t.until ≤ now { Late } else { Came } } }
-val resumed : signal ⇒ waiter ⇒ task = fun e t { fun back buffer { t.rest (reason_for e t) back buffer } }
+val resumed : signal ⇒ waiter ⇒ task = fun e t { fun back closing buffer { t.rest (reason_for e t) back closing buffer } }
 val rec resume : signal ⇒ list⟨waiter⟩ ⇒ list⟨task⟩ ⇒ list⟨task⟩ = fun e l ready {
   case l { [] → ready | t :: l → let t : task = resumed e t; resume e l (t :: ready) } }
 
@@ -64,7 +64,9 @@ val expire : uint64 ⇒ state ⇒ state = fun now w {
   { v with soon = fold_buckets (fun m _ l { earliest l m }) never v.waiting } }
 
 // All the tasks that wait believe that what they wait for came.
-val retry : state ⇒ state = fun w { wake_all Again (late_numbers never w) w }
+val retry_list : list⟨task⟩ ⇒ uint64 ⇒ list⟨waiter⟩ ⇒ list⟨task⟩ = fun ready _ l { resume Again l ready }
+val retry : state ⇒ state = fun w {
+  { ready = fold_buckets retry_list w.ready w.waiting, waiting = empty, soon = never } }
 
 // The state after a step of a task.
 val next : step ⇒ state ⇒ state = fun s w {
@@ -98,6 +100,27 @@ val rec wake_all_total : ∀e∈signal, ∀l∈list⟨uint64⟩, ∀w∈state, t
   case l {
     []     → qed
     n :: l → let v = wake e n w; use wake_total e n w; use wake_all_total e l v; qed } }
+// After [retry], all the tasks are ready.
+val rec leaf_retry : ∀b∈list⟨bucket⟨waiter⟩⟩, ∀r∈list⟨task⟩,
+    length (fold_leaf retry_list r b) ≡ leaf_size b +ₙ length r = fun b r {
+  case b {
+    []     → qed
+    c :: b →
+      let n = length c.data; let m = leaf_size b; let s = resume Again c.data r;
+      use resume_length Again c.data r; use leaf_retry b s; use add_swap m n (length r); use nat_add_assoc n m (length r); qed } }
+val rec buckets_retry : ∀b∈buckets⟨waiter⟩, ∀r∈list⟨task⟩,
+    length (fold_buckets retry_list r b) ≡ size b +ₙ length r = fun b r {
+  case b {
+    Leaf[l] → leaf_retry l r
+    Node[t] →
+      let s = fold_buckets retry_list r t.even; let n = size t.even; let m = size t.odd;
+      use buckets_retry t.even r; use buckets_retry t.odd s;
+      use add_swap m n (length r); use nat_add_assoc n m (length r); qed } }
+val retry_total : ∀w∈state, total (retry w) ≡ total w = fun w {
+  let n = length (retry w).ready; use buckets_retry w.waiting w.ready; use add_n_zero n;
+  use nat_add_comm (length w.ready) (size w.waiting); qed }
+val retry_waiting : ∀w∈state, (retry w).waiting ≡ empty = fun w { qed }
+
 val next_total : ∀s∈step, ∀w∈state, total (next s w) ≡ given s +ₙ total w = fun s w {
   let n = total w;
   case s {
@@ -112,7 +135,7 @@ val next_total : ∀s∈step, ∀w∈state, total (next s w) ≡ given s +ₙ to
       let v = wake_all End c.numbers w; use wake_all_total End c.numbers w; use ready_total c.rest v;
       show next s w ≡ add_ready c.rest v; qed
     Retry[t] →
-      let l = late_numbers never w; let v = wake_all Again l w; use wake_all_total Again l w; use ready_total t v;
+      let v = retry w; use retry_total w; use ready_total t v;
       show next s w ≡ add_ready t v; qed } }
 
 val expire_total : ∀now∈uint64, ∀w∈state, total (expire now w) ≡ total w = fun now w {

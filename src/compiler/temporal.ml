@@ -138,6 +138,11 @@ let below part l = match part with
      if above (Some { p with left = not p.left }) l = l then None
      else Some (String.make 1 l.[0])
   | _                                       -> Some l
+
+(** Two parts without a common element. What another thread does with one of them is not seen in the other one. *)
+let apart p q = match (p, q) with
+  | (Some p, Some q) -> p.cut = q.cut && p.left <> q.left
+  | _                -> false
 let array = { size = (-1, 0); index = None }
 
 (** Instead of a field, for a value that the GC of another thread may visit. *)
@@ -539,6 +544,10 @@ let any p = S.union p.now p.later
 (** Fields read by [v] after the use [u] of the same function. If [v] is before [u] and
     gives another name to the value, we look at the uses of this name. *)
 let rec read_after (u : use) (v : use) =
+  let s = read_after_all u v in
+  if apart u.part v.part then S.diff s (S.of_list [thread; threads]) else s
+
+and read_after_all u v =
   let all = S.union (read_now v) (read_later v) in
   if v.at >= u.at then all else if v.call then read_later v else
     let point s p =

@@ -173,19 +173,21 @@ val margin : ∀s m, uint64 ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun n c 
 
 // A scene takes all the place that is left. A click gives the message of the object that is seen.
 // It is computed once for each square of [grain] pixels: more than 1 gives a picture at once while something moves.
-val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l {
+// The scene is given for a number of pixels, as it may depend on the form of the box.
+val canvas_for : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ uint64 ⇒ scene⟨m⟩) ⇒ control⟨{},m⟩ = fun grain w h f {
   { start = {}
   , width = fun _ _ { { least = w, wish = w, stretch = 1000u64 } }, height = fun _ _ _ { { least = h, wish = h, stretch = 1000u64 } }
-  , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = b, grain = grain, scene = map_scene (fun _ { {} }) l }] :: [] }
+  , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = b, grain = grain, scene = map_scene (fun _ { {} }) (f b.width b.height) }] :: [] }
   , react = fun _ b e s {
       case e {
         Press[p] →
           if p.button =? 1u64 && is_in b p.place {
-            case click_scene l b.width b.height (p.place.x - b.left) (p.place.y - b.top) {
+            case click_scene (f b.width b.height) b.width b.height (p.place.x - b.left) (p.place.y - b.top) {
               None → nothing s | Some[x] → { state = s, messages = x :: [], changed = false } }
           } else { nothing s }
         Move[_] → nothing s | Release[_] → nothing s
         Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Other → nothing s } } } }
+val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l { canvas_for grain w h (fun _ _ { l }) }
 
 //// Dragging ////////////////////////////////////////////////////////////////
 

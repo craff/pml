@@ -89,3 +89,4 @@
 222 | ok | stricter names, without any cost.
 223 | ok | the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
 224 | ok | `open_regular` never waits; 503 when there are too many open files.
+225 | look | `par_merge_part` in `lib/array_par_merge.pml`: the tasks write in parts that the types separate. The cut is found without a proof, then verified.

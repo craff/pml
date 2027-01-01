@@ -23,7 +23,8 @@ statements, the order of the arguments and the list of the axioms.
 - [x] What does `indexes⟨i⟩` (`lib/index.pml`) cost in a compiled program? Nothing: 0.23 s for a loop on
       an array, with it or written for `uint64`.
 - [x] A merge of arrays that is proved to be the merge of the lists, for all the types of indices (#223).
-- [ ] The parallel one, then remove `merge_arrays` and `par_merge` from `examples`.
+- [x] The parallel one (#225).
+- [ ] A parallel sort of arrays, proved, with this merge: then `merge_arrays` and `par_merge` can leave `examples`.
 - [ ] All the types of indices, in this order: `vector`, `matrix`. Done: `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.

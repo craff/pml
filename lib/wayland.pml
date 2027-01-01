@@ -19,6 +19,7 @@ include lib.socket
 include lib.poll
 include lib.scheduler
 include lib.tasks
+include lib.event
 include lib.wire
 include lib.picture
 

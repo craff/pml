@@ -33,3 +33,6 @@ val draw_scene : ∀m, pixel ⇒ scene⟨m⟩ ⇒ uint64 ⇒ uint64 ⇒ picture 
 // The pixel number [i] of the line number [j], from the top.
 val click_scene : ∀m, scene⟨m⟩ ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ option⟨m⟩ = fun l w h i j {
   let x = coordinate i w; let y = 0f32 -ᶠ₃₂ coordinate j h; click_of x y (look l x y) }
+// The same scene with other messages.
+val map_scene : ∀m n, (m ⇒ n) ⇒ scene⟨m⟩ ⇒ scene⟨n⟩ = fun f l {
+  map (fun o { { shape = o.shape, layout = o.layout, values = o.values, click = map_option f o.click } }) l }

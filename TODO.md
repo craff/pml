@@ -114,7 +114,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.
 - [x] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`), with loops with several variables in the shaders (#258). To compare with the article of the author.
 - [ ] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.
-- [ ] The interface and the surfaces drawn by the card: vertices, textures, matrices.
+- [x] Scenes drawn by the card, with GLSL (#263). Solids of degree 1 and 2, with light, shadows and mirrors (#264).
+- [ ] The surfaces of a larger degree in the same scenes (`first_zero` of PMLSurf), with a shadow map if the exact shadows are too slow.
+- [ ] A shader on the processor allocates each number and calls a closure for each operation: 100 times slower than Mesa.
 
 - [ ] `pml` keeps too much memory from one file to the next: more than 6 GB for the whole library in one run without `.mem`.
 

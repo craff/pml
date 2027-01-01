@@ -124,3 +124,8 @@
 257 | ok | `draggable` in `lib/control.pml`.
 258 | look | `loop` and `loop_body` in `lib/shader.pml`: why a loop always ends.
 259 | ok | pictures in parallel.
+260 | ok | sin, cos, exp, log in PML.
+261 | look | `type_of` in `src/compiler/repr.ml`: where the type of an integer is, for a field that has several ones.
+262 | ok | one option of a pass of LLVM.
+263 | look | `lib/card.pml`: how a scene goes to the card. `lib/card.h` is the C part.
+264 | look | `lib/space.pml`: `trace_step` is the loop, and `space_law` the law of the variables.

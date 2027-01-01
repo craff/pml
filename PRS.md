@@ -204,6 +204,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 196 | [#257](https://github.com/craff/pml/pull/257) | ✅ merge | lib: objets que l'on tire avec la souris | `tests/partial` (#256) | +23 −2 |
 | 197 | [#258](https://github.com/craff/pml/pull/258) | 👀 look first | lib: boucles à plusieurs variables dans les shaders | `lib/drag` (#257) | +60 −14 |
 | 198 | [#259](https://github.com/craff/pml/pull/259) | ✅ merge | lib: scènes dessinées en parallèle, grossières pendant un mouvement | `lib/shader-loops` (#258) | +41 −26 |
+| 199 | [#260](https://github.com/craff/pml/pull/260) | ✅ merge | lib: sin, cos, exp, log… en PML | `lib/parallel-pictures` (#259) | +131 −0 |
+| 200 | [#261](https://github.com/craff/pml/pull/261) | 👀 look first | Les entiers dans les blocs et les champs gardent leur type | `lib/functions` (#260) | +172 −59 |
+| 201 | [#262](https://github.com/craff/pml/pull/262) | ✅ merge | La dernière passe de LLVM n'arrête plus la compilation | `fix/number-types` (#261) | +4 −1 |
+| 202 | [#263](https://github.com/craff/pml/pull/263) | 👀 look first | Les scènes dessinées par la carte graphique, en GLSL | `fix/llvm-combine` (#262) | +417 −174 |
+| 203 | [#264](https://github.com/craff/pml/pull/264) | 👀 look first | Des solides dans l'espace : lumière, ombres et miroirs | `lib/card` (#263) | +410 −6 |
 
 ## Reviews
 
@@ -320,6 +325,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#257** ✅ merge: `draggable` in `lib/control.pml`.
 - **#258** 👀 look first: `loop` and `loop_body` in `lib/shader.pml`: why a loop always ends.
 - **#259** ✅ merge: pictures in parallel.
+- **#260** ✅ merge: sin, cos, exp, log in PML.
+- **#261** 👀 look first: `type_of` in `src/compiler/repr.ml`: where the type of an integer is, for a field that has several ones.
+- **#262** ✅ merge: one option of a pass of LLVM.
+- **#263** 👀 look first: `lib/card.pml`: how a scene goes to the card. `lib/card.h` is the C part.
+- **#264** 👀 look first: `lib/space.pml`: `trace_step` is the loop, and `space_law` the law of the variables.
 
 ## Branches to delete
 

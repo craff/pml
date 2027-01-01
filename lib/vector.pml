@@ -32,28 +32,3 @@ val rec #loop down : ∀a, ∀n∈uint64, (upto⟨n⟩ ⇒ a ⇒ a) ⇒ ∀o, �
       p + 1u64 → use pred_leq i n {} {}; down n f p {} acc
     }
   }
-
-// The same as [vector_init], with a task for the computation of [size] elements.
-type part_function⟨a,lo,hi⟩ = between⟨lo,hi⟩ ⇒ a
-val block_function : ∀a, ∀n∈uint64, (upto⟨n⟩ ⇒ a) ⇒ ∀lo hi∈uint64, hi ≤ n ⇒ part_function⟨a,lo,hi⟩ =
-  fun n f lo hi h i { use leq_trans64 i hi n {} {}; f i }
-val block_init : ∀a, ∀n∈uint64, (upto⟨n⟩ ⇒ a) ⇒ ∀lo hi∈uint64, hi ≤ n ⇒ array⟨uint64,a⟩ =
-  fun n f lo hi h { array_init lo hi (block_function n f lo hi h) }
-// The task number [c], and the element [i] read in the result of its task.
-val par_block : ∀a, ∀n∈uint64, pos64 ⇒ (upto⟨n⟩ ⇒ a) ⇒ uint64 ⇒ parallel⟨array⟨uint64,a⟩⟩ = fun n size f c {
-  let lo = c * size; let hi = lo + (size - 1u64);
-  if hi ≤ n { parallel { block_init n f lo hi {} } }
-  else { use leq_refl64 n; parallel { block_init n f lo n {} } }
-}
-val par_element : ∀a, ∀n m∈uint64, pos64 ⇒ (upto⟨n⟩ ⇒ a) ⇒ vector⟨parallel⟨array⟨uint64,a⟩⟩,m⟩ ⇒ upto⟨n⟩ ⇒ a =
-  fun n m size f tasks i {
-    let c = i / size;
-    // the tests are always true
-    if c ≤ m {
-      let t = force (vector_get m tasks c);
-      if inside t i { array_get t i } else { f i }
-    } else { f i }
-  }
-val par_init : ∀a, ∀n∈uint64, pos64 ⇒ (upto⟨n⟩ ⇒ a) ⇒ vector⟨a,n⟩ = fun n size f {
-  let m = n / size; let tasks = vector_init m (par_block n size f);
-  vector_init n (par_element n m size f tasks) }

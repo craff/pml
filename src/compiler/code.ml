@@ -104,6 +104,8 @@ type instr =
   | First of string * op                       (** if it is in the array *)
   | Get_elem of string list * Repr.array * op * op
   | Put_elem of op * Repr.array * op * op list
+  | Put_all of op * Repr.array * Prim.kind * int64 list
+  (** all the elements of an array of numbers, which are known *)
   | Fit of string * string * op * op * op
   (** array and element, such that the element can be put in the array *)
   | Open  of string * string * op
@@ -273,6 +275,7 @@ let uses : string -> code -> bool = fun x c ->
     | Copy_part(_,_,l)        -> List.exists op l
     | Get_elem(_,_,a,b)       -> op a || op b
     | Put_elem(a,_,b,l)       -> List.exists op (a::b::l)
+    | Put_all(a,_,_,_)        -> op a
     | Fit(_,_,a,b,c)          -> op a || op b || op c
     | Fill_small(y,_,_,o)     -> y = x || op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
@@ -392,7 +395,7 @@ module S = Set.Make(String)
 let may_move : (string -> bool) -> instr -> bool = fun moves i -> match i with
   | Move _ | Load _ | Dyn _ | Arg _ | Unbox _ | Dyn_raw _ | Arg_raw _
   | Load_mixed _ | Load_packed _ | Open _ | Load_small _ | Size _ | Length _ | Index_mark _
-  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) | Header _ | Group _ -> false
+  | First _ | Get_elem _ | Prim _ | Print _ | Last _ | Write(_,_,[]) | Header _ | Group _ | Put_all _ -> false
   | Put_elem(_,a,_,_)           ->
      (match a.elements with Numbers _ | Small _ -> false | Values | Dynamic -> true)
   | Call(_, { fn = Direct f; _ }) -> moves f

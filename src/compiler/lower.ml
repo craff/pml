@@ -744,6 +744,13 @@ let print : info -> out_channel -> unit = fun info ch ->
          give (elem_kind a) o (fun l ->
            Seq(Put_elem(Loc x, a, numb (Int64.of_int i), l), put (i+1) os k))
     in
+    let elt_kind = match l with Num(k,_)::_ -> Some k | _ -> None in
+    let known = List.filter_map (function Num(k,n) when elt_kind = Some k -> Some n | _ -> None) l in
+    match (a.elements, elt_kind) with
+    | ((Numbers _ | Dynamic), Some e) when n > 16L && List.length known = List.length l ->
+       let c = if a.elements = Dynamic then Element [Cst (CMark e); Cst (CNum(e, 0L))] else Nothing in
+       Seq(New_array(x, a, Index kd, numb n, numb first, c), Seq(Put_all(Loc x, a, e, known), k (Loc x)))
+    | _ ->
     values l (fun os -> match (a.elements, os) with
       | (Dynamic, o::_) ->
          (* the first element gives the representation *)

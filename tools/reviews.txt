@@ -132,3 +132,4 @@
 265 | look | `with_dialog` and `dialog_law` in `lib/dialog.pml`.
 266 | look | `examples/dandelin_proof.pml`: the statement (`touches`, `on_section`). `clock` in `lib/app.pml`.
 267 | ok | `lib/scroll.pml`: a slider, a rail and a list.
+268 | ok | `Memo` in `src/kernel/erase.ml`.

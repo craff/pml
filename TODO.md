@@ -209,8 +209,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] The book covers all the language and all the libraries, section 14.
 - [ ] `-O0` to `-O3` control the unrolling of the recursive functions and the copies, section 9. To measure for each level.
 - [x] Dialogs, a question with two answers, and shortcuts of the keyboard (#265).
-- [ ] A constant of a program that is an interface is evaluated by the checker, and `Erase.to_valu` loses what is shared: more than 3 GB for a
-      dialog with two buttons. `val close` avoids it.
+- [x] A value keeps what it shares when it is translated (#268).
+- [ ] The checker reads all a shared value when it unfolds a definition: 6 GB for a dialog with two buttons. `val close` avoids it.
 - [x] The spheres of Dandelin, with the proof, and a clock for the programs with a window (#266).
 - [ ] Transparent solids, and texts in a scene (the names of the points). A figure with integers that satisfies the hypotheses of `dandelin`.
 - [x] Slider, scrolling, wheel and list (#267). A touchpad sends many small moves: each one counts as a step of the wheel, which is too fast.

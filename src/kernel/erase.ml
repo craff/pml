@@ -138,10 +138,16 @@ let stac_erasure : stac -> e_stac =
 (* Conversion of erased expression to expression. *)
 
 (** Evaluation in an abstract machine. *)
-let rec to_valu : e_valu -> vbox = fun v ->
+(** An evaluated value may contain the same value many times: it is only translated once. *)
+module Memo = Hashtbl.Make(struct type t = e_valu let equal = (==) let hash = Hashtbl.hash end)
+
+let rec to_valu : vbox Memo.t -> e_valu -> vbox = fun memo v ->
+  let to_valu = to_valu memo and to_term = to_term memo in
+  let shared f = try Memo.find memo v with Not_found -> let r = f () in Memo.add memo v r; r in
   match v with
   | VVari(x)   -> vari no_pos (copy_var x (mk_free V) (name_of x))
-  | VLAbs(_,b) -> let f x =
+  | VLAbs(_,b) -> shared @@ fun () ->
+                  let f x =
                     let x = copy_var x mk_vvari (name_of x) in
                     to_term (subst b (mk_vvari x))
                   in labs no_pos NoLz None (Pos.none (binder_name b)) f
@@ -152,13 +158,14 @@ let rec to_valu : e_valu -> vbox = fun v ->
                     | Val v -> to_valu v
                   end
   | VCons(_,c,v) -> cons no_pos (Pos.none c) (to_valu v)
-  | VReco(_,m)   -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
+  | VReco(_,m)   -> shared @@ fun () -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
   | VVdef(d)   -> box (Pos.none (VDef d))
   | VScis      -> scis no_pos
   | VNumb(k,n) -> numb no_pos k n
   | VArry(k,n,t) -> arry no_pos k n (List.map to_valu (Array.to_list t))
 
-and to_term : e_term -> tbox = fun t ->
+and to_term : vbox Memo.t -> e_term -> tbox = fun memo t ->
+  let to_valu = to_valu memo and to_term = to_term memo and to_stac = to_stac memo in
   match t with
   | TVari(a)   -> vari no_pos (copy_var a (mk_free T) (name_of a))
   | TValu(v)   -> valu no_pos (to_valu v)
@@ -187,7 +194,8 @@ and to_term : e_term -> tbox = fun t ->
   | TClck(v)   -> clck no_pos (to_valu v)
   | TOper(k,o,l,_) -> oper no_pos k o (List.map to_valu l)
 
-and to_stac : e_stac -> tbox -> tbox = fun s t ->
+and to_stac : vbox Memo.t -> e_stac -> tbox -> tbox = fun memo s t ->
+  let to_valu = to_valu memo and to_term = to_term memo in
   let rec fn s t =
     match s with
     | SVari(a)   -> name no_pos (vari no_pos
@@ -197,8 +205,11 @@ and to_stac : e_stac -> tbox -> tbox = fun s t ->
     | SFram(_,u,s) -> fn s (appl no_pos NoLz (to_term u) t)
   in fn s t
 
+(** The functions in the result may keep the table, which would be written in the compiled files. *)
+let with_memo f = let memo = Memo.create 101 in let r = unbox (f memo) in Memo.reset memo; r
+
 let to_valu : e_valu -> valu =
-  fun v -> unbox (to_valu v)
+  fun v -> with_memo (fun memo -> to_valu memo v)
 
 let to_term : e_term -> term =
-  fun t -> unbox (to_term t)
+  fun t -> with_memo (fun memo -> to_term memo t)

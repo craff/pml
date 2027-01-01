@@ -73,6 +73,7 @@ extern "winsock2.h" val c_receive :
 extern "winsock2.h" val c_send : ∀s∈socket, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
   "({ long long r = send(s, t + p, (int)(n < 0x40000000 ? n : 0x40000000), 0); r < 0 ? 0LL - WSAGetLastError() : r; })"
 extern "winsock2.h" val c_end_sending : ∀s∈socket, {} ⇒ꜝ int32 = "shutdown(s, SD_SEND)"
+extern "winsock2.h" val c_end_listening : ∀s∈socket, {} ⇒ꜝ int32 = "0"
 extern "winsock2.h" val c_close_socket : ∀s∈socket, {} ⇒ꜝ int32 = "closesocket(s)"
 
 extern "winsock2.h" val c_must_wait : ∀e∈int64, int32 = "e == -WSAEWOULDBLOCK ? 1 : 0"
@@ -119,6 +120,7 @@ extern "sys/socket.h errno.h" val c_receive :
 extern "sys/socket.h errno.h" val c_send : ∀s∈socket, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
   "({ ssize_t r = send(s, t + p, n, MSG_NOSIGNAL); r < 0 ? -errno : r; })"
 extern "sys/socket.h" val c_end_sending : ∀s∈socket, {} ⇒ꜝ int32 = "shutdown(s, SHUT_WR)"
+extern "sys/socket.h" val c_end_listening : ∀s∈socket, {} ⇒ꜝ int32 = "shutdown(s, SHUT_RD)"
 extern "unistd.h" val c_close_socket : ∀s∈socket, {} ⇒ꜝ int32 = "close(s)"
 
 extern "errno.h" val c_must_wait : ∀e∈int64, int32 = "e == -EAGAIN || e == -EWOULDBLOCK || e == -EINTR ? 1 : 0"
@@ -168,4 +170,6 @@ val send : ∀s∈socket, ∀t∈str, ∀p n∈uint64, room t p n ⇒ fails⟨io
   fun s t p n h fail { let c = c_send s t p n {}; moved n c fail }
 
 val end_sending : socket ⇒ꜝ {} = fun s { let _ = c_end_sending s {}; {} }
+// On Linux, the new clients are refused, even if other threads still have the socket. The other systems wait until it is closed.
+val end_listening : socket ⇒ꜝ {} = fun s { let _ = c_end_listening s {}; {} }
 val close_socket : socket ⇒ꜝ {} = fun s { let _ = c_close_socket s {}; {} }

@@ -166,7 +166,7 @@ val request_of : str ⇒ bool ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fields ⇒ parse
   if not good_host { Refused[400u64] } else {
     let m = find (is '?') t p q;
     let keep : bool = if f.close_it { false } else { recent || f.keep_it };
-    let target = text t p m; let coded = find (is '%') t p m < m;
+    let target = if p =? m { "/" } else { text t p m }; let coded = find (is '%') t p m < m;
     case (if coded { decoded (sized (m - p)) t p m } else { some [] }) {
       None    → Refused[400u64]
       Some[l] → Request[{ method = method, size = (case f.bytes { None → 0u64 | Some[n] → n }), chunked = f.chunked, body = "", ask = recent && f.expects,
@@ -194,18 +194,25 @@ val part_of : str ⇒ ∀n∈uint64, part⟨n⟩ = fun t n {
             None    → Whole
             Some[b] → if b < a { Whole } else { let rest = n - a; let d = b - a; checked n a (if d < rest { d + 1u64 } else { rest }) } } } } } } } }
 
+// Where the path begins: a client may write the name of the machine before it, as for a proxy. The path may then be empty.
+val path_start : str ⇒ uint64 ⇒ uint64 ⇒ option⟨uint64⟩ = fun t i j {
+  if at t i =?₈ '/' { some i } else {
+    let h = i + 7u64; let p = find ends_host t h j;
+    if same_word t i h "http://" && h < p && (p =? j || one_of "/?" (at t p)) { some p } else { None } } }
+
 // The header from [i] to [j - 1], with the empty line at the end.
 val parse : str ⇒ uint64 ⇒ uint64 ⇒ parsed = fun t i j {
   let e = find is_control t i j; let m = find (is ' ') t i e; let q = find ends_target t (m + 1u64) e;
-  if end_of_line t e && i < m && at t (m + 1u64) =?₈ '/' && q < e && at t q =?₈ ' ' {
+  case path_start t (m + 1u64) q { None → Refused[400u64] | Some[p] →
+  if end_of_line t e && i < m && q < e && at t q =?₈ ' ' {
     let method = method_of t i m;
     let recent = is_text t (q + 1u64) e "HTTP/1.1";
     if recent || is_text t (q + 1u64) e "HTTP/1.0" {
       case fields_from (sized (j - e)) t (e + 2u64) j no_field {
         Wrong     → Refused[400u64]
-        Fields[f] → if 0u64 < length method { request_of method recent t (m + 1u64) q f } else { Refused[501u64] } }
+        Fields[f] → if 0u64 < length method { request_of method recent t p q f } else { Refused[501u64] } }
     } else { Refused[505u64] }
-  } else { Refused[400u64] } }
+  } else { Refused[400u64] } } }
 
 // The position after the first empty line.
 val rec #loop header_end : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ option⟨uint64⟩ = fun k t i {

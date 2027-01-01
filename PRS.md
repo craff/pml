@@ -170,6 +170,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 162 | [#223](https://github.com/craff/pml/pull/223) | ✅ merge | Fusion de deux tableaux, prouvée égale à celle des listes | `lib/http-names` (#222) | +412 −0 |
 | 163 | [#224](https://github.com/craff/pml/pull/224) | ✅ merge | PMLHttp : les tubes ne bloquent plus le serveur, et 503 quand un fichier ne s'ouvre pas | `lib/sorted-merge` (#223) | +41 −4 |
 | 164 | [#225](https://github.com/craff/pml/pull/225) | 👀 look first | Fusion parallèle de deux tableaux triés, prouvée | `lib/http-special-files` (#224) | +799 −155 |
+| 165 | [#226](https://github.com/craff/pml/pull/226) | 👀 look first | PMLHttp : l'en-tête et le fichier dans le même paquet | `lib/par-merge` (#225) | +60 −25 |
+| 166 | [#227](https://github.com/craff/pml/pull/227) | 👀 look first | Ctrl-C : un programme peut finir proprement, et arrêter le serveur | `lib/http-fill-buffer` (#226) | +109 −2 |
 
 ## Reviews
 
@@ -252,6 +254,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#223** ✅ merge: the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
 - **#224** ✅ merge: `open_regular` never waits; 503 when there are too many open files.
 - **#225** 👀 look first: `par_merge_part` in `lib/array_par_merge.pml`: the tasks write in parts that the types separate. The cut is found without a proof, then verified.
+- **#226** 👀 look first: `send_both` and `fill_and_send` in `lib/http_server.pml`: a small file is read in the buffer after the header.
+- **#227** 👀 look first: `src/compiler/runtime/interrupt.c`, 35 lines. The signal calls a function of C given by PML.
 
 ## Branches to delete
 

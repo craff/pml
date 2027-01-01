@@ -76,7 +76,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: a thread stops when no client comes, with a test of several threads (#217). Writing the answers in the
       buffer too was not faster: most of the time is now in the system.
 - [x] PMLHttp: stop the server from any thread (#220).
-- [ ] PMLHttp: stop with Ctrl-C or SIGTERM: a function of C that the system calls, in the runtime or in the file? (question in #220)
+- [x] PMLHttp: stop with Ctrl-C or SIGTERM, and for all the programs (#227).
+- [x] PMLHttp: a header and its file in the same packet (#226).
+- [ ] PMLHttp: `http`, `http_server` and `safe_path` go to the repository PMLHttp? (question) What is for all the programs
+      that use sockets stays in `lib`.
 - [x] PMLHttp: `Transfer-Encoding: chunked` (#219), a limit for a body that comes slowly (#218).
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
 - [x] PMLHttp: names of fields, addresses and `Host` exactly as in the grammar (#222).

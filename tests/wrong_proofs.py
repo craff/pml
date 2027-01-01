@@ -126,6 +126,8 @@ VERSIONS = [
     ("examples/product.pml", 'one element is forgotten', '(acc * x) fail', 'acc fail'),
     ("lib/array_concat.pml", 'array_concat: it fails with enough indexes', 'neg⟨¬ has_room ix t u⟩', 'neg⟨has_room ix t u ≡ true⟩'),
     ("lib/array_concat.pml", 'array_sub: the reason of the error is false', 'neg⟨¬ ix.dist x y ≤ ix.dist q ix.last⟩ →', 'neg⟨ix.dist x y ≤ ix.dist q ix.last⟩ →'),
+    ("lib/array_move.pml", 'array_move: the elements are written before they are read', 'if ix.leq q p { move_down', 'if ix.leq p q { move_down'),
+    ("lib/array_move.pml", 'move_up: the last element is forgotten', '0u64     → u\n    l + 1u64 →\n      let e', '0u64     → t\n    l + 1u64 →\n      let e'),
     ("lib/buckets.pml", 'insert: a number is lost when a leaf is split',
      'else { Node[{ even = Leaf[b :: []], odd = Leaf[leaf_insert [] n x] }] } }',
      'else { Node[{ even = Leaf[[]], odd = Leaf[leaf_insert [] n x] }] } }'),

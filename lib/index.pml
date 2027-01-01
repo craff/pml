@@ -571,6 +571,11 @@ val index_shift : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.le
   use ix.move x y m {} {}; use shift_leq a b m {} {}; use ix.order x z; use ix.order z y; use ix.diff x z {};
   use add_comm a m; use add_sub m a; { below = {}, above = {}, dist = {} } }
 
+val shift_dist : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ix.leq x y ⇒ ix.shift x (ix.dist x y) ≡ y = fun ix x y h {
+  let a = ix.code x; let b = ix.code y; let d = ix.dist x y; use ix.order x y; use ix.diff x y {};
+  use leq_refl64 d; use ix.move x y d {} {}; use sub_add b a; use add_comm a (b - a);
+  let z = ix.shift x d; use ix.inj z y {}; qed }
+
 //// Regions //////////////////////////////////////////////////////////////////
 
 // The [d + 1] elements from the index [p] are in the array.

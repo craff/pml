@@ -163,6 +163,19 @@ val accept : socket ⇒ fails⟨io_error⟩ →ꜝ tried⟨socket⟩ = fun l fai
 
 // The connection starts. It is finished when the socket can send: then [connected] must be called.
 val connect : address ⇒ fails⟨io_error⟩ →ꜝ socket = fun a fail { let s = c_start a.ip.high a.ip.low a.port 0i32 {}; made s fail }
+// A program of the same machine, which has given the name of a file to its socket. Not on Windows.
+#if windows
+extern "winsock2.h" val c_start_local : ∀s∈c_string, {} ⇒ꜝ socket = "(SOCKET)-WSAEAFNOSUPPORT"
+#else
+extern "sys/socket.h sys/un.h fcntl.h unistd.h errno.h string.h" val c_start_local : ∀s∈c_string, {} ⇒ꜝ socket =
+  "({ struct sockaddr_un a = {0}; int r = socket(AF_UNIX, SOCK_STREAM, 0); a.sun_family = AF_UNIX;
+      size_t n = strlen(s); if (n < sizeof a.sun_path) memcpy(a.sun_path, s, n + 1);
+      if (r >= 0 && (n >= sizeof a.sun_path || fcntl(r, F_SETFD, FD_CLOEXEC) || fcntl(r, F_SETFL, O_NONBLOCK)
+                     || (connect(r, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS))) {
+        int e = n >= sizeof a.sun_path ? ENAMETOOLONG : errno; close(r); errno = e; r = -1; }
+      r < 0 ? -errno : r; })"
+#endif
+val connect_local : str ⇒ fails⟨io_error⟩ →ꜝ socket = fun name fail { let s = c_start_local (to_c name) {}; made s fail }
 val connected : socket ⇒ fails⟨io_error⟩ →ꜝ {} = fun s fail {
   let e = c_error_of s {}; if e <ᵢ₃₂ 0i32 { fail (error_of (i32_to_i64 e)) } else { {} } }
 

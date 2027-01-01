@@ -77,10 +77,10 @@ val paint : box ⇒ (uint64 ⇒ uint64 ⇒ point_color) ⇒ picture ⇒ picture 
 //// Drawings ////////////////////////////////////////////////////////////////
 
 // The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. A function has its coordinates from
-// -1 to 1 in its box. Nothing is drawn out of [clip].
+// -1 to 1 in its box, and it is computed once for each square of [grain] pixels. Nothing is drawn out of [clip].
 type plate = { box : box ; high : color ; low : color ; border : color ; round : float32 }
 type form = [ Plate of plate ; Text of { left : uint64 ; top : uint64 ; face : face ; text : str ; color : color }
-            ; Function of { box : box ; function : float32 ⇒ float32 ⇒ pixel } ]
+            ; Function of { box : box ; grain : pos64 ; function : float32 ⇒ float32 ⇒ pixel } ]
 type drawing = { clip : box ; form : form }
 
 // The distance to the border, positive outside.
@@ -110,10 +110,10 @@ val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
     Plate[q]    → paint (common d.clip q.box) (draw_plate q) p
     Text[t]     → draw_letters (line_of t.face t.text).letters d.clip t.color t.left (t.top + t.face.above) p
     Function[f] →
-      let b = f.box; let g = f.function; let byte = fun x { level x };
+      let b = f.box; let grain = f.grain; let q = draw_points grain f.function b.width b.height;
       paint (common d.clip b) (fun x y {
-        let q = g (coordinate (x - b.left) b.width) (0f32 -ᶠ₃₂ coordinate (y - b.top) b.height);
-        { color = { red = level q.r, green = level q.g, blue = level q.b }, cover = if q.inside { 255u64 } else { 0u64 } } }) p } }
+        let i = 4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain); let byte = fun k { u8_to_u64 (at q.bytes (i + k)) };
+        { color = { red = byte 2u64, green = byte 1u64, blue = byte 0u64 }, cover = byte 3u64 } }) p } }
 val blank : uint64 ⇒ uint64 ⇒ picture = fun w h {
   let n = 4u64 * w * h; { width = w, height = h, bytes = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 } }
 val draw_all : list⟨drawing⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun l w h { fold_left draw_form (blank w h) l }

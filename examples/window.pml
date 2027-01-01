@@ -37,7 +37,7 @@ val reset_law : ∀h∈theme, ∀b∈box, ∀p∈mouse, ∀s∈held, ∀d∈docu
 val program : app⟨document,action⟩ =
   { start = { sizes = no_ball, wanted = true, clicks = 0u64 }, step = act
   , view = fun d {
-      margin 12u64 (above (canvas 200u64 150u64 (picture_of d))
+      margin 12u64 (above (canvas 1u64 200u64 150u64 (picture_of d))
         (beside reset (beside (check_box "Wall" d.wanted Wall) (beside space_beside (label (concat ("Clicks: " :: decimal d.clicks :: []))))))) } }
 val main : {} =
   try fail { run_app program "Balls" 640u64 480u64 fail } with e { print_str (error_name e); print "\n" }

@@ -21,22 +21,36 @@ val coordinate : uint64 ⇒ uint64 ⇒ float32 = fun i n { (f32_of_u64 (2u64 * i
 
 type state = { bytes : str ; at : uint64 }
 val put : str ⇒ uint64 ⇒ uint8 ⇒ str = fun t i x { if inside t i { array_update t i x } else { t } }
-// The pixels before the number [k] of the line [y], from the last one.
-val rec #loop draw_line : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ float32 ⇒ uint64 ⇒ str ⇒ str = fun k f w y start t {
+// The pixels before the number [k] of the line [y], from the last one. [place] gives the coordinate of a column, or of a line.
+val rec #loop draw_line : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ (uint64 ⇒ float32) ⇒ float32 ⇒ uint64 ⇒ str ⇒ str = fun k f place y start t {
   case k {
     0u64     → t
     k + 1u64 →
-      let p = f (coordinate k.int w) y; let i = start + 4u64 * k.int;
+      let p = f (place k.int) y; let i = start + 4u64 * k.int;
       let t = put t i (byte_of p.b); let t = put t (i + 1u64) (byte_of p.g); let t = put t (i + 2u64) (byte_of p.r);
-      draw_line k f w y start t } }
-val rec #loop draw_lines : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k f w h t {
-  case k {
-    0u64     → t
-    k + 1u64 →
-      let y = 0f32 -ᶠ₃₂ coordinate k.int h; draw_lines k f w h (draw_line (sized w) f w y (4u64 * w * k.int) t) } }
-val draw_function : (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ picture = fun f w h {
-  let n = 4u64 * w * h; let t = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8;
-  { width = w, height = h, bytes = draw_lines (sized h) f w h t } }
+      draw_line k f place y start (put t (i + 3u64) (if p.inside { 255u8 } else { 0u8 })) } }
+val rec #loop draw_lines : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ (uint64 ⇒ float32) ⇒ (uint64 ⇒ float32) ⇒ uint64 ⇒ str ⇒ str =
+  fun k f w column line first t {
+    case k {
+      0u64     → t
+      k + 1u64 → draw_lines k f w column line first (draw_line (sized w) f column (line (first + k.int)) (4u64 * w * k.int) t) } }
+val new_bytes : uint64 ⇒ str = fun n { array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 }
+// Strips of 16 lines, which several threads compute. [rest] is the number of lines from [first].
+val rec strips : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ (uint64 ⇒ float32) ⇒ (uint64 ⇒ float32) ⇒ uint64 ⇒ uint64 ⇒ list⟨lazy⟨str⟩⟩ =
+  fun k f w column line first rest {
+    case k {
+      0u64     → []
+      k + 1u64 →
+        if rest =? 0u64 { [] } else {
+          let n = if rest ≤ 16u64 { rest } else { 16u64 };
+          (parallel { draw_lines (sized n) f w column line first (new_bytes (4u64 * w * n)) }) :: strips k f w column line (first + n) (rest - n) } } }
+// One point for each square of [grain] pixels. The last byte of a point is 0 where there is nothing.
+val draw_points : pos64 ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ picture = fun grain f w h {
+  let parts = fun n { (n + grain - 1u64) / grain }; let place = fun n i { coordinate (i * grain + grain / 2u64) n };
+  let c = parts w; let l = parts h;
+  let all = strips (sized l) f c (place w) (fun i { 0f32 -ᶠ₃₂ place h i }) 0u64 l;
+  { width = c, height = l, bytes = concat (map (fun s { force s }) all) } }
+val draw_function : (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ picture = fun f w h { draw_points 1u64 f w h }
 val black : pixel = { r = 0f32, g = 0f32, b = 0f32, inside = false, depth = 1f32 }
 // Black where there is nothing.
 val draw : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun s u w h {

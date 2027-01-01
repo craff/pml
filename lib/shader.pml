@@ -30,8 +30,8 @@ type layout⟨u:ο→ο⟩ = ∃l:ι, l∈
 
 // A loop on several variables, which are a record of type [s⟨v⟩]: at most [n] steps, while a condition is true. A step receives its own
 // [share], the variables, and what to do with the new ones. Nothing else gives its result, so it cannot leave the loop.
-type step⟨v,s:ο→ο⟩ = ∀q, (v ⇒ (v ⇒ q) ⇒ q) ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ q) ⇒ q
-type loop⟨v,b,p⟩ = ∀s:ο→ο, layout⟨s⟩ ⇒ uint64 ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ b) ⇒ step⟨v,s⟩ ⇒ (s⟨v⟩ ⇒ p) ⇒ p
+type loop_body⟨v,s:ο→ο⟩ = ∀q, (v ⇒ (v ⇒ q) ⇒ q) ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ q) ⇒ q
+type loop⟨v,b,p⟩ = ∀s:ο→ο, layout⟨s⟩ ⇒ uint64 ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ b) ⇒ loop_body⟨v,s⟩ ⇒ (s⟨v⟩ ⇒ p) ⇒ p
 
 // The numbers [v], the conditions [b] and the points of an object [p]. [place c d p] is the point [p] at the distance [d], from 0
 // to 1, and nothing when [c] is false. [share] computes a value once, and [repeat n x f] is f (… (f x)),
@@ -62,7 +62,7 @@ type pixel = { r : unit_float ; g : unit_float ; b : unit_float ; inside : bool 
 
 val rec #loop times : ∀o, sized64⟨o⟩ ⇒ float32 ⇒ (float32 ⇒ float32) ⇒ float32 = fun n x f {
   case n { 0u64 → x | m + 1u64 → times m (f x) f } }
-val rec #loop run_loop : ∀s:ο→ο, ∀o, sized64⟨o⟩ ⇒ s⟨float32⟩ ⇒ (s⟨float32⟩ ⇒ bool) ⇒ step⟨float32,s⟩ ⇒ s⟨float32⟩ = fun n x go f {
+val rec #loop run_loop : ∀s:ο→ο, ∀o, sized64⟨o⟩ ⇒ s⟨float32⟩ ⇒ (s⟨float32⟩ ⇒ bool) ⇒ loop_body⟨float32,s⟩ ⇒ s⟨float32⟩ = fun n x go f {
   case n { 0u64 → x | m + 1u64 → if go x { run_loop m (f (fun x k { k x }) x (fun y { y })) go f } else { x } } }
 val run_ops : ops⟨float32,bool,pixel⟩ =
   { num = fun x { x }, add = fun x y { x +ᶠ₃₂ y }, sub = fun x y { x -ᶠ₃₂ y }, mul = fun x y { x *ᶠ₃₂ y }, div = fun x y { x /ᶠ₃₂ y }

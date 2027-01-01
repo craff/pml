@@ -131,6 +131,7 @@ VERSIONS = [
     ("lib/array_par_sort.pml", 'most: twice the size of a part is not a machine integer', 'val most : uint64 = 9223372036854775807u64', 'val most : uint64 = 9223372036854775809u64'),
     ("lib/array_par_init.pml", 'fill_from: the value of the next element', 'part_update r p (f p);', 'part_update r p (f h);'),
     ("lib/array_par_init.pml", 'can_split: two tasks write in the same byte', 'if c ≤ d - 1u64 { c % 8u64 =? 0u64 }', 'if c ≤ d - 1u64 { true }'),
+    ("lib/table.pml", 'table_init: the number of a column is used for the row', 'f (row_at b p.i) (column_at b p.j) }', 'f (row_at b p.j) (column_at b p.j) }'),
     ("lib/buckets.pml", 'insert: a number is lost when a leaf is split',
      'else { Node[{ even = Leaf[b :: []], odd = Leaf[leaf_insert [] n x] }] } }',
      'else { Node[{ even = Leaf[[]], odd = Leaf[leaf_insert [] n x] }] } }'),

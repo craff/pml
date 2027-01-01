@@ -205,3 +205,4 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Interface files (`.pmlintf`): first the compiler writes them, see [PROJECT.md](PROJECT.md), section 6.
 - [ ] `pml --format`: indentation and 80 columns, written and proved in PML, section 13.
 - [ ] The book covers all the language and all the libraries, section 14.
+- [ ] `-O0` to `-O3` control the unrolling of the recursive functions and the copies, section 9. To measure for each level.

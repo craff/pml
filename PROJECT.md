@@ -417,6 +417,24 @@ choices for the toolkit.
 2. Then what only PML knows: how often a value is evaluated twice, a block is in the minor heap, or an
    update copies.
 
+**The level of optimisation (`-O`).** Today it is given to clang and LLVM, and PML itself only looks at it for the
+recursive calls that are inlined. It has to control what PML does:
+
+| Level | Copies of the functions | Unrolling of the recursive functions |
+|---|---|---|
+| `-O0` | none: the program is compiled quickly | none |
+| `-O1` | the operations on arrays and integers | none |
+| `-O2` (default) | and the functions of higher order, and the polymorphic ones, up to a size | the small functions, a few times |
+| `-O3` | the same with larger limits | the same with larger limits |
+
+- A polymorphic function has one copy for each *representation* of its arguments (a value, or one of the types of integers and
+  floats), and not for each type. So there are at most as many copies as representations that are really used.
+- Two parts of the program that use the same copy still share their flow. A copy for each use is better for the updates in
+  place, but larger: for the small functions only (`some`, `map`).
+- A level never changes the result of a program, but it can change which updates are in place. An error "this cannot be in place"
+  that depends on the level would be a bad surprise: the copies needed for these updates are made at all the levels.
+- To choose the limits: the time of all the benchmarks, the size of the code, and the time of the compilation, for each level.
+
 **Dead blocks of the minor heap.** When a block is not used any more, and is in the minor heap, the next
 allocation of the same size could take it. The analysis of the updates already knows when a block is dead.
 The test is a comparison of addresses.

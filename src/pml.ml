@@ -160,7 +160,7 @@ let _ =
      err_msg "Subtype error: %a ⊂ %a" Print.ex a Print.ex b;
      print_exn t.pos exc
   | Typing.Loops(t) ->
-     if has_pos t.pos && t.pos <> last  then err_msg "%a" print_err_pos t.pos;
+     if has_pos t.pos && t.pos != last  then err_msg "%a" print_err_pos t.pos;
      err_msg "Cannot prove termination."
   | C_function.No_c_type(a,s) ->
      err_msg "The type of %s a function of C must be a number, an array of numbers, or {}." s;
@@ -171,10 +171,10 @@ let _ =
   | System.Unknown(s) ->
      err_msg "\"%s\" is not the name of a system: %s, unix." s (String.concat ", " (List.map fst System.names))
   | Typing.Effect_clash(p) ->
-     if has_pos p && p <> last  then err_msg "%a" print_err_pos p;
+     if has_pos p && p != last  then err_msg "%a" print_err_pos p;
      err_msg "Subtype error: Arrow clash."
   | Typing.Subtype_msg(p,msg) ->
-     if has_pos p && p <> last  then err_msg "%a" print_err_pos p;
+     if has_pos p && p != last  then err_msg "%a" print_err_pos p;
      err_msg "Subtype error: %s." msg
   | Typing.Cannot_unify(a,b) ->
      err_msg "Unable to unify %a and %a." Print.ex a Print.ex b

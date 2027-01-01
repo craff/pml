@@ -325,21 +325,30 @@ val rec last_clients : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 �
         Later   → out
         Done[s] → let out = welcome out l s who v; last_clients k out l (who + 1u64) v } } }
 
+// Wait for the next client, or for the stop.
+type next_client = [ Client of { socket : socket ; out : out } ; Stopped of out ]
+val rec wait_client : ∀o, sized64⟨o⟩ ⇒ out → connection → stop → fails⟨task_error⟩ →ꜝ next_client = fun k out l stop fail {
+  let r = is_asked out stop; let out = r.out;
+  if r.stop { Stopped[out] } else {
+    case catch_io (fun fail { accept l.socket fail }) (fun e { Later }) {
+      Done[s] → Client[{ socket = s, out = out }]
+      Later   →
+        let out = ready out l Receive fail;
+        case k { 0u64 → Stopped[out] | k + 1u64 → wait_client k out l stop fail } } } }
+
 // Accept the clients, at most [k]. The number of the first one is [who]. At the end, or when the stop is asked, the
 // connections that wait for a request are closed, and the other ones after their answer.
 val rec serve_from : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → service → fails⟨task_error⟩ →ꜝ out =
   fun k out l who v fail {
-    let r = is_asked out v.stop; let out = r.out;
-    if r.stop { let out = close_all out; last_clients (sized 65536u64) out l who v } else {
     case k {
       0u64     → close_all out
       k + 1u64 →
-        case catch_io (fun fail { accept l.socket fail }) (fun e { Later }) {
-          Later   → let out = ready out l Receive fail; serve_from k out l who v fail
-          Done[s] →
-            let out = welcome out l s who v;
+        case wait_client (sized 18446744073709551615u64) out l v.stop fail {
+          Stopped[out] → let out = close_all out; last_clients (sized 65536u64) out l who v
+          Client[r]    →
+            let out = welcome r.out l r.socket who v;
             // the other threads can take the next client
-            let out = ready out l Receive fail; serve_from k out l (who + 1u64) v fail } } } }
+            let out = ready out l Receive fail; serve_from k out l (who + 1u64) v fail } } }
 
 // One thread: it has its own scheduler. The result is the error that stops it, if there is one.
 val worker : socket ⇒ uint64 ⇒ service ⇒ꜝ option⟨io_error⟩ = fun s clients v {
@@ -357,7 +366,7 @@ val rec workers : nat ⇒ socket ⇒ uint64 ⇒ service ⇒ꜝ option⟨io_error
       let x = parallel { worker s clients v }; let y = workers n s clients v;
       case force x { None → y | Some[e] → some e } } }
 
-// With [n + 1] threads: each of them accepts at most [clients] clients, and a wait counts for one too. The port 0 is chosen
+// With [n + 1] threads: each of them accepts at most [clients] clients. The port 0 is chosen
 // by the system: [started] receives the port, before the first client.
 val serve : address ⇒ nat ⇒ uint64 ⇒ service ⇒ (uint16 →ꜝ {}) ⇒ fails⟨io_error⟩ →ꜝ {} =
   fun a n clients v started fail {

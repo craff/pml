@@ -126,6 +126,9 @@ extern "errno.h" val c_must_wait : ∀e∈int64, int32 = "e == -EAGAIN || e == -
 
 // Send at most [n] bytes of the file [f] from the position [p]: the system does not copy them in the program.
 #if linux
+// The same as [c_send], when a file follows: the system waits for it to fill the packet.
+extern "sys/socket.h errno.h" val c_send_before : ∀s∈socket, ∀t∈str, ∀p n∈uint64, room t p n ⇒ꜝ count⟨n⟩ =
+  "({ ssize_t r = send(s, t + p, n, MSG_NOSIGNAL | MSG_MORE); r < 0 ? -errno : r; })"
 extern "sys/sendfile.h sys/socket.h errno.h" val c_send_file : ∀s∈socket, ∀f∈fd, ∀p n∈uint64, {} ⇒ꜝ count⟨n⟩ =
   "({ off_t o = (off_t)p; ssize_t r = sendfile(s, f, &o, n < 0x40000000 ? n : 0x40000000); r < 0 ? -errno : r; })"
 #endif

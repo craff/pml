@@ -71,26 +71,35 @@ val send_page : out → connection → bool → bool → response → fails⟨ta
   let d = date_line {}; let r = { r with more = concat (d :: r.more :: []) };
   let s = write_response only keep r; let n = length s; use leq_refl64 n; send_all out c s n {} fail }
 
-// Send [n] bytes of a file. If it has less of them, the connection must be closed: the client waits for the others.
-val rec copy_file_from : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun k out c f n fail {
-  if n =? 0u64 { out } else {
-    let t : str = array_make 0u64 (if n < 65536u64 { n - 1u64 } else { 65535u64 }) 0u8; let size = length t; use whole_room t;
-    let r = c_read f t 0u64 size {}; let u = r.t; let stop : io_error = { code = 0i32 };
-    let there = if r.result <ᵢ₆₄ 0i64 { 0u64 } else { i64_to_u64 r.result }; let m : uint64 = if there < n { there } else { n };
-    if m =? 0u64 { fail { error = stop, out = out } } else {
-      case k {
-        0u64     → fail { error = stop, out = out }
-        k + 1u64 →
-          if m ≤ length u { let out = send_all out c u m {} fail; copy_file_from k out c f (n - m) fail }
-          else { fail { error = stop, out = out } } } } } }
-val copy_file : out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c f p n fail {
-  let moved = c_seek f (i64_of_u64 p) {}; let stop : io_error = { code = 0i32 };
-  if moved <ᵢ₆₄ 0i64 { fail { error = stop, out = out } } else {
-    copy_file_from (sized 18446744073709551615u64) out c f n fail } }
+// Send the bytes of the buffer from [p] to [e - 1]. The ones that must wait are copied, as the other tasks use the buffer.
+val rec send_buffer : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = fun k out c p e fail {
+  if e ≤ p { out } else {
+    let b = out.buffer; let stop : io_error = { code = 0i32 }; let n = e - p;
+    if room b p n {
+      let r = c_send c.socket b p n {};
+      if r <ᵢ₆₄ 0i64 {
+        if must_wait r { let t = text b p e; let m = length t; use leq_refl64 m; send_all out c t m {} fail }
+        else { fail { error = error_of r, out = out } }
+      } else {
+        case k { 0u64 → fail { error = stop, out = out } | k + 1u64 → send_buffer k out c (p + i64_to_u64 r) e fail } }
+    } else { fail { error = stop, out = out } } } }
 
-// From the position [p]. For a small file, sendfile is slower than a copy.
+// The [l] first bytes of the buffer are sent, with the next bytes of a file, at most [n]: so a header and a small file
+// are sent together. The result has the number of bytes of the file. If the file has less than [n] bytes, the connection
+// must be closed: the client waits for the others.
+type sent = { out : out ; count : uint64 }
+val fill_and_send : out → connection → uint64 → fd → uint64 → fails⟨task_error⟩ →ꜝ sent = fun out c l f n fail {
+  let b = out.buffer; let free = length b - l; let m : uint64 = if n < free { n } else { free }; let stop : io_error = { code = 0i32 };
+  if room b l m {
+    let r = c_read f b l m {}; let out = { back = out.back, buffer = r.t, closing = out.closing };
+    let m = if r.result <ᵢ₆₄ 0i64 { 0u64 } else { i64_to_u64 r.result };
+    if m =? 0u64 || n < m { fail { error = stop, out = out } } else {
+      { out = send_buffer (sized 18446744073709551615u64) out c 0u64 (l + m) fail, count = m } }
+  } else { fail { error = stop, out = out } } }
+
+// Send [n] bytes of a file from the position [p], which is also where the next byte is read.
 #if linux
-val rec send_file_from : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out =
+val rec send_file : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out =
   fun k out c f p n fail {
     if n =? 0u64 { out } else {
       let stop : io_error = { code = 0i32 }; let e = c_send_file c.socket f p n {};
@@ -98,15 +107,36 @@ val rec send_file_from : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → 
         0u64     → fail { error = stop, out = out }
         k + 1u64 →
           if e <ᵢ₆₄ 0i64 {
-            if must_wait e { let out = ready out c Send fail; send_file_from k out c f p n fail }
+            if must_wait e { let out = ready out c Send fail; send_file k out c f p n fail }
             else { fail { error = error_of e, out = out } }
           } else {
             let m = i64_to_u64 e;
-            if m =? 0u64 { fail { error = stop, out = out } } else { send_file_from k out c f (p + m) (n - m) fail } } } } }
-val send_file : out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c f p n fail {
-  if n < 65536u64 { copy_file out c f p n fail } else { send_file_from (sized 18446744073709551615u64) out c f p n fail } }
+            if m =? 0u64 { fail { error = stop, out = out } } else { send_file k out c f (p + m) (n - m) fail } } } } }
 #else
-val send_file : out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = copy_file
+val rec send_file : ∀o, sized64⟨o⟩ ⇒ out → connection → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out =
+  fun k out c f p n fail {
+    if n =? 0u64 { out } else {
+      let stop : io_error = { code = 0i32 }; let r = fill_and_send out c 0u64 f n fail;
+      case k {
+        0u64     → fail { error = stop, out = r.out }
+        k + 1u64 → send_file k r.out c f (p + r.count) (n - r.count) fail } } }
+#endif
+
+// The header [h], then [n] bytes of the file, from the position [p].
+val send_filled : out → connection → str → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c h f p n fail {
+  let l = length h; let r = fill_and_send (put_back out h) c l f n fail;
+  send_file (sized 18446744073709551615u64) r.out c f (p + r.count) (n - r.count) fail }
+#if linux
+// The system puts the header in the same packet as the first bytes of a big file.
+val send_both : out → connection → str → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c h f p n fail {
+  let l = length h;
+  if n + l ≤ length out.buffer { send_filled out c h f p n fail } else {
+    use leq_refl64 l; use first_room h l {}; let r = c_send_before c.socket h 0u64 l {};
+    let done = if r <ᵢ₆₄ 0i64 { 0u64 } else { i64_to_u64 r };
+    let out = if done =? l { out } else { let t = text h done l; let m = length t; use leq_refl64 m; send_all out c t m {} fail };
+    send_file (sized 18446744073709551615u64) out c f p n fail } }
+#else
+val send_both : out → connection → str → fd → uint64 → uint64 → fails⟨task_error⟩ →ꜝ out = send_filled
 #endif
 
 // There is no file [name]. The address of a directory needs a '/' at the end, for the links in its page.
@@ -121,8 +151,10 @@ val no_file : request ⇒ str →ꜝ response = fun q name {
 val send_part : out → connection → request → str → fd → uint64 → uint64 → uint64 → str → fails⟨task_error⟩ →ꜝ out =
   fun out c q name f status p size more fail {
     let h = write_header q.keep status (kind_of name) size more; let l = length h; use leq_refl64 l;
-    let out = send_all out c h l {} fail;
-    if q.only_header || status =? 304u64 { out } else { send_file out c f p size fail } }
+    if (q.only_header || status =? 304u64) || (size =? 0u64 || length out.buffer ≤ l) { send_all out c h l {} fail } else {
+      let moved = if p =? 0u64 { 0i64 } else { c_seek f (i64_of_u64 p) {} }; let stop : io_error = { code = 0i32 };
+      if moved <ᵢ₆₄ 0i64 { fail { error = stop, out = out } } else {
+        send_both out c h f p size fail } } }
 
 // Send a file of [n] bytes, or the part that the client wants, except if it already has the file.
 val send_whole : out → connection → request → str → fd → uint64 → fails⟨task_error⟩ →ꜝ out = fun out c q name f n fail {

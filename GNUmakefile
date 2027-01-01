@@ -96,13 +96,13 @@ install:
 	mkdir -p $(BINDIR) $(LIBDIR)/lib
 	cp $(PML_EXE) $(BINDIR)/pml
 	chmod 755 $(BINDIR)/pml
-	cp -p lib/*.pml lib/*.pmi $(LIBDIR)/lib
-	chmod 644 $(LIBDIR)/lib/*
+	(cd lib && tar cf - `find . -name '*.pml' -o -name '*.pmi' -o -name '*.h'`) | (cd $(LIBDIR)/lib && tar xpf -)
+	chmod -R u=rwX,go=rX $(LIBDIR)/lib
 
 .PHONY: uninstall
 uninstall:
-	rm -f $(BINDIR)/pml $(LIBDIR)/lib/*.pml $(LIBDIR)/lib/*.pmi
-	-rmdir $(LIBDIR)/lib $(LIBDIR)
+	rm -rf $(BINDIR)/pml $(LIBDIR)/lib
+	-rmdir $(LIBDIR)
 
 # Release.
 .PHONY: release

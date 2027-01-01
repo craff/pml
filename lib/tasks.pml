@@ -131,6 +131,9 @@ val ready : out → connection → side → fails⟨task_error⟩ →ꜝ out = f
     Closed → fail { error = closed_error, out = r.out }
     Late   → fail { error = late_error, out = r.out } } } }
 
+// Wait about [ms] milliseconds, or less when the tasks must end. No other task waits to send on this connection.
+val pause : out → connection → uint64 →ꜝ out = fun out c ms { let r = await out c.who Send (now {} + ms); r.out }
+
 // The tasks that wait for this connection get an error.
 val close_connection : out → connection →ꜝ out = fun out c { close_socket c.socket; wake_closed out c.who }
 

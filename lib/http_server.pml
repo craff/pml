@@ -327,13 +327,15 @@ val rec last_clients : ∀o, sized64⟨o⟩ ⇒ out → connection → uint64 �
 
 // Wait for the next client, or for the stop.
 type next_client = [ Client of { socket : socket ; out : out } ; Stopped of out ]
+type accepted = { client : tried⟨socket⟩ ; full : bool }
 val rec wait_client : ∀o, sized64⟨o⟩ ⇒ out → connection → stop → fails⟨task_error⟩ →ꜝ next_client = fun k out l stop fail {
   let r = is_asked out stop; let out = r.out;
   if r.stop { Stopped[out] } else {
-    case catch_io (fun fail { accept l.socket fail }) (fun e { Later }) {
+    let r : accepted = catch_io (fun fail { { client = accept l.socket fail, full = false } }) (fun e { { client = Later, full = is_full e } });
+    case r.client {
       Done[s] → Client[{ socket = s, out = out }]
       Later   →
-        let out = ready out l Receive fail;
+        let out = if r.full { pause out l 100u64 } else { ready out l Receive fail };
         case k { 0u64 → Stopped[out] | k + 1u64 → wait_client k out l stop fail } } } }
 
 // Accept the clients, at most [k]. The number of the first one is [who]. At the end, or when the stop is asked, the

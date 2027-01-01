@@ -1,0 +1,133 @@
+/* A window of Windows: a thread owns it, and writes the events on a socket. It never calls PML. */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct pml_window {
+  SOCKET server, client;
+  HWND window;
+  HANDLE ready;
+  WCHAR title[256];
+  int width, height, error;
+  CRITICAL_SECTION lock;
+  char *pixels;                         /* the last picture */
+  int across, down;
+  size_t size;
+};
+
+/* If the socket is full, the event is lost. */
+static void pml_window_event(struct pml_window *w, int kind, int a, int b, int c) {
+  int32_t t[4] = { kind, a, b, c };
+  if (w) send(w->server, (const char *)t, sizeof t, 0);
+}
+
+/* Two connected sockets: [client] is the one that [server] has accepted. */
+static int pml_window_pair(struct pml_window *w) {
+  WSADATA d;
+  struct sockaddr_in a, me, him;
+  int n = sizeof a, one = 1;
+  unsigned long yes = 1;
+  memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (WSAStartup(MAKEWORD(2, 2), &d)) return WSAEAFNOSUPPORT;
+  SOCKET l = socket(AF_INET, SOCK_STREAM, 0);
+  w->client = socket(AF_INET, SOCK_STREAM, 0); w->server = INVALID_SOCKET;
+  int ok = !bind(l, (struct sockaddr *)&a, n) && !listen(l, 8) && !getsockname(l, (struct sockaddr *)&a, &n)
+    && !connect(w->client, (struct sockaddr *)&a, n) && !getsockname(w->client, (struct sockaddr *)&me, &n);
+  while (ok) {
+    w->server = accept(l, (struct sockaddr *)&him, &n);
+    if (w->server == INVALID_SOCKET) ok = 0;
+    else if (him.sin_port == me.sin_port && him.sin_addr.s_addr == me.sin_addr.s_addr) break;
+    else closesocket(w->server);        /* another program */
+  }
+  int e = ok ? 0 : WSAGetLastError();
+  closesocket(l);
+  if (ok) {
+    ioctlsocket(w->server, (long)FIONBIO, &yes); ioctlsocket(w->client, (long)FIONBIO, &yes);
+    setsockopt(w->server, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+  }
+  return e;
+}
+
+static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
+  struct pml_window *w = (struct pml_window *)GetWindowLongPtrW(h, GWLP_USERDATA);
+  int x = (short)LOWORD(b), y = (short)HIWORD(b);
+  int button = m == WM_LBUTTONDOWN || m == WM_LBUTTONUP ? 1 : m == WM_MBUTTONDOWN || m == WM_MBUTTONUP ? 2 : 3;
+  switch (m) {
+  case WM_NCCREATE:
+    SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)b)->lpCreateParams);
+    break;
+  case WM_KEYDOWN: case WM_SYSKEYDOWN:
+    pml_window_event(w, 0, (int)(b >> 16 & 0x1ff), 0, 0);
+    break;
+  case WM_MOUSEMOVE: pml_window_event(w, 1, x, y, 0); return 0;
+  case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN:
+    SetCapture(h); pml_window_event(w, 2, x, y, button); return 0;
+  case WM_LBUTTONUP: case WM_MBUTTONUP: case WM_RBUTTONUP:
+    if (!(a & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON))) ReleaseCapture();
+    pml_window_event(w, 3, x, y, button); return 0;
+  case WM_ERASEBKGND: return 1;
+  case WM_PAINT: {
+    PAINTSTRUCT p;
+    HDC c = BeginPaint(h, &p);
+    EnterCriticalSection(&w->lock);
+    if (w->pixels) {
+      BITMAPINFO i; memset(&i, 0, sizeof i);
+      i.bmiHeader.biSize = sizeof i.bmiHeader; i.bmiHeader.biWidth = w->across; i.bmiHeader.biHeight = -w->down;
+      i.bmiHeader.biPlanes = 1; i.bmiHeader.biBitCount = 32; i.bmiHeader.biCompression = BI_RGB;
+      SetDIBitsToDevice(c, 0, 0, (DWORD)w->across, (DWORD)w->down, 0, 0, 0, (UINT)w->down, w->pixels, &i, DIB_RGB_COLORS);
+    }
+    LeaveCriticalSection(&w->lock);
+    EndPaint(h, &p);
+    return 0; }
+  case WM_SIZE:
+    if (a != SIZE_MINIMIZED) pml_window_event(w, 5, LOWORD(b), HIWORD(b), 0);
+    return 0;
+  case WM_CLOSE: pml_window_event(w, 6, 0, 0, 0); return 0;
+  }
+  return DefWindowProcW(h, m, a, b);
+}
+
+static DWORD WINAPI pml_window_thread(void *arg) {
+  struct pml_window *w = (struct pml_window *)arg;
+  WNDCLASSW c; memset(&c, 0, sizeof c);
+  SetProcessDPIAware();
+  c.lpfnWndProc = pml_window_message; c.hInstance = GetModuleHandleW(0); c.lpszClassName = L"pml";
+  c.hCursor = LoadCursorW(0, (LPCWSTR)IDC_ARROW);
+  RegisterClassW(&c);                   /* fails if it is not the first window: the class is already there */
+  RECT r = { 0, 0, w->width, w->height };
+  AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, 0);
+  w->window = CreateWindowExW(0, L"pml", w->title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                              r.right - r.left, r.bottom - r.top, 0, 0, c.hInstance, w);
+  w->error = w->window ? 0 : (int)GetLastError();
+  SetEvent(w->ready);
+  if (w->error) return 0;
+  ShowWindow(w->window, SW_SHOW);
+  MSG m;
+  while (GetMessageW(&m, 0, 0, 0) > 0) DispatchMessageW(&m);
+  return 0;
+}
+
+/* The events are read on [client], if [error] is 0. */
+static struct pml_window *pml_window_open(const char *title, uint64_t n, uint64_t width, uint64_t height) {
+  struct pml_window *w = (struct pml_window *)calloc(1, sizeof *w);
+  w->width = (int)width; w->height = (int)height;
+  MultiByteToWideChar(CP_UTF8, 0, title, (int)n, w->title, 255);
+  InitializeCriticalSection(&w->lock);
+  w->error = pml_window_pair(w);
+  if (w->error) return w;
+  w->ready = CreateEventW(0, 0, 0, 0);
+  HANDLE t = CreateThread(0, 0, pml_window_thread, w, 0, 0);
+  if (t) { WaitForSingleObject(w->ready, INFINITE); CloseHandle(t); } else w->error = (int)GetLastError();
+  return w;
+}
+
+static int pml_window_show(struct pml_window *w, const char *pixels, uint64_t size, uint64_t across, uint64_t down) {
+  EnterCriticalSection(&w->lock);
+  if (size > w->size) { free(w->pixels); w->pixels = (char *)malloc(size); w->size = w->pixels ? size : 0; }
+  if (w->pixels) { memcpy(w->pixels, pixels, size); w->across = (int)across; w->down = (int)down; }
+  LeaveCriticalSection(&w->lock);
+  return InvalidateRect(w->window, 0, 0) ? 0 : (int)GetLastError();
+}

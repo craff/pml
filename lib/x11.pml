@@ -77,9 +77,9 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let id = first; let gc = first + 1u64;
         let r = atom r.input c "WM_PROTOCOLS" fail; let protocols = get32 r.bytes 8u64;
         let r = atom r.input c "WM_DELETE_WINDOW" fail; let close = get32 r.bytes 8u64;
-        // events: keys, buttons of the mouse, exposure, and changes of the window
+        // events: keys, mouse, exposure, and changes of the window
         let create = request 1u64 depth (W[id] :: W[root] :: H[0u64] :: H[0u64] :: H[w] :: H[h] :: H[0u64] :: H[1u64] :: W[visual]
-                                         :: W[2048u64] :: W[163845u64] :: []);
+                                         :: W[2048u64] :: W[163917u64] :: []);
         let named = request 18u64 0u64 (W[id] :: W[39u64] :: W[31u64] :: B[8u64] :: B[0u64] :: H[0u64] :: W[length title] :: S[title] :: []);
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
@@ -103,9 +103,12 @@ val x11_show : input → x11_window → picture → fails⟨task_error⟩ →ꜝ
 
 type x11_next_event = { event : event ; input : input }
 val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_event = fun i x fail {
-  let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64;
+  let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64; let n = get8 t 1u64;
+  let place : place = { x = signed 16u64 (get16 t 24u64), y = signed 16u64 (get16 t 26u64) };
   let event : event =
-    if kind =? 2u64 { Key[get8 t 1u64] } else { if kind =? 4u64 && get8 t 1u64 =? 1u64 { Click[{ x = get16 t 24u64, y = get16 t 26u64 }] } else { if kind =? 12u64 { Draw } else {
+    if kind =? 2u64 { Key[n] } else { if kind =? 6u64 { Move[place] } else {
+    if kind =? 4u64 && n ≤ 3u64 { Press[{ place = place, button = n }] } else {
+    if kind =? 5u64 && n ≤ 3u64 { Release[{ place = place, button = n }] } else { if kind =? 12u64 { Draw } else {
     if kind =? 22u64 { Size[{ width = get16 t 20u64, height = get16 t 22u64 }] } else {
-    if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } };
+    if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } } } };
   { event = event, input = r.input } }

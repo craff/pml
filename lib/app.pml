@@ -30,11 +30,13 @@ val rec events : ∀d m, ∀o, sized64⟨o⟩ ⇒ app⟨d,m⟩ ⇒ d → input �
         Draw     → let r = show_picture i x (draw_scene black (a.view d) w h) fail; events k a d r.input r.window w h fail
         Size[s]  → let w = s.width; let h = s.height;
                    let r = show_picture i x (draw_scene black (a.view d) w h) fail; events k a d r.input r.window w h fail
-        Click[p] →
-          case click_scene (a.view d) w h p.x p.y {
+        Press[p] →
+          case click_scene (a.view d) w h p.place.x p.place.y {
             None    → events k a d i x w h fail
             Some[m] → let d = a.step m d; let r = show_picture i x (draw_scene black (a.view d) w h) fail; events k a d r.input r.window w h fail }
         Key[_]   → events k a d i x w h fail
+        Move[_]  → events k a d i x w h fail
+        Release[_] → events k a d i x w h fail
         Other    → events k a d i x w h fail } } }
 
 // Until the window is closed.

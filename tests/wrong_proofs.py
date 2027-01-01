@@ -131,6 +131,7 @@ VERSIONS = [
     ("lib/array_part_merge.pml", 's_first: an element of a region that is finished', 'if m =? 0u64 { true } else {', 'if m =? 0u64 { false } else {'),
     ("lib/array_par_merge.pml", 'can_cut: two tasks write in the same byte', 'if c % 8u64 =? 0u64 { if a ≤ c {\n    good_cut ix jx', 'if c % 4u64 =? 0u64 { if a ≤ c {\n    good_cut ix jx'),
     ("lib/array_sorted_merge.pml", 'array_merge: one place is missing', 'n < room && m ≤ room', 'n ≤ room && m ≤ room'),
+    ("lib/array_par_sort.pml", 'most: twice the size of a part is not a machine integer', 'val most : uint64 = 9223372036854775807u64', 'val most : uint64 = 9223372036854775809u64'),
     ("lib/buckets.pml", 'insert: a number is lost when a leaf is split',
      'else { Node[{ even = Leaf[b :: []], odd = Leaf[leaf_insert [] n x] }] } }',
      'else { Node[{ even = Leaf[[]], odd = Leaf[leaf_insert [] n x] }] } }'),

@@ -200,3 +200,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Bound variables in `lib`: compare numbers with the functions of `tests/hoas.pml` on a small example. Then
       system F: the reduction stops (Girard), and keeps the type. In `examples`, and the normalisation in `bench`.
 - [ ] Shared state that can go back, as `timed`: an array and a journal.
+- [ ] A copy of the polymorphic functions for each representation of their arguments, with the flow per use (`some` is shared by
+      the whole program, and refuses updates in place). To measure: the speed and the size of the code.
+- [ ] Interface files (`.pmlintf`): first the compiler writes them, see [PROJECT.md](PROJECT.md), section 6.
+- [ ] `pml --format`: indentation and 80 columns, written and proved in PML, section 13.

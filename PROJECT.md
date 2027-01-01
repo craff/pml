@@ -291,13 +291,19 @@ This part is also the first step to write PML in PML.
 **What we know**
 - The compiled file (`.pmi`) already contains all the types, but nobody can read it.
 - A definition is already open or closed, so a file partly decides what the others see.
+- It becomes important now that `lib` grows: all the names of all the files are in the same space. A type `drawn` of
+  `lib/card.pml` hid the function `drawn` of `lib/control.pml`, and the error was in a third file. Before, a local `add`
+  hid `+`, and a `length_of` was written twice. Most of the names of a file are only steps, that no other file needs.
 
-**Proposed**
+**Proposed**, for `lib/card.pml` with the signature `lib/card.pmlintf`
 - First, the compiler writes the interface: the types and the statements in the order of the file, with the
   comments that are just before them, and without the proofs. This is enough for a documentation, and
   it is never late.
 - Then, an interface may be written by hand, and the compiler checks the file against it. What is not in
-  the interface is hidden.
+  the interface is hidden. A file without signature shows everything, as today, so `lib` changes one file at a time.
+- The names that are hidden do not exist for the others: they cannot hide a name, and a change in them does not check the
+  other files again, when the signature is the same.
+- The compiler still sees everything (it compiles the whole program), so nothing is slower.
 
 **Open**
 - Do we want both, or only one of them?
@@ -517,6 +523,27 @@ AI: can we show it?
   The sorts (`ο`, `τ`, `ι`) have to be found too.
 - What does an error show in a proof, the pattern or the `case`?
 - Can a hypothesis in a type contain an overloaded symbol, whose meaning depends on a type that is not known yet?
+
+## 13. Indentation and lines of 80 columns
+
+**Aim.** `pml --format file.pml` indents the code and cuts the lines at 80 columns (the files of `lib` go up to 150 today),
+always in the same way, so that a diff only shows what changed. An editor can use it too.
+
+**Proposed**: written in PML, and proved
+- The program works on the tokens with their comments, and only chooses the spaces and the ends of lines between them. This is
+  what makes the proof simple: `tokens (format s) ≡ tokens s`. So the program, its proofs and its comments are the same, and
+  nobody has to trust the tool.
+- Two other laws: `format (format s) ≡ format s`, and a line of more than 80 columns only has one token (a string or a
+  comment), or nothing where it could be cut.
+- Where to cut: the algorithm of Wadler or Oppen on a document with groups, which needs the tree of the program. It can be
+  the one of the parser in PML (section 5), or only the brackets, `→`, `;`, `,` and the operators, which are in the tokens. The
+  second one is possible now, also for a file with an error.
+- It is a good first part of section 7: the lexer of PML in PML, with a use at once.
+
+**Open**
+- The style: `{` at the end of a line, 2 spaces for each level, `in` and `;` at the end? It is chosen once, with an example.
+- Is the end of a line chosen by the user kept when it is possible, or never?
+- The comments of more than 80 columns: cut between words, or kept?
 
 ## Order
 

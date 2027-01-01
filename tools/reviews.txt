@@ -86,3 +86,4 @@
 219 | ok | reviewed: a client could get the body of another one (the start of a line was read again in the shared buffer after a wait); corrected, with a test of two clients. 9000 random runs against another parser: nothing else that is dangerous.
 220 | look | `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
 221 | ok | `move_get` says all, and no axiom is new.
+222 | ok | stricter names, without any cost.

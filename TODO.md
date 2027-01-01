@@ -78,8 +78,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] PMLHttp: stop with Ctrl-C or SIGTERM: a function of C that the system calls, in the runtime or in the file? (question in #220)
 - [x] PMLHttp: `Transfer-Encoding: chunked` (#219), a limit for a body that comes slowly (#218).
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
-- [ ] PMLHttp: what is still accepted and is not in the grammar: a name of field such as `a(b`, a tab in the address,
-      `Host: a b/c`.
+- [x] PMLHttp: names of fields, addresses and `Host` exactly as in the grammar (#222).
 - [ ] After a wait, `out.buffer` has the bytes of another task, and nothing says it: this was the mistake of #219. A type
       that hides the buffer until something is written in it?
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.

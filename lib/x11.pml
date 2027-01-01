@@ -121,7 +121,7 @@ val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_ev
     if kind =? 2u64 { press_key (symbols_of_key x.symbols n group) (modifiers_of state) x.dead } else { { event = Other, dead = x.dead } };
   let event : event =
     if kind =? 2u64 { p.event } else { if kind =? 6u64 { Move[place] } else {
-    if kind =? 4u64 && n ≤ 3u64 { Press[{ place = place, button = n }] } else {
+    if kind =? 4u64 && n ≤ 5u64 { Press[{ place = place, button = n }] } else {
     if kind =? 5u64 && n ≤ 3u64 { Release[{ place = place, button = n }] } else { if kind =? 12u64 { Draw } else {
     if kind =? 22u64 { Size[{ width = get16 t 20u64, height = get16 t 22u64 }] } else {
     if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } } } };

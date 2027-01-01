@@ -167,6 +167,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 159 | [#220](https://github.com/craff/pml/pull/220) | 👀 look first | PMLHttp : arrêter le serveur sur demande | `lib/http-chunked` (#219) | +119 −42 |
 | 160 | [#221](https://github.com/craff/pml/pull/221) | ✅ merge | Déplacer une région dans un tableau, en place | `lib/http-stop-now` (#220) | +240 −0 |
 | 161 | [#222](https://github.com/craff/pml/pull/222) | ✅ merge | PMLHttp : refuser les noms et les adresses hors de la grammaire | `lib/array-move` (#221) | +35 −9 |
+| 162 | [#223](https://github.com/craff/pml/pull/223) | ✅ merge | Fusion de deux tableaux, prouvée égale à celle des listes | `lib/http-names` (#222) | +412 −0 |
 
 ## Reviews
 
@@ -246,6 +247,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#220** 👀 look first: `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
 - **#221** ✅ merge: `move_get` says all, and no axiom is new.
 - **#222** ✅ merge: stricter names, without any cost.
+- **#223** ✅ merge: the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
 
 ## Branches to delete
 

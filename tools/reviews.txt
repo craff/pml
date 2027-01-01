@@ -87,3 +87,4 @@
 220 | look | `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
 221 | ok | `move_get` says all, and no axiom is new.
 222 | ok | stricter names, without any cost.
+223 | ok | the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.

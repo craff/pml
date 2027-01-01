@@ -3,6 +3,8 @@ include lib.bool
 include lib.option
 include lib.list
 include lib.list_merge
+include lib.list_sorted
+include lib.nat
 include lib.order
 include lib.uint64
 include lib.uint64_order
@@ -53,3 +55,22 @@ val _ : {} = delim {
   run index_i8 index_u64 no_byte (words 2u64 9u64) 125i8;
   run index_i8 index_u64 no_byte (words 2u64 9u64) 126i8;
   run index_i8 index_u64 no_byte no_word 127i8 }
+
+// The same with several tasks: the arrays must be sorted.
+val run_tasks : ∀i j, nat ⇒ indexes⟨i⟩ ⇒ indexes⟨j⟩ ⇒ array⟨i,uint64⟩ ⇒ array⟨j,uint64⟩ ⇒ i ⇒ {} = fun tasks ix jx s t q {
+  let ls = array_to_list ix s; let lt = array_to_list jx t;
+  if sorted by_tens ls && sorted by_tens lt {
+    case (try fail { some (array_par_merge tasks ix jx by_tens s t q {} {} fail) } with _ { None }) {
+      None    → print "no room\n"
+      Some[u] → if same (merge by_tens ls lt) (array_to_list ix u) { print "ok\n" } else { print "error\n" } }
+  } else { print "not sorted\n" } }
+val all_tasks : uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ {} = fun n m a b {
+  let s = words n a; let t = words m b; let u = bytes (m % 120u64) b;
+  run_tasks 0 index_u64 index_u64 s t 0u64; run_tasks 1 index_u64 index_u64 s t 5u64; run_tasks 3 index_u64 index_u64 t s 0u64;
+  run_tasks 4 index_u64 index_i8 s u 1u64 }
+val _ : {} = delim {
+  all_tasks 100u64 80u64 3u64 4u64; all_tasks 300u64 20u64 1u64 30u64; all_tasks 7u64 9u64 2u64 2u64; all_tasks 15u64 0u64 1u64 1u64;
+  all_tasks 200u64 200u64 0u64 0u64; all_tasks 50u64 50u64 1u64 1000u64;
+  run_tasks 2 index_i8 index_u64 (bytes 60u64 2u64) (words 90u64 1u64) -100i8;
+  run_tasks 2 index_i8 index_u64 (bytes 60u64 2u64) (words 90u64 1u64) 0i8;
+  run_tasks 2 index_i8 index_u64 no_byte (words 90u64 1u64) 0i8 }

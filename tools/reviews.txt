@@ -131,3 +131,4 @@
 264 | look | `lib/space.pml`: `trace_step` is the loop, and `space_law` the law of the variables.
 265 | look | `with_dialog` and `dialog_law` in `lib/dialog.pml`.
 266 | look | `examples/dandelin_proof.pml`: the statement (`touches`, `on_section`). `clock` in `lib/app.pml`.
+267 | ok | `lib/scroll.pml`: a slider, a rail and a list.

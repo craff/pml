@@ -107,7 +107,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A window with the same functions on X11, Wayland (#246, #248), Windows and macOS (#249). macOS was never run: GitHub has no machine.
 - [x] Letters of any size from fonts TrueType (#252), Unicode (#254), keyboards (#255).
 - [x] First objects of an interface, with the proof of the effect of a button (#253), and a field of text (#255).
-- [ ] The other objects of an interface, on the four systems at each step: lists, scrolling, tabs, menus, sliders, a border that moves;
+- [ ] The other objects of an interface, on the four systems at each step: tabs, menus, a border that moves;
       dialogues (files, colors, yes or no), trackball, tables, trees; text with colors as for a program, then rich text.
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
 - [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
@@ -213,3 +213,4 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
       dialog with two buttons. `val close` avoids it.
 - [x] The spheres of Dandelin, with the proof, and a clock for the programs with a window (#266).
 - [ ] Transparent solids, and texts in a scene (the names of the points). A figure with integers that satisfies the hypotheses of `dandelin`.
+- [x] Slider, scrolling, wheel and list (#267). A touchpad sends many small moves: each one counts as a step of the wheel, which is too fast.

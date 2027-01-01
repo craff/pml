@@ -32,5 +32,6 @@
     (cat compiler/runtime/program.c)
     (cat compiler/runtime/tasks.c)
     (cat compiler/runtime/arrays.c)
+    (cat compiler/runtime/interrupt.c)
     (cat compiler/runtime/main.c)
     (echo "|runtime}\n")))))

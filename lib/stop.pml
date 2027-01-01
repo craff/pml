@@ -37,4 +37,4 @@ type looked = { out : out ; stop : bool }
 val is_asked : out → stop →ꜝ looked = fun out s {
   let b = out.buffer; let n = length b; use leq_refl64 n; use first_room b n {}; let r = c_receive s.seen b 0u64 n {}; let e = r.result;
   let stop : bool = if e <ᵢ₆₄ 0i64 { not (must_wait e) } else { true };
-  { out = { back = out.back, buffer = r.t }, stop = stop } }
+  { out = { back = out.back, buffer = r.t, closing = false }, stop = stop } }

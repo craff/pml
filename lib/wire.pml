@@ -17,6 +17,7 @@ include lib.socket
 include lib.poll
 include lib.scheduler
 include lib.tasks
+include lib.event
 
 //// Bytes ///////////////////////////////////////////////////////////////////
 
@@ -55,14 +56,5 @@ val read_bytes : input → connection → uint64 → fails⟨task_error⟩ →�
 val send : input → connection → str → fails⟨task_error⟩ →ꜝ input = fun i c s fail {
   let n = length s; use leq_refl64 n; { out = send_all i.out c s n {} fail, rest = i.rest } }
 
-//// Events //////////////////////////////////////////////////////////////////
-
-// A pixel of the window. If the mouse is on the left of the window or above it, this is an opposite modulo 2^64.
-type place = { x : uint64 ; y : uint64 }
-// The buttons are 1 for the left one, 2 for the middle and 3 for the right.
-type mouse = { place : place ; button : uint64 }
-// [Key] has the number of the key for X11. The program must draw the window after [Draw] and [Size].
-type event = [ Key of uint64 ; Move of place ; Press of mouse ; Release of mouse ; Draw
-             ; Size of { width : uint64 ; height : uint64 } ; Close ; Other ]
 // A number of [n] bits with a sign.
 val signed : uint64 ⇒ uint64 ⇒ uint64 = fun n x { let half = u64_shl 1u64 (n - 1u64); if x < half { x } else { x - 2u64 * half } }

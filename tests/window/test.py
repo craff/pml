@@ -1,5 +1,5 @@
 # Opens examples/window.pml on X11, and on Wayland with weston in a window of X11; clicks on the red ball, which must become
-# smaller, then closes the window on X11. It needs Xvfb, weston, import (imagemagick), and the modules xlib and PIL of python.
+# smaller, then on X11 on the button, which gives the first size again, and closes the window. It needs Xvfb, weston, import (imagemagick), and the modules xlib and PIL of python.
 # The argument is the compiled program.
 import os, subprocess, sys, tempfile, time
 from PIL import Image
@@ -37,6 +37,9 @@ def try_one(wayland):
         xtest.fake_input(d, X.ButtonPress, 1); xtest.fake_input(d, X.ButtonRelease, 1); d.sync()
         wait(lambda: 1000 < red("b.png")[0] < 0.9 * n, "the click")
         if not wayland:
+            xtest.fake_input(d, X.MotionNotify, x=67, y=452); xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(.5); red("down.png")
+            if red("c.png")[0] > 0.9 * n: sys.exit("the button acts before it is released")
+            xtest.fake_input(d, X.ButtonRelease, 1); d.sync(); wait(lambda: red("d.png")[0] > 0.97 * n, "the button")
             w = d.screen().root.query_tree().children[-1]; a = d.intern_atom
             w.send_event(event.ClientMessage(window=w, client_type=a("WM_PROTOCOLS"), data=(32, [a("WM_DELETE_WINDOW"), 0, 0, 0, 0]))); d.sync()
             if p.wait(10): sys.exit("the program ends with an error")

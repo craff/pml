@@ -67,6 +67,10 @@ type point = { x : float32 ; y : float32 }
 type edge = { start : point ; end : point }
 // A point of a curve, or a control point if [on] is false.
 type knot = { on : bool ; at : point }
+// The control point that waits for the next point, and the last point of a curve that is being read. With [option], the compiler would not
+// see that these points have nothing to do with the other options of the program.
+type bend = [ Straight ; Bent of point ]
+type last = [ No_knot ; Last of knot ]
 // A linear map.
 type motion = { xx : float32 ; xy : float32 ; yx : float32 ; yy : float32 ; dx : float32 ; dy : float32 }
 val move : motion ⇒ point ⇒ point = fun m p {
@@ -83,19 +87,21 @@ val line : point ⇒ point ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun p q l { {
 val curve : point ⇒ point ⇒ point ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun p c q l {
   let half = fun f p c q l { let a = middle p c; let b = middle c q; let m = middle a b; f p a m (f m b q l) };
   half (half (half (fun p c q l { line p q l }))) p c q l }
-val rec outline : list⟨knot⟩ ⇒ point ⇒ option⟨point⟩ ⇒ point ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun l p c first r {
+val rec outline : list⟨knot⟩ ⇒ point ⇒ bend ⇒ point ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun l p c first r {
   case l {
-    []     → case c { None → line p first r | Some[c] → curve p c first r }
+    []     → case c { Straight → line p first r | Bent[c] → curve p c first r }
     k :: l →
       case c {
-        None    → if k.on { outline l k.at none first (line p k.at r) } else { outline l p (some k.at) first r }
-        Some[c] → if k.on { outline l k.at none first (curve p c k.at r) } else {
-                    let m = middle c k.at; outline l m (some k.at) first (curve p c m r) } } } }
+        Straight    → if k.on { outline l k.at Straight first (line p k.at r) } else { outline l p Bent[k.at] first r }
+        Bent[c] → if k.on { outline l k.at Straight first (curve p c k.at r) } else {
+                    let m = middle c k.at; outline l m Bent[k.at] first (curve p c m r) } } } }
 // [last] is the last point of the closed curve [l].
 val closed : knot ⇒ list⟨knot⟩ ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun last l r {
   case l {
     []     → r
-    k :: _ → let first = if last.on { last.at } else { middle last.at k.at }; outline l first none first r } }
+    k :: _ → let first = if last.on { last.at } else { middle last.at k.at }; outline l first Straight first r } }
+
+val end_curve : last ⇒ list⟨knot⟩ ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun last l r { case last { No_knot → r | Last[k] → closed k l r } }
 
 //// The form of a letter ////////////////////////////////////////////////////
 
@@ -123,19 +129,18 @@ val rec #loop read_coordinates : str ⇒ uint64 ⇒ list⟨uint64⟩ ⇒ uint64 
         if bit f (b + 3u64) { read_coordinates t b l i x (x :: r) } else {
           let x = x +ᶠ₃₂ signed16 t i; read_coordinates t b l (i + 2u64) x (x :: r) } } } }
 // The points from the last one. [i] is the number of the next point, [n] the number of the closed curve that we read and [l] its points.
-val rec #loop cut : str ⇒ uint64 ⇒ motion ⇒ uint64 ⇒ uint64 ⇒ list⟨uint64⟩ ⇒ list⟨float32⟩ ⇒ list⟨float32⟩ ⇒ option⟨knot⟩ ⇒ list⟨knot⟩ ⇒
+val rec #loop cut : str ⇒ uint64 ⇒ motion ⇒ uint64 ⇒ uint64 ⇒ list⟨uint64⟩ ⇒ list⟨float32⟩ ⇒ list⟨float32⟩ ⇒ last ⇒ list⟨knot⟩ ⇒
     list⟨edge⟩ ⇒ list⟨edge⟩ = fun t ends m n i fs xs ys last l r {
-  let finish = fun _ { case last { None → r | Some[k] → closed k l r } };
-  case fs { [] → finish {} | f :: fs → case xs { [] → finish {} | x :: xs → case ys { [] → finish {} | y :: ys →
+  case fs { [] → end_curve last l r | f :: fs → case xs { [] → end_curve last l r | x :: xs → case ys { [] → end_curve last l r | y :: ys →
     let k : knot = { on = bit f 0u64, at = move m { x = x, y = y } };
     if 0u64 < n && be16 t (ends + 2u64 * (n - 1u64)) =? i {
-      cut t ends m (n - 1u64) (i - 1u64) fs xs ys (some k) (k :: []) (finish {})
-    } else { cut t ends m n (i - 1u64) fs xs ys (case last { None → some k | Some[k] → some k }) (k :: l) r } } } } }
+      cut t ends m (n - 1u64) (i - 1u64) fs xs ys Last[k] (k :: []) (end_curve last l r)
+    } else { cut t ends m n (i - 1u64) fs xs ys (case last { No_knot → Last[k] | Last[k] → Last[k] }) (k :: l) r } } } } }
 val simple_form : str ⇒ uint64 ⇒ uint64 ⇒ motion ⇒ list⟨edge⟩ ⇒ list⟨edge⟩ = fun t i n m r {
   let ends = i + 10u64; let last = be16 t (ends + 2u64 * (n - 1u64)); let size = be16 t (ends + 2u64 * n);
   let f = read_flags (sized (last + 1u64)) t (ends + 2u64 * n + 2u64 + size) 0u64 0u64 [];
   let l = rev f.list; let x = read_coordinates t 1u64 l f.next 0f32 []; let y = read_coordinates t 2u64 l x.next 0f32 [];
-  cut t ends m n last f.list x.list y.list none [] r }
+  cut t ends m n last f.list x.list y.list No_knot [] r }
 
 // The place of the form [g], and 0 if nothing is drawn.
 val place_of : font ⇒ uint64 ⇒ uint64 = fun f g {

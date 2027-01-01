@@ -211,3 +211,5 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Dialogs, a question with two answers, and shortcuts of the keyboard (#265).
 - [ ] A constant of a program that is an interface is evaluated by the checker, and `Erase.to_valu` loses what is shared: more than 3 GB for a
       dialog with two buttons. `val close` avoids it.
+- [x] The spheres of Dandelin, with the proof, and a clock for the programs with a window (#266).
+- [ ] Transparent solids, and texts in a scene (the names of the points). A figure with integers that satisfies the hypotheses of `dandelin`.

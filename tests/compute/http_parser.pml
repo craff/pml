@@ -88,6 +88,13 @@ val main : {} =
   try_it "GET / HTTP/1.1 \r\nHost: a\r\n\r\n";
   try_it "\r\n\r\n";
   try_it "GET /%4 HTTP/1.0\r\n\r\n";
+  try_it "GET http://a.b:80/c/d?e HTTP/1.1\r\nHost: a.b:80\r\n\r\n";
+  try_it "GET HTTP://a HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET http://a?b=/c HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET http:///a HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET http://me@a/ HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET http: HTTP/1.1\r\nHost: a\r\n\r\n";
+  try_it "GET https://a/ HTTP/1.1\r\nHost: a\r\n\r\n";
   print "files\n";
   try_it "GET /%2e%2E/%41 HTTP/1.0\r\n\r\n";
   try_file "/a/b.html"; try_file "/"; try_file "/a..b/c.PNG"; try_file "/../a"; try_file "/a/.."; try_file "/a/.git/b"; try_file "//a"; try_file "a";

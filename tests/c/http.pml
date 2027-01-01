@@ -5,6 +5,7 @@ include lib.uint64
 include lib.uint64_order
 include lib.uint64_rec
 include lib.uint16
+include lib.int32
 include lib.uint8
 include lib.array
 include lib.string
@@ -19,6 +20,14 @@ include lib.tasks
 include lib.stop
 include lib.http
 include lib.http_server
+
+#if windows
+extern "stdio.h" val make_pipe : {} ⇒ꜝ int32 = "0"
+extern "stdio.h" val remove_pipe : {} ⇒ꜝ int32 = "0"
+#else
+extern "sys/types.h sys/stat.h" val make_pipe : {} ⇒ꜝ int32 = "mkfifo(\"pml_test_pipe\", 0600)"
+extern "unistd.h" val remove_pipe : {} ⇒ꜝ int32 = "unlink(\"pml_test_pipe\")"
+#endif
 
 val test : bool ⇒ {} = fun b { if b { print "ok\n" } else { print "error\n" } }
 
@@ -77,6 +86,8 @@ val main : {} =
         let out = client out p port 1005u64 "GET / HT" "TP" "" fail stop;
         let get = fun name { concat ("GET " :: name :: " HTTP/1.0\r\n\r\n" :: []) };
         let out = client out p port 1002u64 (get "/no_file") "" not_found fail stop;
+        // to open a pipe waits for another program
+        let _ = make_pipe {}; let out = client out p port 1016u64 (get "/pml_test_pipe") "" not_found fail stop; let _ = remove_pipe {};
         let out = client out p port 1003u64 (get "/a/%2e%2e/pml_test_file.txt") "" not_found fail stop;
         let out = client out p port 1004u64 (get "/%70ml_test_file.txt") "" (concat (write_header false 200u64 "text/plain; charset=utf-8" (length content) "\r\nAccept-Ranges: bytes" :: content :: [])) fail stop;
         let part = "GET /pml_test_file.txt HTTP/1.0\r\nRange: bytes=2-5\r\n\r\n";

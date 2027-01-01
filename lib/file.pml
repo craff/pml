@@ -69,6 +69,10 @@ extern "unistd.h errno.h" val c_write : ∀f∈fd, ∀t∈str, ∀p n∈uint64, 
 #if windows
 extern "fcntl.h io.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_RDONLY | _O_BINARY); r < 0 ? -errno : r; })"
+extern "fcntl.h io.h errno.h sys/types.h sys/stat.h" val c_open_regular : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ struct _stat64 d; int r = _open(s, _O_RDONLY | _O_BINARY);
+      if (r < 0) r = -errno; else if (_fstat64(r, &d) || (d.st_mode & _S_IFMT) != _S_IFREG) { _close(r); r = -EINVAL; }
+      r; })"
 extern "fcntl.h io.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600); r < 0 ? -errno : r; })"
 extern "sys/types.h sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
@@ -82,6 +86,11 @@ extern "sys/types.h sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ 
 #else
 extern "fcntl.h errno.h" val c_open_read : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_RDONLY | O_CLOEXEC); r < 0 ? -errno : r; })"
+// O_NONBLOCK: to open a pipe waits for the program at the other side.
+extern "fcntl.h errno.h unistd.h sys/stat.h" val c_open_regular : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ struct stat d; int r = open(s, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+      if (r < 0) r = -errno; else if (fstat(r, &d) || !S_ISREG(d.st_mode)) { close(r); r = -EINVAL; }
+      r; })"
 extern "fcntl.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
 extern "sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
@@ -97,11 +106,22 @@ extern "sys/stat.h" val c_is_directory : ∀s∈c_string, {} ⇒ꜝ int32 = "({ 
 
 type io_error = { code : int32 }
 val error_of : int64 ⇒ io_error = fun r { { code = 0i32 -ᵢ₃₂ i32_of_i64 r } }
+// Is there no file with this name that the program can read? The other errors are for instance too many open files.
+#if windows
+extern "errno.h" val c_no_file : ∀e∈int32, int32 =
+  "e == ENOENT || e == ENOTDIR || e == EACCES || e == EINVAL || e == ENAMETOOLONG ? 1 : 0"
+#else
+extern "errno.h" val c_no_file : ∀e∈int32, int32 =
+  "e == ENOENT || e == ENOTDIR || e == EACCES || e == EINVAL || e == ENAMETOOLONG || e == ELOOP || e == ENXIO ? 1 : 0"
+#endif
+val is_no_file : io_error ⇒ bool = fun e { if c_no_file e.code =?ᵢ₃₂ 0i32 { false } else { true } }
 
 val opened : fd ⇒ fails⟨io_error⟩ →ꜝ fd = fun f fail {
   let n = number f; if n <ᵢ₃₂ 0i32 { fail { code = 0i32 -ᵢ₃₂ n } } else { f } }
 
 val open_read : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_open_read (to_c name) {}; opened f fail }
+// The same, when a directory, a pipe or a device is an error. It never waits for another program.
+val open_regular : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_open_regular (to_c name) {}; opened f fail }
 // A new file, or an empty one if it exists.
 val create : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_create (to_c name) {}; opened f fail }
 val close_file : fd ⇒ꜝ {} = fun f { let _ = c_close f; {} }

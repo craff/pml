@@ -266,6 +266,7 @@ val reason : uint64 ⇒ str = fun s {
     416u64 → "Range Not Satisfiable"
     431u64 → "Request Header Fields Too Large"
     501u64 → "Not Implemented"
+    503u64 → "Service Unavailable"
     505u64 → "HTTP Version Not Supported"
     _      → "" } }
 val error_page : uint64 ⇒ response = fun s {

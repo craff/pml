@@ -44,8 +44,13 @@ jobs:
           ocaml-compiler: ${{ matrix.ocaml }}
       - run: opam install . --deps-only
       - run: opam exec -- make bin
-      - run: opam exec -- make install
       - run: opam exec -- make tests
+      - name: Install, and use it without opam in another directory
+        run: |
+          sudo env -i PATH=/usr/bin:/bin make install
+          mkdir "$RUNNER_TEMP/program" && cd "$RUNNER_TEMP/program"
+          printf 'include lib.list\nval l : list⟨{}⟩ = rev ({} :: [])\n' > program.pml
+          env -i /usr/local/bin/pml program.pml
       - run: opam exec -- make book_tests
       - run: opam exec -- make flow_tests
         if: matrix.ocaml == '5.4'

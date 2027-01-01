@@ -11,6 +11,7 @@ include lib.array
 include lib.string
 include lib.chars
 include lib.float_string
+include lib.text
 
 // A literal of the card is never infinite, and is a number.
 val is_finite : float32 ⇒ bool = fun x { 0f32 -ᶠ₃₂ f32_infinity <ᶠ₃₂ x && x <ᶠ₃₂ f32_infinity }
@@ -83,9 +84,14 @@ val name : str ⇒ uint64 ⇒ str = fun s n { concat (s :: decimal n :: []) }
 val apply1 : str ⇒ str ⇒ gen ⇒ gen = fun a b x { fun n { let c = x n; { lines = c.lines, expr = concat (a :: c.expr :: b :: []), next = c.next } } }
 val apply2 : str ⇒ str ⇒ str ⇒ gen ⇒ gen ⇒ gen = fun a o b x y { fun n {
   let c = x n; let d = y c.next; { lines = app c.lines d.lines, expr = concat (a :: c.expr :: o :: d.expr :: b :: []), next = d.next } } }
-val apply3 : str ⇒ str ⇒ gen ⇒ gen ⇒ gen ⇒ gen = fun a b x y z { fun n {
+val apply3_with : str ⇒ str ⇒ str ⇒ str ⇒ gen ⇒ gen ⇒ gen ⇒ gen = fun a u v b x y z { fun n {
   let c = x n; let d = y c.next; let e = z d.next;
-  { lines = app c.lines (app d.lines e.lines), expr = concat (a :: c.expr :: ", " :: d.expr :: ", " :: e.expr :: b :: []), next = e.next } } }
+  { lines = app c.lines (app d.lines e.lines), expr = concat (a :: c.expr :: u :: d.expr :: v :: e.expr :: b :: []), next = e.next } } }
+val apply3 : str ⇒ str ⇒ gen ⇒ gen ⇒ gen ⇒ gen = fun a b { apply3_with a ", " ", " b }
+// A number of GLSL has a point or an exponent.
+val literal : float32 ⇒ str = fun x {
+  let s = f32_to_string x; let n = length s;
+  let whole = find s 0u64 "." =? n && find s 0u64 "e" =? n; concat ("(" :: s :: (if whole { ".0)" } else { ")" }) :: []) }
 val constant : str ⇒ gen = fun s { fun n { { lines = [], expr = s, next = n } } }
 
 // Lines that put the expressions [l] in variables from the number [j]: [first] is what comes before each name.
@@ -97,48 +103,51 @@ val rec put_in : str ⇒ str ⇒ list⟨gen⟩ ⇒ uint64 ⇒ uint64 ⇒ code = 
       { lines = app c.lines (concat (first :: name v j :: " = " :: c.expr :: ";\n" :: []) :: d.lines), expr = "", next = d.next } } }
 val share_text : gen ⇒ (gen ⇒ gen) ⇒ gen = fun x f { fun n {
   let c = x n; let v = name "v" c.next; let d = f (constant v) (c.next + 1u64);
-  { lines = app c.lines (concat ("let " :: v :: " = " :: c.expr :: ";\n" :: []) :: d.lines), expr = d.expr, next = d.next } } }
+  { lines = app c.lines (concat ("float " :: v :: " = " :: c.expr :: ";\n" :: []) :: d.lines), expr = d.expr, next = d.next } } }
 val rec names_from : uint64 ⇒ list⟨gen⟩ ⇒ list⟨gen⟩ = fun j l { case l { [] → [] | _ :: l → constant (name "w" j) :: names_from (j + 1u64) l } }
 // The new variables are all computed before they replace the other ones.
 val loop_text : loop⟨gen,gen,gen⟩ = fun l k x go f rest { fun n {
-  let first = n + 1u64; let start = l.write x; let c = put_in "var " "v" start first (first + length_of start);
+  let first = n + 1u64; let start = l.write x; let c = put_in "float " "v" start first (first + length_of start);
   let state = l.read (fun i { if i < length_of start { constant (name "v" (first + i)) } else { constant "0.0" } });
   let i = name "i" n; let d = go state c.next;
   let next = fun y { fun n {
-    let new = l.write y; let e = put_in "let " "w" new n (n + length_of new); let a = put_in "" "v" (names_from n new) first 0u64;
+    let new = l.write y; let e = put_in "float " "w" new n (n + length_of new); let a = put_in "" "v" (names_from n new) first 0u64;
     { lines = app e.lines a.lines, expr = "", next = e.next } } };
   let b = f share_text state next d.next; let r = rest state b.next;
-  let head = concat ("for (var " :: i :: " = 0u; " :: i :: " < " :: decimal (k % 4294967296u64) :: "u; " :: i :: "++) {\n" :: []);
+  let head = concat ("for (uint " :: i :: " = 0u; " :: i :: " < " :: decimal (k % 4294967296u64) :: "u; " :: i :: "++) {\n" :: []);
   let stop = concat ("if (!(" :: d.expr :: ")) { break; }\n" :: []);
   { lines = app c.lines (head :: app d.lines (stop :: app b.lines ("}\n" :: r.lines))), expr = r.expr, next = r.next } } }
 
 val text_ops : ops⟨gen,gen,gen⟩ =
-  { num = fun x { constant (concat ("(" :: f32_to_string x :: "f)" :: [])) }
+  { num = fun x { constant (literal x) }
   , add = apply2 "(" " + " ")", sub = apply2 "(" " - " ")", mul = apply2 "(" " * " ")", div = apply2 "(" " / " ")"
   , sqrt = apply1 "sqrt(" ")", leq = apply2 "(" " <= " ")", both = apply2 "(" " && " ")"
-  , choose = fun c x y { apply3 "select(" ")" y x c }
+  , choose = fun c x y { apply3_with "(" " ? " " : " ")" c x y }
   , repeat = fun k x f { fun n {
       let c = x n; let v = name "v" c.next; let i = name "i" c.next; let d = f (constant v) (c.next + 1u64);
-      let first = concat ("var " :: v :: " = " :: c.expr :: ";\n" :: []);
-      let loop = concat ("for (var " :: i :: " = 0u; " :: i :: " < " :: decimal (k % 4294967296u64) :: "u; " :: i :: "++) {\n" :: []);
+      let first = concat ("float " :: v :: " = " :: c.expr :: ";\n" :: []);
+      let loop = concat ("for (uint " :: i :: " = 0u; " :: i :: " < " :: decimal (k % 4294967296u64) :: "u; " :: i :: "++) {\n" :: []);
       let last = concat (v :: " = " :: d.expr :: ";\n}\n" :: []);
       { lines = app c.lines (first :: loop :: app d.lines (last :: [])), expr = v, next = d.next } } }
   , share = share_text, loop = loop_text
   , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")" }
 
-// A program of WebGPU for one object: one triangle covers the picture, and the shader gives the color of each point. The second
-// target receives the number of the object: it says later which object is seen at each point.
-val wgsl : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun l s {
-  let variable : uint64 ⇒ gen = fun i {
-    constant (concat ("u.v[" :: decimal (i / 4u64) :: "][" :: decimal (i % 4u64) :: "]" :: [])) };
+// A program in GLSL for one object: one triangle covers the picture, and the shader gives the color of each point. The program of the
+// system adds the first line, with the version. The first line of the picture is the one at the top, and a pixel is blue, green, red
+// and 1, as in lib/picture.pml.
+val close vertex_text : str =
+"out vec2 p;
+void main() {
+  vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+  p = vec2(q.x, -q.y); gl_Position = vec4(q, 0.0, 1.0);
+}
+"
+val glsl : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun l s {
+  let variable : uint64 ⇒ gen = fun i { if i < l.size { constant (concat ("u[" :: decimal i :: "]" :: [])) } else { constant "0.0" } };
   let c = s text_ops (l.read variable) (constant "p.x") (constant "p.y") 0u64;
-  let values : str = if l.size =? 0u64 { "" } else { concat (", v : array<vec4f, " :: decimal ((l.size + 3u64) / 4u64) :: ">" :: []) };
-  concat ("struct variables { number : u32" :: values :: " }\n@group(0) @binding(0) var<uniform> u : variables;\n\n"
-    :: "struct hit { color : vec4f, depth : f32, inside : bool }\n"
-    :: "fn rgb(r : f32, g : f32, b : f32) -> hit { return hit(vec4f(clamp(vec3f(r, g, b), vec3f(0.0), vec3f(1.0)), 1.0), 0.0, true); }\n"
-    :: "fn place(c : bool, d : f32, p : hit) -> hit { return hit(p.color, clamp(d, 0.0, 1.0), c && p.inside); }\n\n"
-    :: "struct point { @builtin(position) at : vec4f, @location(0) p : vec2f }\n\n@vertex fn vertex(@builtin(vertex_index) i : u32) -> point {\n"
-    :: "let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;\nreturn point(vec4f(p, 0.0, 1.0), p);\n}\n\n"
-    :: "struct seen { @location(0) color : vec4f, @location(1) number : u32, @builtin(frag_depth) depth : f32 }\n\n"
-    :: "@fragment fn fragment(@location(0) p : vec2f) -> seen {\n"
-    :: app c.lines ("let h = " :: c.expr :: ";\nif (!h.inside) { discard; }\nreturn seen(h.color, u.number, h.depth);\n}\n" :: [])) }
+  let values : str = if l.size =? 0u64 { "" } else { concat ("uniform float u[" :: decimal l.size :: "];\n" :: []) };
+  concat ("precision highp float;\n" :: values :: "in vec2 p;\nout vec4 color;\nstruct hit { vec3 color; float depth; bool inside; };\n"
+    :: "hit rgb(float r, float g, float b) { return hit(clamp(vec3(r, g, b), 0.0, 1.0), 0.0, true); }\n"
+    :: "hit place(bool c, float d, hit h) { return hit(h.color, clamp(d, 0.0, 1.0), c && h.inside); }\n"
+    :: "void main() {\n"
+    :: app c.lines ("hit h = " :: c.expr :: ";\nif (!h.inside) { discard; }\ncolor = vec4(h.color.bgr, 1.0); gl_FragDepth = h.depth;\n}\n" :: [])) }

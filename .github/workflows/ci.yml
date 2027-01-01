@@ -75,8 +75,9 @@ jobs:
       - run: opam exec -- tests/gc/stress.sh 60
       - if: matrix.os == 'ubuntu-24.04'
         run: |
-          sudo apt-get install -y mesa-vulkan-drivers
-          opam exec -- sh tests/webgpu/test.sh
+          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri
+          opam exec -- dune exec -- pml --quiet -c tests/card/card.pml -o card
+          tests/card/test.sh ./card
       - if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get install -y xvfb weston imagemagick python3-xlib python3-pil
@@ -143,6 +144,7 @@ jobs:
       - run: |
           for target in aarch64-macos x86_64-windows-gnu; do
             opam exec -- dune exec -- pml --quiet --target $target --zig 'python3 -m ziglang' -c examples/window.pml -o cross/$target/window.exe
+            opam exec -- dune exec -- pml --quiet --target $target --zig 'python3 -m ziglang' -c tests/card/card.pml -o cross/$target/card.exe
             cp tests/window/native.py cross/$target
           done
       - run: cd cross/aarch64-linux-musl && EMULATOR=qemu-aarch64 sh run.sh
@@ -181,7 +183,9 @@ jobs:
           python-version: "3.12"
       - run: |
           pip install pyautogui pillow
-          cd ${{ matrix.target }} && chmod +x window.exe && python native.py ./window.exe
+          cd ${{ matrix.target }} && chmod +x window.exe card.exe && python native.py ./window.exe
+          # this machine may have no card: this says what there is
+          ./card.exe || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

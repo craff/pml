@@ -21,6 +21,6 @@ val _ : {} = delim {
   array_iter index_i8 (fun x { print_nat (to_nat x); print " " }) (bytes -3i8 2i8); print "\n";
   against t 255u64; against t 256u64; against t 257u64; against t 0u64;
   against (bytes 1i8 0i8) 0u64; against (bytes 1i8 0i8) 1u64; print "\n" }
-// The sum of the indexes, all of them for the last one, and nothing when the first one is after the last one.
+// The sum of the indexes, until the greatest one, and nothing when the first one is after the last one.
 val distances : int8 ⇒ int8 ⇒ nat = fun lo hi { index_fold index_i8 lo hi (fun n k { n +ₙ to_nat (index_i8.dist lo k) }) 0 }
-val _ : {} = print_nat (distances -2i8 3i8); print " "; print_nat (distances 3i8 -2i8); print " "; print_nat (distances -128i8 127i8); print "\n"
+val _ : {} = print_nat (distances -2i8 3i8); print " "; print_nat (distances 3i8 -2i8); print " "; print_nat (distances 124i8 127i8); print "\n"

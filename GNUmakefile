@@ -27,12 +27,12 @@ book/pml_book.pdf: book/biblio.bib book/pml.py $(shell find book -name "*.tex")
 check:
 	@sh tools/sanity_check.sh
 
-# Lib target (PML handles the dependencies).
+# Lib target (PML handles the dependencies). The memory of a process grows with the number of files.
 LIB_FILES = $(shell find lib -name "*.pml")
 LIB_PMI   = $(LIB_FILES:.pml=.pmi)
 .PHONY: lib
 lib: $(LIB_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(LIB_FILES)
+	echo $(LIB_FILES) | xargs -n 30 dune exec -- pml $(PML_OPTIONS)
 
 
 # Book test target, testing pml code in the book
@@ -49,7 +49,7 @@ book_tests: lib $(TEXPML)
 .PHONY: tests
 TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/annotations/*" ! -path "tests/c/refused/*")
 tests: lib $(TEST_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
+	echo $(TEST_FILES) | xargs -n 30 dune exec -- pml $(PML_OPTIONS)
 
 # Compile programs and run them (needs LLVM).
 .PHONY: compile_tests

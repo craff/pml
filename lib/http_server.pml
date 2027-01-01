@@ -138,14 +138,18 @@ val send_whole : out → connection → request → str → fd → uint64 → fa
       let more = concat (more :: "\r\nContent-Range: bytes " :: decimal p.from :: "-" :: decimal last :: "/" :: decimal n :: []);
       send_part out c q name f 206u64 p.from p.size more fail } }
 
+type opening = [ Opened of fd ; Refused_file of io_error ]
+// A link is followed, even to a file outside of the directory.
 val respond : out → connection → request → answer → fails⟨task_error⟩ →ꜝ out = fun out c q a fail {
   case a {
     Page[r] → send_page out c q.only_header q.keep r fail
     File[a] →
       let name = concat (a.root :: a.path :: []);
-      case catch_io (fun fail { some (open_read name fail) }) (fun e { None }) {
-        None    → send_page out c q.only_header q.keep (no_file q name) fail
-        Some[f] →
+      let r : opening = catch_io (fun fail { Opened[open_regular name fail] }) (fun e { Refused_file[e] });
+      case r {
+        Refused_file[e] →
+          send_page out c q.only_header q.keep (if is_no_file e { no_file q name } else { error_page 503u64 }) fail
+        Opened[f]       →
           case catch_io (fun fail { some (file_size f fail) }) (fun e { None }) {
             None    → close_file f; send_page out c q.only_header q.keep (no_file q name) fail
             Some[n] → let out = send_whole out c q name f n (fun e { close_file f; fail e }); close_file f; out } } } }

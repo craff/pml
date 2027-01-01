@@ -8,6 +8,6 @@ for f in shaders scene; do dune exec -- pml --quiet -c "tests/webgpu/$f.pml" -o 
 cp tests/webgpu/run.mjs "$dir"; cd "$dir"
 npm install --silent webgpu
 ./shaders; ./scene
-for s in triangle bands round; do node run.mjs $s 320 240 $s; done
+for s in triangle bands round mandelbrot; do node run.mjs $s 320 240 $s; done
 node run.mjs scene 320 240 scene_0 scene_1 scene_2
 cd "$here"; rm -r "$dir"

@@ -172,10 +172,11 @@ val margin : ∀s m, uint64 ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun n c 
 //// Scenes //////////////////////////////////////////////////////////////////
 
 // A scene takes all the place that is left. A click gives the message of the object that is seen.
-val canvas : ∀m, uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun w h l {
+// It is computed once for each square of [grain] pixels: more than 1 gives a picture at once while something moves.
+val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l {
   { start = {}
   , width = fun _ _ { { least = w, wish = w, stretch = 1000u64 } }, height = fun _ _ _ { { least = h, wish = h, stretch = 1000u64 } }
-  , draw = fun _ b clip _ { drawn (common clip b) Function[{ box = b, function = fun x y { color_of black x y (look l x y) } }] :: [] }
+  , draw = fun _ b clip _ { drawn (common clip b) Function[{ box = b, grain = grain, function = fun x y { color_of black x y (look l x y) } }] :: [] }
   , react = fun _ b e s {
       case e {
         Press[p] →
@@ -190,8 +191,8 @@ val canvas : ∀m, uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fu
 
 // The place of the mouse while the left button is held, after it was pressed here.
 type grip = { held : bool ; x : uint64 ; y : uint64 }
-// The same object, which also sends the moves of the mouse while it is held: to the right and down, modulo 2^64.
-val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send c {
+// The same object, which also sends the moves of the mouse while it is held: to the right and down, modulo 2^64. [stop] is sent at the end.
+val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send stop c {
   let free : grip = { held = false, x = 0u64, y = 0u64 };
   { start = { one = free, two = c.start }, width = fun t s { c.width t s.two }, height = fun t s n { c.height t s.two n }
   , draw = fun t b clip s { c.draw t b clip s.two }
@@ -200,6 +201,6 @@ val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ control⟨s,m⟩ ⇒ contr
       let go = fun (g:grip) l { { state = { one = g, two = r.state }, messages = app r.messages l, changed = r.changed } };
       case e {
         Press[p]   → if p.button =? 1u64 && is_in b p.place { go { held = true, x = p.place.x, y = p.place.y } [] } else { go g [] }
-        Release[p] → if p.button =? 1u64 { go free [] } else { go g [] }
+        Release[p] → if p.button =? 1u64 && g.held { go free (stop :: []) } else { go g [] }
         Move[p]    → if g.held { go { held = true, x = p.x, y = p.y } (send (p.x - g.x) (p.y - g.y) :: []) } else { go g [] }
         Key[_] → go g [] | Draw → go g [] | Size[_] → go g [] | Close → go g [] | Other → go g [] } } } }

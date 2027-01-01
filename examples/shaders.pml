@@ -30,3 +30,17 @@ val round : shader⟨disk⟩ = fun o u x y {
 val disk_layout : layout⟨disk⟩ =
   { size = 3u64, write = fun u { u.cx :: u.cy :: u.size :: [] }, read = fun f { { cx = f 0u64, cy = f 1u64, size = f 2u64 } }
   , law = fun u d { qed } }
+
+// The Mandelbrot set: a loop with three variables, which stops when z is far away.
+type orbit⟨v⟩ = { re : v ; im : v ; count : v }
+val orbit_layout : layout⟨orbit⟩ =
+  { size = 3u64, write = fun u { u.re :: u.im :: u.count :: [] }, read = fun f { { re = f 0u64, im = f 1u64, count = f 2u64 } }
+  , law = fun u d { qed } }
+val mandelbrot : shader⟨none⟩ = fun o _ x y {
+  let v, b, p such that o : ops⟨v,b,p⟩; let zero = o.num 0f32;
+  o.share (o.sub (o.mul x (o.num 1.5f32)) (o.num 0.6f32)) (fun a { o.share (o.mul y (o.num 1.2f32)) (fun b {
+  o.loop orbit_layout 50u64 { re = zero, im = zero, count = zero }
+    (fun (z:orbit⟨v⟩) { o.leq (o.add (o.mul z.re z.re) (o.mul z.im z.im)) (o.num 4f32) }) (fun share (z:orbit⟨v⟩) next {
+    share (o.add (o.sub (o.mul z.re z.re) (o.mul z.im z.im)) a) (fun re {
+      next { re = re, im = o.add (o.mul (o.num 2f32) (o.mul z.re z.im)) b, count = o.add z.count (o.num 1f32) } }) })
+  (fun (z:orbit⟨v⟩) { let c = o.div z.count (o.num 50f32); o.rgb c (o.mul c c) (o.sub (o.num 1f32) c) }) }) }) }

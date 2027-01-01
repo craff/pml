@@ -53,6 +53,6 @@ val show_picture : input → window → picture → fails⟨task_error⟩ →ꜝ
     Wayland[x] → let r = wayland_show i x p fail; { input = r.input, window = Wayland[r.window] } } }
 val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
   case x {
-    X11[x]     → let r = x11_next i x fail; { event = r.event, input = r.input, window = X11[x] }
+    X11[x]     → let r = x11_next i x fail; { event = r.event, input = r.input, window = X11[r.window] }
     Wayland[x] → let r = wayland_next i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
 #endif

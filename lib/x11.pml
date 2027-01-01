@@ -20,6 +20,7 @@ include lib.scheduler
 include lib.tasks
 include lib.event
 include lib.wire
+include lib.keyboard
 include lib.picture
 
 // The size in the message is computed from its parts.
@@ -46,7 +47,9 @@ val key_of : str ⇒ꜝ str = fun number {
 
 //// The window //////////////////////////////////////////////////////////////
 
-type x11_window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 }
+// The symbols of all the keys from the number [first], [each] numbers of 4 bytes for each key.
+type symbols = { first : uint64 ; each : uint64 ; table : str }
+type x11_window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 }
 type x11_opened = { input : input ; window : x11_window }
 // The events that come before the answer of a request are forgotten: there is no window yet.
 val rec answer : ∀o, sized64⟨o⟩ ⇒ input → connection → fails⟨task_error⟩ →ꜝ read = fun k i c fail {
@@ -78,6 +81,9 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let id = first; let gc = first + 1u64;
         let r = atom r.input c "WM_PROTOCOLS" fail; let protocols = get32 r.bytes 8u64;
         let r = atom r.input c "WM_DELETE_WINDOW" fail; let close = get32 r.bytes 8u64;
+        let key = get8 t 26u64; let i = send r.input c (request 101u64 0u64 (B[key] :: B[get8 t 27u64 - key + 1u64] :: H[0u64] :: [])) fail;
+        let r = answer (sized 1000u64) i c fail; let each = get8 r.bytes 1u64;
+        let r = read_bytes r.input c (4u64 * get32 r.bytes 4u64) fail; let symbols = { first = key, each = each, table = r.bytes };
         // events: keys, mouse, exposure, and changes of the window
         let create = request 1u64 depth (W[id] :: W[root] :: H[0u64] :: H[0u64] :: H[w] :: H[h] :: H[0u64] :: H[1u64] :: W[visual]
                                          :: W[2048u64] :: W[163917u64] :: []);
@@ -85,7 +91,7 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
         let i = send r.input c (concat (create :: named :: asked :: pen :: map :: [])) fail;
-        { input = i, window = { link = c, id = id, gc = gc, close = close, longest = longest, depth = depth } }
+        { input = i, window = { link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64 } }
       } else { wrong r.input.out fail } } }
 
 // Send the lines from [y], as many as possible in each message. A pixel has 4 bytes: blue, green, red and nothing.
@@ -102,14 +108,22 @@ val rec show_from : ∀o, sized64⟨o⟩ ⇒ input → x11_window → picture �
           show_from k i x p (y + n) fail } } } }
 val x11_show : input → x11_window → picture → fails⟨task_error⟩ →ꜝ input = fun i x p fail { show_from (sized p.height) i x p 0u64 fail }
 
-type x11_next_event = { event : event ; input : input }
+type x11_next_event = { event : event ; input : input ; window : x11_window }
+// The symbols of a key: two for each of two keyboards, then the two other ones of each.
+val symbols_of_key : symbols ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun s n group k {
+  let i = k % 2u64 + 2u64 * group + (if 2u64 ≤ k { 4u64 } else { 0u64 });
+  if i < s.each { get32 s.table (4u64 * ((n - s.first) * s.each + i)) } else { 0u64 } }
 val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_event = fun i x fail {
   let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64; let n = get8 t 1u64;
   let place : place = { x = signed 16u64 (get16 t 24u64), y = signed 16u64 (get16 t 26u64) };
+  let state = get16 t 28u64; let group = if u64_shr state 13u64 % 4u64 =? 1u64 { 1u64 } else { 0u64 };
+  let p : pressed =
+    if kind =? 2u64 { press_key (symbols_of_key x.symbols n group) (modifiers_of state) x.dead } else { { event = Other, dead = x.dead } };
   let event : event =
-    if kind =? 2u64 { Key[n] } else { if kind =? 6u64 { Move[place] } else {
+    if kind =? 2u64 { p.event } else { if kind =? 6u64 { Move[place] } else {
     if kind =? 4u64 && n ≤ 3u64 { Press[{ place = place, button = n }] } else {
     if kind =? 5u64 && n ≤ 3u64 { Release[{ place = place, button = n }] } else { if kind =? 12u64 { Draw } else {
     if kind =? 22u64 { Size[{ width = get16 t 20u64, height = get16 t 22u64 }] } else {
     if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } } } };
-  { event = event, input = r.input } }
+  let x : x11_window = { (x : x11_window) with dead = p.dead };
+  { event = event, input = r.input, window = x } }

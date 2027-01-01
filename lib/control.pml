@@ -17,7 +17,7 @@ include lib.event
 
 // What all the objects share: the letters and the colors.
 type theme = { face : face ; bold : face ; mono : face ; ink : color ; faint : color ; back : color ; paper : color ; border : color
-             ; up : color ; down : color ; hover : color ; accent : color }
+             ; up : color ; down : color ; hover : color ; accent : color ; chosen : color }
 
 // The natural size is [wish]. The object can be as small as [least], and it takes what is left in proportion of [stretch].
 type glue = { least : uint64 ; wish : uint64 ; stretch : uint64 }
@@ -155,10 +155,12 @@ val above : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control⟨both�
   , draw = fun t b clip s { let p = cut t b s.one s.two; app (c.draw t p.one clip s.one) (d.draw t p.two clip s.two) }
   , react = fun t b e s { let p = cut t b s.one s.two; join_answers (c.react t p.one e s.one) (d.react t p.two e s.two) } } }
 
-// An empty place, that takes what is left.
-val space : ∀m, control⟨{},m⟩ =
-  { start = {}, width = fun _ _ { { least = 0u64, wish = 0u64, stretch = 1u64 } }, height = fun _ _ _ { { least = 0u64, wish = 0u64, stretch = 1u64 } }
-  , draw = fun _ _ _ _ { [] }, react = fun _ _ _ s { nothing s } }
+// An empty place that takes what is left, in a line and in a column.
+val empty_place : ∀m, uint64 ⇒ uint64 ⇒ control⟨{},m⟩ = fun u v {
+  { start = {}, width = fun _ _ { { least = 0u64, wish = 0u64, stretch = u } }, height = fun _ _ _ { { least = 0u64, wish = 0u64, stretch = v } }
+  , draw = fun _ _ _ _ { [] }, react = fun _ _ _ s { nothing s } } }
+val space_beside : ∀m, control⟨{},m⟩ = empty_place 1u64 0u64
+val space_above : ∀m, control⟨{},m⟩ = empty_place 0u64 1u64
 // [n] pixels around.
 val margin : ∀s m, uint64 ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun n c {
   let more : glue ⇒ glue = fun g { { least = g.least + 2u64 * n, wish = g.wish + 2u64 * n, stretch = g.stretch } };

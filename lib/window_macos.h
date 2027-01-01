@@ -69,7 +69,14 @@ static void pml_up2(pml_id v, pml_id s, pml_id e)    { (void)s; pml_mouse(v, e, 
 static void pml_down3(pml_id v, pml_id s, pml_id e)  { (void)s; pml_mouse(v, e, 2, 3); }
 static void pml_up3(pml_id v, pml_id s, pml_id e)    { (void)s; pml_mouse(v, e, 3, 3); }
 static void pml_key(pml_id v, pml_id s, pml_id e) {
-  (void)s; pml_window_event(pml_window_of(v), 0, PML_SEND(unsigned short)(e, PML_NAME("keyCode")), 0, 0);
+  (void)s;
+  unsigned long f = PML_SEND(unsigned long)(e, PML_NAME("modifierFlags"));
+  int shift = f >> 17 & 1, alt = f >> 19 & 1, command = f >> 20 & 1;
+  pml_id t = pml_get(e, command ? "charactersIgnoringModifiers" : "characters");
+  unsigned long n = PML_SEND(unsigned long)(t, PML_NAME("length"));
+  int c = n ? PML_SEND(unsigned short, unsigned long)(t, PML_NAME("characterAtIndex:"), 0) : 0;
+  if (n > 1 && c >> 10 == 0x36) c = 0x10000 + ((c & 0x3ff) << 10) + (PML_SEND(unsigned short, unsigned long)(t, PML_NAME("characterAtIndex:"), 1) & 0x3ff);
+  pml_window_event(pml_window_of(v), 0, PML_SEND(unsigned short)(e, PML_NAME("keyCode")), c, shift + 2 * command + 4 * alt);
 }
 static signed char pml_yes(pml_id v, pml_id s) { (void)v; (void)s; return 1; }
 static signed char pml_should_close(pml_id v, pml_id s, pml_id o) {

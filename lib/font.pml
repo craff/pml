@@ -166,7 +166,7 @@ val rec edges : ∀o, sized64⟨o⟩ ⇒ font ⇒ uint64 ⇒ motion ⇒ list⟨e
   if i =? 0u64 || n =? 0u64 { r } else { if n < 32768u64 { simple_form t i n m r } else {
     case k {
       0u64     → r
-      k + 1u64 → fold_left (fun r (p:part) { edges k f p.form (compose m p.motion) r }) r (parts_of (sized 64u64) t (i + 10u64) []) } } } }
+      k + 1u64 → fold_left (fun r (p:part) { edges k f p.form (compose m p.motion) r }) r (parts_of (sized 16u64) t (i + 10u64) []) } } } }
 
 //// Pixels //////////////////////////////////////////////////////////////////
 
@@ -197,7 +197,12 @@ val rec #loop cover_lines : ∀o, sized64⟨o⟩ ⇒ sums ⇒ uint64 ⇒ uint64 
       if to ≤ᶠ₃₂ from { t } else {
         let d = to -ᶠ₃₂ from; let x' = x +ᶠ₃₂ slope *ᶠ₃₂ d;
         cover_lines k (cover t (width * y) x x' (sign *ᶠ₃₂ d)) width (y + 1u64) e x' slope sign } } }
+// In a wrong file, a point may be out of the image.
+val keep_in : uint64 ⇒ uint64 ⇒ point ⇒ point = fun width height p {
+  let keep = fun x n { let m = f32_of_u64 n; if 0f32 <ᶠ₃₂ x { if x <ᶠ₃₂ m { x } else { m } } else { 0f32 } };
+  { x = keep p.x (width - 2u64), y = keep p.y height } }
 val cover_edge : sums ⇒ uint64 ⇒ uint64 ⇒ edge ⇒ sums = fun t width height e {
+  let e : edge = { start = keep_in width height e.start, end = keep_in width height e.end };
   let down = e.start.y <ᶠ₃₂ e.end.y; let f : edge = if down { e } else { { start = e.end, end = e.start } };
   let slope = (f.end.x -ᶠ₃₂ f.start.x) /ᶠ₃₂ (f.end.y -ᶠ₃₂ f.start.y);
   cover_lines (sized height) t width (f32_to_u64 f.start.y) f f.start.x slope (if down { 1f32 } else { -1f32 }) }
@@ -222,8 +227,11 @@ val image_of : font ⇒ float32 ⇒ uint64 ⇒ image = fun f size g {
     let top = floor (0f32 -ᶠ₃₂ s *ᶠ₃₂ signed16 t (i + 8u64)); let bottom = floor (0f32 -ᶠ₃₂ s *ᶠ₃₂ signed16 t (i + 4u64)) +ᵢ₆₄ 1i64;
     // 2 pixels more, for what comes after the end of a line
     let w = i64_to_u64 (right -ᵢ₆₄ left) + 2u64; let h = i64_to_u64 (bottom -ᵢ₆₄ top);
+    // a wrong file could ask for too much memory
+    let most = 2u64 + 16u64 * f32_to_u64 size;
+    if most < w || most < h || w * h =? 0u64 { { left = 0u64, top = 0u64, width = 0u64, height = 0u64, cover = "" } } else {
     let m : motion = { xx = s, xy = 0f32, yx = 0f32, yy = 0f32 -ᶠ₃₂ s, dx = 0f32 -ᶠ₃₂ f32_of_i64 left, dy = 0f32 -ᶠ₃₂ f32_of_i64 top };
     let n = w * h; let l = edges (sized 4u64) f g m [];
     let sums = cover_edges l (array_make 0u64 (n - 1u64) 0f32) w h;
     { left = i64_to_u64 left, top = i64_to_u64 top, width = w, height = h
-    , cover = bytes_of_sums (sized n) sums 0u64 0f32 (array_make 0u64 (n - 1u64) 0u8) } } }
+    , cover = bytes_of_sums (sized n) sums 0u64 0f32 (array_make 0u64 (n - 1u64) 0u8) } } } }

@@ -122,3 +122,5 @@
 255 | look | `lib/event.pml`: the type of the keys.
 256 | ok | a test.
 257 | ok | `draggable` in `lib/control.pml`.
+258 | look | `loop` and `loop_body` in `lib/shader.pml`: why a loop always ends.
+259 | ok | pictures in parallel.

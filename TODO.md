@@ -112,7 +112,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
 - [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
 - [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.
-- [ ] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`) and the article of the author. Loops with several variables in the shaders.
+- [x] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`), with loops with several variables in the shaders (#258). To compare with the article of the author.
 - [ ] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.
 - [ ] The interface and the surfaces drawn by the card: vertices, textures, matrices.
 

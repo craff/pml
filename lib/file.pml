@@ -75,6 +75,9 @@ extern "fcntl.h io.h errno.h sys/types.h sys/stat.h" val c_open_regular : ∀s�
       r; })"
 extern "fcntl.h io.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0600); r < 0 ? -errno : r; })"
+extern "fcntl.h io.h errno.h" val c_append : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = _open(s, _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, 0600); r < 0 ? -errno : r; })"
+extern "fcntl.h io.h stdio.h" val c_standard : ∀n∈int32, {} ⇒ꜝ fd = "({ if (n == 1) fflush(stdout); _setmode(n, _O_BINARY); n; })"
 extern "sys/types.h sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
   "({ struct _stat64 s; _fstat64(f, &s) ? -errno : (s.st_mode & _S_IFMT) == _S_IFREG ? s.st_size : -EINVAL; })"
 extern "sys/types.h sys/stat.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
@@ -93,6 +96,9 @@ extern "fcntl.h errno.h unistd.h sys/stat.h" val c_open_regular : ∀s∈c_strin
       r; })"
 extern "fcntl.h errno.h" val c_create : ∀s∈c_string, {} ⇒ꜝ fd =
   "({ int r = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
+extern "fcntl.h errno.h" val c_append : ∀s∈c_string, {} ⇒ꜝ fd =
+  "({ int r = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666); r < 0 ? -errno : r; })"
+extern "stdio.h" val c_standard : ∀n∈int32, {} ⇒ꜝ fd = "({ if (n == 1) fflush(stdout); n; })"
 extern "sys/stat.h errno.h" val c_file_size : ∀f∈fd, {} ⇒ꜝ int64 =
   "({ struct stat s; fstat(f, &s) ? -errno : S_ISREG(s.st_mode) ? (int64_t)s.st_size : S_ISDIR(s.st_mode) ? -EISDIR : -EINVAL; })"
 extern "sys/stat.h stdint.h" val c_file_date : ∀f∈fd, {} ⇒ꜝ uint64 =
@@ -124,6 +130,15 @@ val open_read : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = 
 val open_regular : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_open_regular (to_c name) {}; opened f fail }
 // A new file, or an empty one if it exists.
 val create : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_create (to_c name) {}; opened f fail }
+// What is written goes at the end of the file, which is created if it does not exist.
+val append_to : str ⇒ fails⟨io_error⟩ →ꜝ fd = fun name fail { let f = c_append (to_c name) {}; opened f fail }
+
+// The files that are open when the program starts. They must not be closed. What [print] has written goes out before the
+// result of [standard_output]: call it again after another [print].
+val standard_input : {} ⇒ꜝ fd = fun _ { c_standard 0i32 {} }
+val standard_output : {} ⇒ꜝ fd = fun _ { c_standard 1i32 {} }
+val standard_error : {} ⇒ꜝ fd = fun _ { c_standard 2i32 {} }
+
 val close_file : fd ⇒ꜝ {} = fun f { let _ = c_close f; {} }
 
 // The number of bytes. It is an error if this is not a file, but for instance a directory.
@@ -200,6 +215,9 @@ val read_file : str ⇒ fails⟨io_error⟩ →ꜝ str = fun name fail {
   let f = open_read name fail; with_file f (fun fail { read_all f 1000000000u64 fail }) fail }
 val write_file : str ⇒ str ⇒ fails⟨io_error⟩ →ꜝ {} = fun name s fail {
   let f = create name fail; with_file f (fun fail { write_all f s fail }) fail }
+
+val append_file : str ⇒ str ⇒ fails⟨io_error⟩ →ꜝ {} = fun name s fail {
+  let f = append_to name fail; with_file f (fun fail { write_all f s fail }) fail }
 
 // The name of an error, given by the system.
 #if windows

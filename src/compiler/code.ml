@@ -111,7 +111,7 @@ type instr =
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op * op                  (** block with a raw integer, and the mark of its type *)
-  | Call_c of string * Prim.extern * (op * (Repr.array * Prim.kind) option) list
+  | Call_c of string * Prim.extern * (op * Repr.array option) list
   (** function of C: raw integers and arrays *)
   | Prim  of string * Prim.kind * Prim.op * op list * (op * op) option
   (** Operation on raw integers. For a test, the values of the result. *)

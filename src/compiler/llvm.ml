@@ -38,7 +38,6 @@ declare ptr @pml_new_array(ptr, i64, i64, i64, i64)
 declare i64 @pml_repr(ptr)
 declare i64 @pml_index(ptr)
 declare ptr @pml_index_mark(ptr)
-declare void @pml_check_array(ptr, i64)
 declare { ptr, i64 } @pml_get(ptr, i64)
 declare void @pml_put_value(ptr, i64, ptr)
 declare void @pml_put_raw(ptr, i64, i64, i64, i64)
@@ -268,7 +267,7 @@ let static_block : int * int -> int -> (Repr.position * const) list -> int64 * s
     let packed = ref [] in
     let add (p, c) = match (p : Repr.position) with
       | At_value i     -> words.(i) <- Const c
-      | At_raw i       -> words.(i) <- Int (number c)
+      | At_raw(i,_)    -> words.(i) <- Int (number c)
       | At_small(i,s)  ->
          let n = match s with Repr.Number _ -> number c | Atoms _ -> atom c in
          add_bits (32 + i) Int64.(logand n (sub (shift_left 1L (Repr.bits s)) 1L))
@@ -1163,10 +1162,7 @@ let print_llvm :
        | Call_c(x,e,l) ->
           let arg (o,a) = match a with
             | None   -> "i64 " ^ numb env o
-            | Some ((a : Repr.array), k) ->
-               let t = value env o in
-               if a.elements = Dynamic then pr "  call void @pml_check_array(ptr %s, i64 %d) #1\n" (raw t) (Repr.code k + 1);
-               "ptr " ^ raw (field t (string_of_int (first_elem a))) in
+            | Some a -> "ptr " ^ raw (field (value env o) (string_of_int (first_elem a))) in
           let l = List.map arg l in
           if Prim.may_wait e then
             let args = l @ List.init (4 - List.length l) (fun _ -> "i64 0") in

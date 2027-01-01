@@ -219,10 +219,5 @@ API void pml_fit(val *hp, val t, val p, word n) {
   self.array = t;
   self.element = p;
 }
-/* C can only read an array of numbers of the type [r]. */
-API void pml_check_array(val t, int64_t r) {
-  if (REPR(header(t)) != r) pml_abort("the elements of this array are not kept as in C.");
-}
-
 API val pml_fit_array(void) { return self.array; }
 API val pml_fit_element(void) { return self.element; }

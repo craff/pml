@@ -16,6 +16,7 @@ struct pml_window {
   char *pixels;                         /* the last picture */
   int across, down;
   size_t size;
+  int high;                             /* the first half of a letter in UTF-16 */
 };
 
 /* If the socket is full, the event is lost. */
@@ -51,6 +52,12 @@ static int pml_window_pair(struct pml_window *w) {
   return e;
 }
 
+/* 1 for Shift, 2 for Control and 4 for Alt. AltGr is Control and Alt, and it only writes letters. */
+static int pml_window_held(void) {
+  int s = GetKeyState(VK_SHIFT) < 0, c = GetKeyState(VK_CONTROL) < 0, a = GetKeyState(VK_MENU) < 0;
+  return c && a ? s : s + 2 * c + 4 * a;
+}
+
 static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
   struct pml_window *w = (struct pml_window *)GetWindowLongPtrW(h, GWLP_USERDATA);
   int x = (short)LOWORD(b), y = (short)HIWORD(b);
@@ -60,8 +67,13 @@ static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
     SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)b)->lpCreateParams);
     break;
   case WM_KEYDOWN: case WM_SYSKEYDOWN:
-    pml_window_event(w, 0, (int)(b >> 16 & 0x1ff), 0, 0);
+    /* the letter of the key alone, for the shortcuts */
+    pml_window_event(w, 0, (int)a, (int)(MapVirtualKeyW((UINT)a, MAPVK_VK_TO_CHAR) & 0x7fff), pml_window_held());
     break;
+  case WM_CHAR:
+    if (IS_HIGH_SURROGATE(a)) { w->high = (int)a; return 0; }
+    pml_window_event(w, 7, IS_LOW_SURROGATE(a) ? 0x10000 + ((w->high & 0x3ff) << 10) + (int)(a & 0x3ff) : (int)a, 0, pml_window_held());
+    return 0;
   case WM_MOUSEMOVE: pml_window_event(w, 1, x, y, 0); return 0;
   case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN:
     SetCapture(h); pml_window_event(w, 2, x, y, button); return 0;
@@ -106,7 +118,7 @@ static DWORD WINAPI pml_window_thread(void *arg) {
   if (w->error) return 0;
   ShowWindow(w->window, SW_SHOW);
   MSG m;
-  while (GetMessageW(&m, 0, 0, 0) > 0) DispatchMessageW(&m);
+  while (GetMessageW(&m, 0, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
   return 0;
 }
 

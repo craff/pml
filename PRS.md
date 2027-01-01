@@ -159,12 +159,13 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 151 | [#212](https://github.com/craff/pml/pull/212) | 👀 look first | PMLHttp : corps des requêtes | `lib/http-range` (#211) | +103 −42 |
 | 152 | [#213](https://github.com/craff/pml/pull/213) | 👀 look first | PMLHttp : plusieurs fils | `lib/http-body` (#212) | +29 −10 |
 | 153 | [#214](https://github.com/craff/pml/pull/214) | ✅ merge | Mise à jour sur place dans le corps d'un save | `lib/http-threads` (#213) | +25 −4 |
-| 154 | [#215](https://github.com/craff/pml/pull/215) | 👀 look first | PMLHttp : lire dans un seul tampon, sans allouer | `compiler/save-body` (#214) | +217 −150 |
+| 154 | [#215](https://github.com/craff/pml/pull/215) | ✅ merge | PMLHttp : lire dans un seul tampon, sans allouer | `compiler/save-body` (#214) | +217 −150 |
 | 155 | [#216](https://github.com/craff/pml/pull/216) | 👀 look first | PMLHttp : sendfile sous Linux | `lib/http-buffer` (#215) | +43 −13 |
 | 156 | [#217](https://github.com/craff/pml/pull/217) | ✅ merge | PMLHttp : arrêt quand il n'y a plus de client, et test à plusieurs fils | `lib/http-sendfile` (#216) | +70 −7 |
 | 157 | [#218](https://github.com/craff/pml/pull/218) | ✅ merge | PMLHttp : une limite de temps pour le corps d'une requête | `lib/http-stop` (#217) | +6 −3 |
-| 158 | [#219](https://github.com/craff/pml/pull/219) | 👀 look first | PMLHttp : les corps en morceaux (Transfer-Encoding: chunked) | `lib/http-slow-body` (#218) | +140 −22 |
+| 158 | [#219](https://github.com/craff/pml/pull/219) | ✅ merge | PMLHttp : les corps en morceaux (Transfer-Encoding: chunked) | `lib/http-slow-body` (#218) | +156 −25 |
 | 159 | [#220](https://github.com/craff/pml/pull/220) | 👀 look first | PMLHttp : arrêter le serveur sur demande | `lib/http-chunked` (#219) | +119 −42 |
+| 160 | [#221](https://github.com/craff/pml/pull/221) | ✅ merge | Déplacer une région dans un tableau, en place | `lib/http-stop-now` (#220) | +240 −0 |
 
 ## Reviews
 
@@ -236,12 +237,13 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#212** 👀 look first: two sizes in a request are refused; the body is in memory, at most `max_body`.
 - **#213** 👀 look first: `worker` in `lib/http_server.pml`: a scheduler inside `parallel`, under `delim`.
 - **#214** ✅ merge: reviewed: 7 programs and 567 random functions, about 2000 changes in the body of a `save`, nothing compiled wrong. Not tried: arrays of records, `save` in `array_init`.
-- **#215** 👀 look first: `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
+- **#215** ✅ merge: reviewed: 34 programs that try to read the old contents of the buffer: refused, or the right result. But a task that reads `out.buffer` after a wait is accepted: see #219.
 - **#216** 👀 look first: `c_send_file`, and SIGPIPE which is ignored by a server.
 - **#217** ✅ merge: a thread stops when no client comes; the test uses four threads.
 - **#218** ✅ merge: one more millisecond for each byte of the body.
-- **#219** 👀 look first: what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.
+- **#219** ✅ merge: reviewed: a client could get the body of another one (the start of a line was read again in the shared buffer after a wait); corrected, with a test of two clients. 9000 random runs against another parser: nothing else that is dangerous.
 - **#220** 👀 look first: `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
+- **#221** ✅ merge: `move_get` says all, and no axiom is new.
 
 ## Branches to delete
 

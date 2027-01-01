@@ -79,9 +79,10 @@
 212 | look | two sizes in a request are refused; the body is in memory, at most `max_body`.
 213 | look | `worker` in `lib/http_server.pml`: a scheduler inside `parallel`, under `delim`.
 214 | ok | reviewed: 7 programs and 567 random functions, about 2000 changes in the body of a `save`, nothing compiled wrong. Not tried: arrays of records, `save` in `array_init`.
-215 | look | `lib/tasks.pml`: `out` has the buffer of the thread. The compiler checks that nobody reads the old contents.
+215 | ok | reviewed: 34 programs that try to read the old contents of the buffer: refused, or the right result. But a task that reads `out.buffer` after a wait is accepted: see #219.
 216 | look | `c_send_file`, and SIGPIPE which is ignored by a server.
 217 | ok | a thread stops when no client comes; the test uses four threads.
 218 | ok | one more millisecond for each byte of the body.
-219 | look | what is refused in a body in pieces: a mistake would let an attacker hide a request in another one.
+219 | ok | reviewed: a client could get the body of another one (the start of a line was read again in the shared buffer after a wait); corrected, with a test of two clients. 9000 random runs against another parser: nothing else that is dangerous.
 220 | look | `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
+221 | ok | `move_get` says all, and no axiom is new.

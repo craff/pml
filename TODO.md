@@ -27,8 +27,7 @@ statements, the order of the arguments and the list of the axioms.
 - [ ] All the types of indices, in this order: `vector`, `matrix`. Done: `array_part`, `array_ops`,
       `array_search`, `array_stable_sort`, `array_blit`, `array_concat`, `array_fill`. The buffers of the sort stay on `uint64`: nobody sees them. The axioms of the parts are in
       `indexes⟨i⟩`, in the form that keeps it the shortest.
-- [ ] Move a region inside one array, in place (`array_blit` refuses it): from the first index or from the
-      last one, when the regions overlap.
+- [x] Move a region inside one array, in place (#221).
 - [ ] Matrices with all the types of indices, above the one that exists.
 - [ ] Loops with a `case` on the machine integers, not with a copy in `nat` (`to_nat`): the same files.
 - [ ] What is not general goes to `examples`. Done: LU.
@@ -79,6 +78,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] PMLHttp: stop with Ctrl-C or SIGTERM: a function of C that the system calls, in the runtime or in the file? (question in #220)
 - [x] PMLHttp: `Transfer-Encoding: chunked` (#219), a limit for a body that comes slowly (#218).
 - [ ] `{ x with … }`: a new type with the same fields breaks the code of the others. The type of `x` is often known.
+- [ ] PMLHttp: what is still accepted and is not in the grammar: a name of field such as `a(b`, a tab in the address,
+      `Host: a b/c`.
+- [ ] After a wait, `out.buffer` has the bytes of another task, and nothing says it: this was the mistake of #219. A type
+      that hides the buffer until something is written in it?
 - [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte

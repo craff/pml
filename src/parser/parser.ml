@@ -21,36 +21,25 @@ let compile_time = ref 0.0
 
 let parsing_chrono = Chrono.create "parsing"
 
-(* Characters in the literals, which end with the character [quote]. *)
+(* Characters in the literals, which end with the character [quote]. A literal is only one token, because it may be long. *)
 let char_in quote =
-  let normal = List.fold_left Charset.del Charset.full ['\\'; quote; '\r'] in
-  let normal = Grammar.term (Lex.charset normal) in
-  let%parser char_in =
-      "\\\""      => '"'
-    ; "\\'"      => '\''
-    ; "\\\\"      => '\\'
-    ; "\\n"       => '\n'
-    ; "\\t"       => '\t'
-    ; "\\r"       => '\r'
-    ; (s::RE"\\\\x[0-9a-fA-F][0-9a-fA-F]")
-        => Char.chr (int_of_string ("0" ^ String.sub s 1 3))
-    ; (c::normal) => c
-  in
-  char_in
+  let normal = List.fold_left Charset.del Charset.full ['\\'; quote; '\r'; '\255'] in
+  let escape (s, c) = Lex.appl (fun () -> c) (Lex.string s) in
+  let digit = Lex.charset (Charset.from_string "0-9a-fA-F") in
+  let code c d = Scanf.sscanf (Printf.sprintf "%c%c" c d) "%x" Char.chr in
+  Lex.(alts (charset normal :: seq2 (string "\\x") (seq digit digit code) :: List.map escape
+    ["\\\"", '"'; "\\'", '\''; "\\\\", '\\'; "\\n", '\n'; "\\t", '\t'; "\\r", '\r']))
+
+let literal quote contents =
+  let quote = Lex.char quote in Grammar.layout Blank.none (Grammar.term Lex.(seq2 quote (seq1 contents quote)))
 
 (* String litteral. *)
 let str_lit =
-  let c = char_in '"' in
-  let%parser str =
-    "\"" (cs:: ~* c) "\"" => String.of_seq (List.to_seq cs)
-  in
-  Grammar.layout Blank.none str
+  let add b c = Buffer.add_char b c; b in
+  literal '"' (Lex.appl Buffer.contents (Lex.star (char_in '"') (fun () -> Buffer.create 80) add))
 
 (* Character litteral. *)
-let char_lit =
-  let c = char_in '\'' in
-  let%parser char_lit = "'" (c::c) "'" => c in
-  Grammar.layout Blank.none char_lit
+let char_lit = literal '\'' (char_in '\'')
 
 (* Parser of a module path. *)
 

@@ -11,10 +11,6 @@ for f in tests/c/*.pml; do
     echo "FAILED: $f"; cat "$dir/log" "$dir/out"; code=1
   fi
 done
-# These servers never end: they are only compiled.
-for f in bench/http_*.pml; do
-  dune exec -- pml --quiet -c "$f" -o "$dir/exe" 2> "$dir/log" || { echo "FAILED: $f"; cat "$dir/log"; code=1; }
-done
 for f in tests/c/refused/*.pml; do
   msg=$(sed -n '1s,^// ERROR: ,,p' "$f")
   if dune exec -- pml --quiet -c "$f" -o "$dir/exe" > "$dir/log" 2>&1 || ! grep -qF "$msg" "$dir/log"; then

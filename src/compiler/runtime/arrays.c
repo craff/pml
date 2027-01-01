@@ -95,6 +95,8 @@ API void pml_put_raw(val t, word start, word i, int64_t bits, word n) {
   write_raw((char *)(F(t) + start), i, bits, n);
 }
 
+API void pml_put_all(val t, word start, const char *data, word n) { memcpy(F(t) + start, data, n); }
+
 /* The array must accept this element: see [pml_fit]. */
 API void pml_put(val t, word i, val p, word n) {
   word w = header(t);

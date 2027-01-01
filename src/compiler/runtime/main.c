@@ -153,9 +153,18 @@ static void program(void) {
   exit(0);
 }
 
+#ifdef __APPLE__
+/* A program with windows has another definition, which keeps the first thread. */
+__attribute__((weak)) void pml_first_thread(void *(*f)(void *)) { f(0); }
+static void *other_thread(void *_) { start(program); }
+#endif
+
 int main(void) {
 #ifdef _WIN32
   _setmode(1, _O_BINARY);
+#endif
+#ifdef __APPLE__
+  pml_first_thread(other_thread);
 #endif
   start(program);
 }

@@ -73,6 +73,15 @@ jobs:
       - run: opam install . --deps-only
       - run: opam exec -- make compile_tests
       - run: opam exec -- tests/gc/stress.sh 60
+      - if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y mesa-vulkan-drivers
+          opam exec -- sh tests/webgpu/test.sh
+      - if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y xvfb weston imagemagick python3-xlib python3-pil
+          opam exec -- dune exec -- pml --quiet -c examples/window.pml -o window
+          /usr/bin/python3 tests/window/test.py ./window
 
   macos:
     name: LLVM (macos-15)
@@ -131,6 +140,11 @@ jobs:
           done
         env:
           ZIG: python3 -m ziglang
+      - run: |
+          for target in aarch64-macos x86_64-windows-gnu; do
+            opam exec -- dune exec -- pml --quiet --target $target --zig 'python3 -m ziglang' -c examples/window.pml -o cross/$target/window.exe
+            cp tests/window/native.py cross/$target
+          done
       - run: cd cross/aarch64-linux-musl && EMULATOR=qemu-aarch64 sh run.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -162,6 +176,17 @@ jobs:
         env:
           PML_GC: size=1,min=1,max=2
           PML_WORKERS: 4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install pyautogui pillow
+          cd ${{ matrix.target }} && chmod +x window.exe && python native.py ./window.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.target }}
+          path: ${{ matrix.target }}/*.png
 
   gc-stress:
     name: GC stress (${{ matrix.os }})

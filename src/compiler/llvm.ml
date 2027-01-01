@@ -41,6 +41,7 @@ declare ptr @pml_index_mark(ptr)
 declare { ptr, i64 } @pml_get(ptr, i64)
 declare void @pml_put_value(ptr, i64, ptr)
 declare void @pml_put_raw(ptr, i64, i64, i64, i64)
+declare void @pml_put_all(ptr, i64, ptr, i64)
 declare void @pml_put(ptr, i64, ptr, i64)
 declare void @pml_fill(ptr, i64, i64, i64, i64)
 declare i64 @pml_copy_size(ptr)
@@ -1107,6 +1108,13 @@ let print_llvm :
               let n = elem_bits a l in
               pr "  call void @pml_put_raw(ptr %s, i64 %d, i64 %s, i64 %d, i64 %s) #1\n"
                 (raw t) (first_elem a) i (bits a) n);
+          next env
+       | Put_all(t,a,k,l) ->
+          let b = Buffer.create 1000 in
+          let byte n i = Int64.(to_int (logand (shift_right_logical n (8 * i)) 255L)) in
+          List.iter (fun n -> for i = 0 to k.bits / 8 - 1 do Buffer.add_char b (Char.chr (byte n i)) done) l;
+          let s = str (Buffer.contents b) in
+          pr "  call void @pml_put_all(ptr %s, i64 %d, ptr %s, i64 %d) #1\n" (raw (value env t)) (first_elem a) s (Buffer.length b);
           next env
        | Fit(x,y,t,p,r) ->
           let t0 = value env t and p0 = value env p in

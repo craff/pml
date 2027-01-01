@@ -149,7 +149,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 141 | [#202](https://github.com/craff/pml/pull/202) | ✅ merge | « if a || b » accepté sans annotation | `lib/ipv6` (#201) | +8 −1 |
 | 142 | [#203](https://github.com/craff/pml/pull/203) | 👀 look first | PMLHttp : la première page | `lib/or-in-if` (#202) | +445 −49 |
 | 143 | [#204](https://github.com/craff/pml/pull/204) | 👀 look first | Tableaux modifiés par C : refus à tort après catch_io | `lib/http` (#203) | +3 −2 |
-| 144 | [#205](https://github.com/craff/pml/pull/205) | 👀 look first | PMLHttp : fichiers statiques, sans sortir du répertoire (prouvé) | `fix/array-shapes` (#204) | +200 −29 |
+| 144 | [#205](https://github.com/craff/pml/pull/205) | ✅ merge | PMLHttp : fichiers statiques, sans sortir du répertoire (prouvé) | `fix/array-shapes` (#204) | +200 −29 |
 | 145 | [#206](https://github.com/craff/pml/pull/206) | 👀 look first | Tâches : une limite au temps d'attente | `lib/http-files` (#205) | +200 −84 |
 | 146 | [#207](https://github.com/craff/pml/pull/207) | 👀 look first | PMLHttp : dates, 304 et répertoires | `lib/task-deadlines` (#206) | +117 −30 |
 | 147 | [#208](https://github.com/craff/pml/pull/208) | ✅ merge | PMLHttp : une limite pour l'en-tête entier | `lib/http-dates` (#207) | +10 −6 |
@@ -164,10 +164,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 156 | [#217](https://github.com/craff/pml/pull/217) | ✅ merge | PMLHttp : arrêt quand il n'y a plus de client, et test à plusieurs fils | `lib/http-sendfile` (#216) | +70 −7 |
 | 157 | [#218](https://github.com/craff/pml/pull/218) | ✅ merge | PMLHttp : une limite de temps pour le corps d'une requête | `lib/http-stop` (#217) | +6 −3 |
 | 158 | [#219](https://github.com/craff/pml/pull/219) | ✅ merge | PMLHttp : les corps en morceaux (Transfer-Encoding: chunked) | `lib/http-slow-body` (#218) | +156 −25 |
-| 159 | [#220](https://github.com/craff/pml/pull/220) | 👀 look first | PMLHttp : arrêter le serveur sur demande | `lib/http-chunked` (#219) | +119 −42 |
+| 159 | [#220](https://github.com/craff/pml/pull/220) | 👀 look first | PMLHttp : arrêter le serveur sur demande | `lib/http-chunked` (#219) | +207 −88 |
 | 160 | [#221](https://github.com/craff/pml/pull/221) | ✅ merge | Déplacer une région dans un tableau, en place | `lib/http-stop-now` (#220) | +240 −0 |
 | 161 | [#222](https://github.com/craff/pml/pull/222) | ✅ merge | PMLHttp : refuser les noms et les adresses hors de la grammaire | `lib/array-move` (#221) | +35 −9 |
 | 162 | [#223](https://github.com/craff/pml/pull/223) | ✅ merge | Fusion de deux tableaux, prouvée égale à celle des listes | `lib/http-names` (#222) | +412 −0 |
+| 163 | [#224](https://github.com/craff/pml/pull/224) | ✅ merge | PMLHttp : les tubes ne bloquent plus le serveur, et 503 quand un fichier ne s'ouvre pas | `lib/sorted-merge` (#223) | +41 −4 |
 
 ## Reviews
 
@@ -229,7 +230,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#202** ✅ merge: one line of `lib/bool.pml`. A question on typing in the PR.
 - **#203** 👀 look first: the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
 - **#204** 👀 look first: two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
-- **#205** 👀 look first: the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
+- **#205** ✅ merge: reviewed: about 60 addresses, none leaves the directory except by a link. A pipe blocked the server: corrected in #224.
 - **#206** 👀 look first: `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 - **#207** 👀 look first: `lib/date.pml` is compared with Python, not proved. The redirection keeps the path as it was received.
 - **#208** ✅ merge: the header is read with a connection that has a last date; two lines in the server.
@@ -244,10 +245,11 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#217** ✅ merge: a thread stops when no client comes; the test uses four threads.
 - **#218** ✅ merge: one more millisecond for each byte of the body.
 - **#219** ✅ merge: reviewed: a client could get the body of another one (the start of a line was read again in the shared buffer after a wait); corrected, with a test of two clients. 9000 random runs against another parser: nothing else that is dangerous.
-- **#220** 👀 look first: `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
+- **#220** 👀 look first: reviewed, then corrected: a client that never waits, a thread that accepts nobody any more, and the clients that came before the stop. To read again: `closing` goes from task to task with the buffer.
 - **#221** ✅ merge: `move_get` says all, and no axiom is new.
 - **#222** ✅ merge: stricter names, without any cost.
 - **#223** ✅ merge: the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
+- **#224** ✅ merge: `open_regular` never waits; 503 when there are too many open files.
 
 ## Branches to delete
 

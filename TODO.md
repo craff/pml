@@ -81,7 +81,11 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLHttp: names of fields, addresses and `Host` exactly as in the grammar (#222).
 - [ ] After a wait, `out.buffer` has the bytes of another task, and nothing says it: this was the mistake of #219. A type
       that hides the buffer until something is written in it?
-- [ ] PMLHttp: symbolic links are followed, and reading the disk stops the other tasks.
+- [x] PMLHttp: a pipe in the directory does not block the server, 503 when there are too many open files (#224).
+- [ ] PMLHttp: reading the disk stops the other tasks. Symbolic links are followed: an option to refuse them?
+- [ ] PMLHttp: when it stops, refuse the new clients at once: the socket is closed only when all the threads have finished.
+- [ ] PMLHttp: `GET http://host/path`, which the standard asks the servers to accept.
+- [ ] The compiler refuses an update when `w.out` is read twice, and accepts it after `let out = w.out`.
 - [ ] PMLHttp: prove that the parser accepts exactly the grammar.
 - [ ] The copy of a region of an array (`blit`) moves one element at a time: 36 instructions for each byte
       when the elements have no known representation. This is so for strings as soon as the program has lists of

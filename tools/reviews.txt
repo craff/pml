@@ -69,7 +69,7 @@
 202 | ok | one line of `lib/bool.pml`. A question on typing in the PR.
 203 | look | the parser in `lib/http.pml`: is the grammar the one of the standard? Nothing is proved yet.
 204 | look | two lines in `temporal.ml`: the shape of an array is not needed any more. The conditions on what is read later are the same.
-205 | look | the statements of `lib/safe_path.pml`: do they say what we want? A symbolic link is still followed.
+205 | ok | reviewed: about 60 addresses, none leaves the directory except by a link. A pipe blocked the server: corrected in #224.
 206 | look | `lib/scheduler.pml`: the reason given to a task, and `expire`. That `soon` is the earliest time is not proved.
 207 | look | `lib/date.pml` is compared with Python, not proved. The redirection keeps the path as it was received.
 208 | ok | the header is read with a connection that has a last date; two lines in the server.
@@ -84,7 +84,8 @@
 217 | ok | a thread stops when no client comes; the test uses four threads.
 218 | ok | one more millisecond for each byte of the body.
 219 | ok | reviewed: a client could get the body of another one (the start of a line was read again in the shared buffer after a wait); corrected, with a test of two clients. 9000 random runs against another parser: nothing else that is dangerous.
-220 | look | `lib/stop.pml`: the stop is a connection that nobody accepts. A new step `Retry` in the scheduler, with its proof.
+220 | look | reviewed, then corrected: a client that never waits, a thread that accepts nobody any more, and the clients that came before the stop. To read again: `closing` goes from task to task with the buffer.
 221 | ok | `move_get` says all, and no axiom is new.
 222 | ok | stricter names, without any cost.
 223 | ok | the type of `array_merge` says all: the list of the result is the merge of the lists. No axiom is new.
+224 | ok | `open_regular` never waits; 503 when there are too many open files.

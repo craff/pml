@@ -21,36 +21,24 @@ include lib.scheduler
 include lib.tasks
 include lib.event
 include lib.wire
+include lib.keyboard
 include lib.picture
 
-// Send [n] bytes of [s] with a file that contains [t]: the server reads the picture there. The number of bytes that are sent, or
-// the opposite of the number of an error.
+// The number of bytes that are sent or received, or the opposite of the number of an error. [c_send_with_file] also sends a file with
+// [m] bytes of [t]: the server reads the picture there. [c_keymap] puts in [t] the last file that was received.
 #if windows
 extern "winsock2.h" val c_send_with_file : ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "-WSAEAFNOSUPPORT"
-#elif linux
-extern "sys/socket.h sys/mman.h sys/uio.h unistd.h errno.h string.h" val c_send_with_file :
-  ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 =
-  "({ int memfd_create(const char *, unsigned); int f = memfd_create(\"pml\", 1), e = f < 0 ? errno : 0; long long r = -1;
-      for (size_t i = 0; !e && i < m;) { ssize_t k = write(f, t + i, m - i); if (k < 0) e = errno; else i += (size_t)k; }
-      union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(int))]; } u; memset(&u, 0, sizeof u);
-      struct iovec v = { (void *)s, n }; struct msghdr h = {0};
-      h.msg_iov = &v; h.msg_iovlen = 1; h.msg_control = u.b; h.msg_controllen = sizeof u.b;
-      u.h.cmsg_level = SOL_SOCKET; u.h.cmsg_type = SCM_RIGHTS; u.h.cmsg_len = CMSG_LEN(sizeof(int)); memcpy(CMSG_DATA(&u.h), &f, sizeof(int));
-      if (!e) { r = sendmsg(c, &h, MSG_NOSIGNAL); if (r < 0) e = errno; }
-      if (f >= 0) close(f);
-      e ? -(long long)e : r; })"
+extern "winsock2.h" val c_receive_with_file :
+  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
+extern "winsock2.h" val c_keymap :
+  ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
 #else
-extern "sys/socket.h sys/uio.h unistd.h stdlib.h errno.h string.h" val c_send_with_file :
-  ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 =
-  "({ char name[] = \"/tmp/pmlXXXXXX\"; int f = mkstemp(name), e = f < 0 ? errno : 0; long long r = -1; if (f >= 0) unlink(name);
-      for (size_t i = 0; !e && i < m;) { ssize_t k = write(f, t + i, m - i); if (k < 0) e = errno; else i += (size_t)k; }
-      union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(int))]; } u; memset(&u, 0, sizeof u);
-      struct iovec v = { (void *)s, n }; struct msghdr h = {0};
-      h.msg_iov = &v; h.msg_iovlen = 1; h.msg_control = u.b; h.msg_controllen = sizeof u.b;
-      u.h.cmsg_level = SOL_SOCKET; u.h.cmsg_type = SCM_RIGHTS; u.h.cmsg_len = CMSG_LEN(sizeof(int)); memcpy(CMSG_DATA(&u.h), &f, sizeof(int));
-      if (!e) { r = sendmsg(c, &h, 0); if (r < 0) e = errno; }
-      if (f >= 0) close(f);
-      e ? -(long long)e : r; })"
+extern "lib/wayland.h" val c_send_with_file :
+  ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "pml_wayland_send(c, s, t, n, m)"
+extern "lib/wayland.h" val c_receive_with_file :
+  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "pml_wayland_receive(c, t, n)"
+extern "lib/wayland.h" val c_keymap :
+  ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "pml_wayland_keymap(t, n)"
 #endif
 
 // The size in the message is computed from its parts.
@@ -59,13 +47,25 @@ val message : uint64 ⇒ uint64 ⇒ list⟨part⟩ ⇒ str = fun object code l {
 // A string has its size before it, with a zero at the end.
 val text : str ⇒ list⟨part⟩ = fun s { let n = length s + 1u64; W[n] :: S[s] :: B[0u64] :: S[padding n] :: [] }
 
+val rec fill : ∀o, sized64⟨o⟩ ⇒ input → connection → uint64 → fails⟨task_error⟩ →ꜝ read = fun k i c n fail {
+  let size = length i.rest;
+  if n ≤ size { { bytes = slice i.rest 0u64 n, input = { out = i.out, rest = slice i.rest n (size - n) } } } else {
+    case k {
+      0u64     → wrong i.out fail
+      k + 1u64 →
+        let t = array_make 0u64 4095u64 0u8; let m = length t; use leq_refl64 m; let r = c_receive_with_file c.socket t m {}; let e = r.result;
+        if e <ᵢ₆₄ 0i64 {
+          if must_wait e { fill k { out = ready i.out c Receive fail, rest = i.rest } c n fail } else { fail { error = error_of e, out = i.out } }
+        } else { if e =?ᵢ₆₄ 0i64 { wrong i.out fail } else {
+          fill k { out = i.out, rest = concat (i.rest :: slice r.t 0u64 (i64_to_u64 e) :: []) } c n fail } } } } }
 type received = { object : uint64 ; code : uint64 ; body : str ; input : input }
 val receive_message : input → connection → fails⟨task_error⟩ →ꜝ received = fun i c fail {
-  let r = read_bytes i c 8u64 fail; let t = r.bytes; let object = get32 t 0u64; let code = get16 t 4u64; let size = get16 t 6u64;
+  let many : pos64 = 18446744073709551615u64; let r = fill (sized many) i c 8u64 fail; let t = r.bytes; let object = get32 t 0u64; let code = get16 t 4u64; let size = get16 t 6u64;
   if size < 8u64 { wrong r.input.out fail } else {
-    let r = read_bytes r.input c (size - 8u64) fail; { object = object, code = code, body = r.bytes, input = r.input } } }
+    let r = fill (sized many) r.input c (size - 8u64) fail; { object = object, code = code, body = r.bytes, input = r.input } } }
 
-// The numbers that we give to the objects. The ones after 12 are for the pictures.
+// The numbers that we give to the objects. The server wants them in the order of their creation: the ones from 11 are for the
+// mouse, the keyboard and the pictures.
 type globals = { compositor : uint64 ; memory : uint64 ; shell : uint64 ; seat : uint64 }
 val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals → fails⟨task_error⟩ →ꜝ { input : input ; globals : globals } =
   fun k i c g fail {
@@ -83,10 +83,13 @@ val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals
               } else { g };
             read_globals k r.input c g fail } } } }
 
-// [next] is the number of the next picture. [width] and [height] are the last size that the server asked, and [x] and [y] the
-// place of the mouse.
+// The text that describes the keyboard, the keys that are held, the number of the keyboard in the text, and the accent that waits.
+type wayland_keyboard = { text : str ; bits : uint64 ; group : uint64 ; dead : uint64 }
+// [next] is the number of the next picture. [width] and [height] are the last size that the server asked, [place] is the one of the
+// mouse, and [mouse] and [keys] are the numbers of the mouse and of the keyboard, or 0.
 type wayland_window =
-  { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; place : place }
+  { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; place : place ; mouse : uint64 ; keys : uint64
+  ; keyboard : wayland_keyboard }
 type wayland_opened = { input : input ; window : wayland_window }
 
 // The name of the socket of the server, if there is one.
@@ -107,14 +110,14 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
       let r = read_globals (sized 1000u64) i c { compositor = 0u64, memory = 0u64, shell = 0u64, seat = 0u64 } fail; let g = r.globals;
       if g.compositor =? 0u64 || g.memory =? 0u64 || g.shell =? 0u64 { wrong r.input.out fail } else {
         let bind = fun n name id { message 2u64 0u64 (W[n] :: text name @ (W[1u64] :: W[id] :: [])) };
-        let mouse : list⟨str⟩ = if g.seat =? 0u64 { [] } else {
-          bind g.seat "wl_seat" 7u64 :: message 7u64 0u64 (W[8u64] :: []) :: message 7u64 1u64 (W[9u64] :: []) :: [] };
+        let seat : list⟨str⟩ = if g.seat =? 0u64 { [] } else { bind g.seat "wl_seat" 7u64 :: [] };
         let surface =
-          bind g.compositor "wl_compositor" 4u64 :: bind g.memory "wl_shm" 5u64 :: bind g.shell "xdg_wm_base" 6u64 :: mouse
-          @ (message 4u64 0u64 (W[10u64] :: []) :: message 6u64 2u64 (W[11u64] :: W[10u64] :: []) :: message 11u64 1u64 (W[12u64] :: [])
-             :: message 12u64 2u64 (text title) :: message 12u64 3u64 (text title) :: message 10u64 6u64 [] :: []);
+          bind g.compositor "wl_compositor" 4u64 :: bind g.memory "wl_shm" 5u64 :: bind g.shell "xdg_wm_base" 6u64 :: seat
+          @ (message 4u64 0u64 (W[8u64] :: []) :: message 6u64 2u64 (W[9u64] :: W[8u64] :: []) :: message 9u64 1u64 (W[10u64] :: [])
+             :: message 10u64 2u64 (text title) :: message 10u64 3u64 (text title) :: message 8u64 6u64 [] :: []);
         let i = send r.input c (concat surface) fail;
-        { input = i, window = { link = c, next = 13u64, width = w, height = h, place = { x = 0u64, y = 0u64 } } } } } }
+        { input = i, window = { link = c, next = 11u64, width = w, height = h, place = { x = 0u64, y = 0u64 }, mouse = 0u64, keys = 0u64
+                                , keyboard = { text = "", bits = 0u64, group = 0u64, dead = 0u64 } } } } } }
 
 val rec send_with : ∀o, sized64⟨o⟩ ⇒ input → connection → str → str → fails⟨task_error⟩ →ꜝ input = fun k i c s t fail {
   let n = length s; let m = length t; use leq_refl64 n; use leq_refl64 m; let r = c_send_with_file c.socket s t n m {} {};
@@ -128,8 +131,8 @@ val wayland_show : input → wayland_window → picture → fails⟨task_error�
   let size = length p.bytes; let pool = x.next; let buffer = pool + 1u64;
   let i = send_with (sized 1000u64) i x.link (message 5u64 0u64 (W[pool] :: W[size] :: [])) p.bytes fail;
   let i = send i x.link (concat (message pool 0u64 (W[buffer] :: W[0u64] :: W[p.width] :: W[p.height] :: W[4u64 * p.width] :: W[1u64] :: [])
-    :: message pool 1u64 [] :: message 10u64 1u64 (W[buffer] :: W[0u64] :: W[0u64] :: [])
-    :: message 10u64 2u64 (W[0u64] :: W[0u64] :: W[p.width] :: W[p.height] :: []) :: message 10u64 6u64 [] :: [])) fail;
+    :: message pool 1u64 [] :: message 8u64 1u64 (W[buffer] :: W[0u64] :: W[0u64] :: [])
+    :: message 8u64 2u64 (W[0u64] :: W[0u64] :: W[p.width] :: W[p.height] :: []) :: message 8u64 6u64 [] :: [])) fail;
   { input = i, window = { (x : wayland_window) with next = buffer + 1u64 } } }
 
 type wayland_event = { event : event ; input : input ; window : wayland_window }
@@ -151,17 +154,41 @@ val asked_size : wayland_window ⇒ str ⇒ wayland_window = fun x t {
   let w = get32 t 0u64; let h = get32 t 4u64;
   if 0u64 < w && 0u64 < h { { (x : wayland_window) with width = w, height = h } } else { x } }
 
+// The server says which devices it has: 1 for the mouse and 2 for the keyboard.
+val take_devices : input → wayland_window → uint64 → fails⟨task_error⟩ →ꜝ wayland_event = fun i x n fail {
+  let ask = fun b id next { if u64_shr n b % 2u64 =? 1u64 && id =? 0u64 { message 7u64 b (W[next] :: []) } else { "" } };
+  let a = ask 0u64 x.mouse x.next; let mouse = if length a =? 0u64 { x.mouse } else { x.next };
+  let next = if length a =? 0u64 { x.next } else { x.next + 1u64 };
+  let b = ask 1u64 x.keys next; let keys = if length b =? 0u64 { x.keys } else { next };
+  let next = if length b =? 0u64 { next } else { next + 1u64 };
+  { event = Other, input = send i x.link (concat (a :: b :: [])) fail
+  , window = { (x : wayland_window) with next = next, mouse = mouse, keys = keys } } }
+val with_keyboard : input ⇒ wayland_window ⇒ event ⇒ wayland_keyboard ⇒ wayland_event = fun i x e k {
+  { event = e, input = i, window = { (x : wayland_window) with keyboard = k } } }
+val read_keymap : uint64 ⇒ꜝ str = fun n {
+  let t = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 0u8; let m = length t; use leq_refl64 m; let r = c_keymap t m {}; r.t }
+val keyboard_event : input ⇒ wayland_window ⇒ uint64 ⇒ str ⇒ꜝ wayland_event = fun i x code t {
+  let k = x.keyboard;
+  if code =? 0u64 { with_keyboard i x Other { text = read_keymap (min64 (get32 t 4u64) 1048576u64), bits = 0u64, group = 0u64, dead = 0u64 } } else {
+  if code =? 3u64 && get32 t 12u64 =? 1u64 {
+    let p = press_key (symbols_of k.text (get32 t 8u64 + 8u64) k.group) (modifiers_of k.bits) k.dead;
+    with_keyboard i x p.event { text = k.text, bits = k.bits, group = k.group, dead = p.dead } } else {
+  if code =? 4u64 {
+    let bits = u64_or (u64_or (get32 t 4u64) (get32 t 8u64)) (get32 t 12u64);
+    with_keyboard i x Other { text = k.text, bits = bits, group = get32 t 16u64, dead = k.dead } } else { { event = Other, input = i, window = x } } } } }
+
 val wayland_next : input → wayland_window → fails⟨task_error⟩ →ꜝ wayland_event = fun i x fail {
   let r = receive_message i x.link fail; let t = r.body; let i = r.input; let o = r.object; let code = r.code;
   let reply = fun i m fail { { event = Other, input = send i x.link m fail, window = x } };
   if o =? 1u64 && code =? 0u64 { wrong i.out fail } else {
   if o =? 6u64 { reply i (message 6u64 3u64 (W[get32 t 0u64] :: [])) fail } else {
-  if o =? 8u64 { mouse_event i x code t } else {
-  if o =? 9u64 && code =? 3u64 && get32 t 12u64 =? 1u64 { { event = Key[get32 t 8u64 + 8u64], input = i, window = x } } else {
-  if o =? 11u64 {
-    let i = send i x.link (message 11u64 4u64 (W[get32 t 0u64] :: [])) fail;
+  if 0u64 < o && o =? x.mouse { mouse_event i x code t } else {
+  if 0u64 < o && o =? x.keys { keyboard_event i x code t } else {
+  if o =? 7u64 && code =? 0u64 { take_devices i x (get32 t 0u64) fail } else {
+  if o =? 9u64 {
+    let i = send i x.link (message 9u64 4u64 (W[get32 t 0u64] :: [])) fail;
     { event = Size[{ width = x.width, height = x.height }], input = i, window = x } } else {
-  if o =? 12u64 && code =? 1u64 { { event = Close, input = i, window = x } } else {
-  if o =? 12u64 && code =? 0u64 { { event = Other, input = i, window = asked_size x t } } else {
+  if o =? 10u64 && code =? 1u64 { { event = Close, input = i, window = x } } else {
+  if o =? 10u64 && code =? 0u64 { { event = Other, input = i, window = asked_size x t } } else {
   // the server has finished with this picture
-  if 12u64 < o && code =? 0u64 { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } }
+  if 10u64 < o && code =? 0u64 { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } } }

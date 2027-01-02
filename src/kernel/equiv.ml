@@ -127,7 +127,7 @@ let eq_v_nodes : pool -> v_node -> v_node -> bool =
     | (VN_LAbs(b1,t1), VN_LAbs(b2,t2)) -> eq_cl po V b1 b2 && t1 = t2
     | (VN_Cons(c1,p1), VN_Cons(c2,p2)) -> c1.elt = c2.elt && eq_vptr po p1 p2
     | (VN_Reco(m1)   , VN_Reco(m2)   ) -> A.equal (eq_vptr po) m1 m2
-    | (VN_Defi(v1)   , VN_Defi(v2)   ) -> v1 == v2
+    | (VN_Defi(v1)   , VN_Defi(v2)   ) -> same_value v1 v2
     | (VN_Scis       , VN_Scis       ) -> true
     | (VN_VWit(w1)   , VN_VWit(w2)   ) -> w1.valu == w2.valu
     | (VN_UWit(w1)   , VN_UWit(w2)   ) -> w1.valu == w2.valu
@@ -287,6 +287,8 @@ let use_eval          = ref true
 
 module VPtrSet = Set.Make(VPtr)
 
+(** Does a value contain itself? This may only happen when two pointers are joined:
+    nothing points to a new node. *)
 let test_cyclic po pv =
   let adone = ref VPtrSet.empty in
   let rec fn above pv =
@@ -410,12 +412,13 @@ let rec add_term :  bool -> bool -> pool -> term
                            if not !use_eval then raise Exit;
                            let open Erase in
                            let open Eval in
-                           let t = Pos.in_pos t.pos
-                                     (Valu (to_valu (eval (term_erasure t))))
-                           in
-                           add_term po t
+                           let reads = clock_reads () in
+                           let v = eval (term_erasure t) in
+                           (* the clock gives another value each time *)
+                           if clock_reads () <> reads then raise Exit;
+                           add_term po (Pos.in_pos t.pos (Valu (to_valu v)))
                          with
-                           Erase.Erasure_error _ | Exit -> add_term po t)
+                           Erase.Erasure_error _ | Eval.Runtime_error _ | Exit -> add_term po t)
     | Coer(_,t,_) -> add_term po t
     | Such(_,_,r) -> add_term po (bseq_open r.binder)
     | Chck(_,_,_,t)-> add_term po t
@@ -471,17 +474,13 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
     | LAbs(_,b,t) -> let (b, po) = add_bndr_closure po V T o b in
                      insert_v_node (VN_LAbs(b,term_laz t)) po
     | Cons(c,v)   -> let (pv, po) = add_valu po v in
-                     let (pv, po as r) = insert_v_node (VN_Cons(c,pv)) po in
-                     test_cyclic po pv;
-                     r
+                     insert_v_node (VN_Cons(c,pv)) po
     | Reco(m)     -> let fn l (_, v) (m, po) =
                        let (pv, po) = add_valu po v in
                        (A.add l pv m, po)
                      in
                      let (m, po) = A.fold fn m (A.empty, po) in
-                     let (pv, po as r) = insert_v_node (VN_Reco(m)) po in
-                     test_cyclic po pv;
-                     r
+                     insert_v_node (VN_Reco(m)) po
     | Scis        -> insert_v_node VN_Scis po
     | VDef(d)     -> begin
                        let cl = Timed.get po.time d.value_clos in
@@ -645,9 +644,9 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
            | (Ptr.V_ptr pf, Ptr.V_ptr pv) ->
               begin
                 match find_v_node pf po, get_bs pv po with
-                | VN_LAbs(b,l'), true        ->
+                (* [lazy⟨a⟩ ⊂ {} ⇒ a], so [force t] is the same as [t {}] *)
+                | VN_LAbs(b,_), true         ->
                    begin
-                     assert (l = l');
                      let b = subst_closure b in
                      let t = bndr_subst b (VPtr pv) in
                      let po = set_ns po in

@@ -5,7 +5,7 @@ dir=$(mktemp -d)
 code=0
 for f in "$@"; do
   dune exec -- pml --quiet --recompile "$f" 2> /dev/null \
-    | grep -v '^\[.*\.pml\]$' > "$dir/ref"
+    | grep -v '^\[.*\.pml\] [0-9.]*s$' > "$dir/ref"
   if dune exec -- pml -c "$f" -o "$dir/exe" 2> "$dir/log" \
      && "$dir/exe" > "$dir/out" && cmp "$dir/ref" "$dir/out" \
      && PML_GC=stress "$dir/exe" > "$dir/out" && cmp "$dir/ref" "$dir/out" \

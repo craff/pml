@@ -109,12 +109,13 @@ let runtime_error : type a. string -> a =
 let zero = VCons(Flow.clock "Zero", "Zero", VReco(Flow.Non, A.empty))
 let succ n = VCons(Flow.clock "S", "S", n)
 
-let read_clock =
+(* [clock_reads] is the next number: it changes when the clock is read. *)
+let (read_clock, clock_reads) =
   let clock = ref zero in
-  (fun () ->
+  ((fun () ->
     let r = !clock in
     clock := succ r;
-    r)
+    r), (fun () -> !clock))
 
 (* The node of the construction of a value. *)
 let rec node : e_valu -> Flow.t = function

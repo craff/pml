@@ -93,6 +93,15 @@ let rec qed_failed = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
   | _ -> false
 
+(* Is the origin of the error a relation without unification variables, that is not
+   about the term [u]? *)
+let rec other_relation_failed u = function
+  | Failed_to_prove(Equiv(t,_,v),_)            ->
+     uvars t = [] && uvars v = []
+     && not (eq_expr ~strict:true t u || eq_expr ~strict:true v u)
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> other_relation_failed u e
+  | _                                          -> false
+
 (* Log functions registration. *)
 let log_sub = Log.register 's' (Some "sub") "subtyping informations"
 let log_sub = Log.(log_sub.p)
@@ -147,6 +156,13 @@ type sub_ih =
   | Specific of ordi array    (* being proved for a specific subject only, can
                                  not be applied *)
 
+(* What was introduced since the last [delim]. The rest may only be used if its type is pure:
+   otherwise, a continuation of outside could be called. *)
+type inside =
+  { vars   : (vwit, string) eps list
+  ; stacks : (swit, string) eps list
+  ; fixs   : fix_schema list }
+
 (* Context. *)
 type ctxt  =
   { uvarcount : int ref
@@ -175,11 +191,19 @@ type ctxt  =
   ; callgraph : Scp.t
   ; pretty    : Print.pretty list
   ; totality  : Effect.t
-  (* typing only for the flow graph, see [flow_term] *)
-  ; flow      : flow_ctxt option }
+  ; delim     : inside option
+  (* position of the macro that is being typed *)
+  ; macro     : pos
+  (* [None] for the real typing. It is only set by [flow_term], for the term [t] of
+     [check u for t], after the real typing of [u]: [t] is visited to add its edges,
+     nothing is proved and the result is not used. *)
+  ; flow_only : flow_ctxt option }
 
 and flow_ctxt =
-  { flow_fixs : ((t, v) bndr * prop) list
+  (* the recursive functions with the types used to visit their bodies *)
+  { flow_fixs : ((t, v) bndr * prop) list ref
+  (* recursive calls, treated when the types of their arguments are known *)
+  ; flow_todo : (unit -> unit) list ref
   (* called when a part of the flow is lost *)
   ; flow_lost : unit -> unit }
 
@@ -203,7 +227,9 @@ let empty_ctxt ?(memo=(empty_memo_tbl (), [])) () =
   ; proofs    = make_proofs (snd memo)
   (* Loop and CallCC not allowed at toplevel *)
   ; totality  = Effect.(known[])
-  ; flow      = None }
+  ; delim     = None
+  ; macro     = no_pos
+  ; flow_only = None }
 
 let add_pretty ctx known p =
   if known then ctx else { ctx with pretty = p :: ctx.pretty }
@@ -328,19 +354,40 @@ let print_goal ctx str pos c =
       Format.printf "|- %a\n%!" Print.ex c;
     end
 
+(* Is the first position inside the second one ? *)
+let inside : pos -> pos -> bool = fun p q ->
+  has_pos p && Pacomb.Input.filename p.infos = Pacomb.Input.filename q.infos
+  && q.offset_start <= p.offset_start && p.offset_end <= q.offset_end
+
+(* Inside a macro, we keep the position of its use, except for its arguments. *)
+let in_macro : ctxt -> pos -> ctxt = fun ctx p ->
+  if has_pos p && (not (has_pos ctx.macro) || inside p ctx.macro) then
+    { ctx with macro = p }
+  else ctx
+
 let learn_nobox : ctxt -> valu -> ctxt = fun ctx v ->
   ctx.auto.last := Print.Rela (NoBox v) :: ctx.pretty;
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let (known, equations) = add_nobox v ctx.equations in
   let ctx = add_pretty ctx known (Print.Rela (NoBox v)) in
   { ctx with equations }
 
 let learn : ctxt -> rel -> ctxt = fun ctx c ->
   ctx.auto.last := Print.Rela c :: ctx.pretty;
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let (known, equations) = learn ctx.equations c in
   let ctx = add_pretty ctx known (Print.Rela c) in
   { ctx with equations }
+
+let in_delim : (inside -> inside) -> ctxt -> ctxt = fun f ctx ->
+  { ctx with delim = Option.map f ctx.delim }
+
+let add_var : valu -> ctxt -> ctxt = fun wit -> match wit.elt with
+  | VWit w -> in_delim (fun i -> { i with vars = w :: i.vars })
+  | _      -> fun ctx -> ctx
+
+let outside_delim t c =
+  type_error (E(T,t)) c (Bad_delim (t, "This has an impure type, and comes from outside of the delim"))
 
 (* [t] is a goal of auto, that was not reached because of a contradiction. *)
 let auto_closed ctx name t =
@@ -412,7 +459,7 @@ type any_bndr = Any : ('a,'b) bndr -> any_bndr [@@unboxed]
    It also raises a Contradiction if a value of the wring type
    is in the pool. *)
 let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
-  if ctx.flow <> None then ctx else
+  if ctx.flow_only <> None then ctx else
   let adone = ref [] in
   let rec fn ctx wit a =
     let twit = Pos.none (Valu wit) in
@@ -457,7 +504,7 @@ let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
            adone := (Any f) :: !adone;
            let (bound, ctx) =
              match (Norm.whnf o).elt with
-             | Succ(o) -> (o, ctx)
+             | Succ(o) when Variance.monotone f -> (o, ctx)
              | _       ->
                 (** We know that o is positive and wit in a
                     so we can build an eps < o *)
@@ -518,7 +565,7 @@ let learn_neg_equivalences
            adone := (Any f) :: !adone;
            let (bound, ctx) =
              match (Norm.whnf o).elt with
-             | Succ(o) -> (o, ctx)
+             | Succ(o) when Variance.monotone f -> (o, ctx)
              | _       ->
                 (** We know that o is positive and wit in a
                     so we can build an eps < o *)
@@ -571,8 +618,24 @@ let is_conv : ordi -> bool = fun o ->
   | Conv -> true
   | _    -> false
 
+(** Time for one automatic proof, in seconds, over which there is a warning. *)
+let auto_time = ref 0.1
+
+(** Run a function, and print a warning with its position if it is too slow. *)
+let warn_slow : pos -> (unit -> 'a) -> 'a = fun pos fn ->
+  let start = Sys.time () in
+  let warn () =
+    let time = Sys.time () -. start in
+    if time > !auto_time then
+      wrn_msg "%.1fs for an automatic proof %a" time Pos.print_wrn_pos pos
+  in
+  match fn () with
+  | r           -> warn (); r
+  | exception e -> warn (); raise e
+
 let type_chrono = Chrono.create "typing"
 let sub_chrono = Chrono.create "subtyping"
+let auto_chrono = Chrono.create "auto"
 let check_fix_chrono = Chrono.create "chkfix"
 let check_sub_chrono = Chrono.create "chksub"
 
@@ -661,7 +724,7 @@ let flow_var : ctxt -> prop -> Flow.t -> unit = fun ctx a x ->
     Flow_sub.subtype (flow_ctxt ctx) lost a (Pos.none (Prod(A.empty, x)))
   in
   if x <> Flow.Non then
-  match ctx.flow with
+  match ctx.flow_only with
   | Some f -> fn f.flow_lost ()
   | None   -> flow_later ctx (fn ignore)
 
@@ -671,7 +734,7 @@ let rec subtype =
      we would search again a schema for the same judgment. *)
   let rec subtype : ?induct:bool -> ctxt -> term -> prop -> prop -> sub_proof =
     fun ?(induct=true) ctx t a b ->
-    match ctx.flow with
+    match ctx.flow_only with
     | Some f -> Flow_sub.subtype (flow_ctxt ctx) f.flow_lost a b;
                 (t, a, b, Sub_Equal)
     | None   ->
@@ -829,7 +892,7 @@ let rec subtype =
               let ctx, o' =
                 let o = Norm.whnf o in
                 match o.elt with
-                  Succ o' -> (ctx, o')
+                  Succ o' when Variance.monotone f -> (ctx, o')
                 | _ ->
                    let f o = unroll_FixM s (Pos.none o) f l in
                    let f = raw_binder "o" true 0 (mk_free O) f in
@@ -849,7 +912,7 @@ let rec subtype =
              let ctx, o' =
                let o = Norm.whnf o in
                match o.elt with
-                 Succ o' -> (ctx, o')
+                 Succ o' when Variance.monotone f -> (ctx, o')
                | _ ->
                   let f o = unroll_FixN s (Pos.none o) f l in
                   let f = raw_binder "o" true 0 (mk_free O) f in
@@ -1061,7 +1124,7 @@ let rec subtype =
       | (Univ(s,f)  , _          ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             (* the goals may be a consequence of the instance *)
             let b = rest_goals ctx b in
             let ctx = { ctx with goals = [] } in
@@ -1071,7 +1134,7 @@ let rec subtype =
       | (_          , Exis(s,f)  ) ->
           if t_is_val then (* avoid creating a witness with a unif var *)
             let u = new_uvar ctx s in
-            Flow_abs.add_inst s f u;
+            Flow_data.add_inst s f u;
             Sub_Exis_r(subtype ctx t a (bndr_subst f u.elt))
           else gen_subtype ctx a b
       (* Mu right and Nu Left, infinite case. *)
@@ -1163,7 +1226,8 @@ and auto_branches : ctxt -> prop -> pool -> Auto.blocked -> Auto.branch list opt
     let auto = { ctx.auto with auto = false; closed } in
     (* the memo is for the term of the user *)
     let memo = (empty_memo_tbl (), []) in
-    let ctx = { ctx with equations = po; auto; memo } in
+    (* these terms are not executed: they must have a value *)
+    let ctx = { ctx with equations = po; auto; memo; totality = Effect.bot } in
     let t = unbox (Auto.step_term b (box (Auto.term b)) goal) in
     match type_term ctx t ty with
     | exception (Failed_to_prove _ | Type_error _ as e) when not (is_break e) ->
@@ -1236,6 +1300,16 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
       let t' = p t in
       Auto.log_aut "checking the proof %a" Print.ex t';
       let memo = (empty_memo_tbl (), []) in
+      (* only [t] is executed: the terms that are added must have a value. A proof that was saved may
+         have been found for other types. *)
+      if not Effect.(know_sub ctx.totality []) then
+        begin
+          let st = UTimed.Time.save () in
+          let goal = none (Goal(T, "auto", Auto (fun _ _ _ -> ()))) in
+          ignore (type_term { ctx with auto; memo; totality = Effect.bot } (p goal) ty);
+          UTimed.Time.rollback st
+        end;
+      let memo = (empty_memo_tbl (), []) in
       let r =
         try type_term { ctx with auto; memo } t' ty
         with Failed_to_prove _ as e -> type_error (E(T,t)) ty e
@@ -1282,20 +1356,23 @@ and auto_prove : ctxt -> exn -> term -> prop -> typ_proof  =
          let r = check p in
          used l; add_proof ctx.proofs goal (Proof(l,p)); r
     in
-    match find_proof ctx.proofs goal, clvl, tlvl with
-    | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
-       used (c',t'); add_proof ctx.proofs goal r; failed ()
-    | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
-       begin
-         match check p with
-         | res -> used l; add_proof ctx.proofs goal r; res
-         | exception e when not (is_break e) -> new_proof ()
-       end
-    | _ -> new_proof ()
+    let prove () =
+      match find_proof ctx.proofs goal, clvl, tlvl with
+      | Some (Failed(c,t) as r), Some c', Some t' when c >= c' && t >= t' ->
+         used (c',t'); add_proof ctx.proofs goal r; failed ()
+      | Some (Proof((c,t as l),p) as r), Some c', Some t' when c <= c' && t <= t' ->
+         begin
+           match check p with
+           | res -> used l; add_proof ctx.proofs goal r; res
+           | exception e when not (is_break e) -> new_proof ()
+         end
+      | _ -> new_proof ()
+    in
+    if doing then prove () else warn_slow t.pos (Chrono.add_time auto_chrono prove)
 
 and gen_subtype : ctxt -> prop -> prop -> sub_rule =
   fun ctx a b ->
-    match ctx.flow with
+    match ctx.flow_only with
     | Some f -> Flow_sub.subtype (flow_ctxt ctx) f.flow_lost a b; Sub_Equal
     | None   ->
     let ctx = local_concls ctx in
@@ -1425,6 +1502,8 @@ and is_instance : ctxt -> bool -> prop -> prop
     let (b1, po) = leq_expr ctx.equations ctx.positives b0 b in
     b1 && fst (leq_expr po ctx.positives a a0) && same_sizes k spe = same
   in
+  (* [leq_expr] goes back to this time: we must not save a later one. *)
+  Timed.Time.rollback ctx.equations.time;
   UTimed.pure_apply test ()
 
 and check_sub : ctxt -> term -> prop -> prop -> check_sub = fun ctx t a b ->
@@ -1556,6 +1635,9 @@ and check_fix
          try
            (* An induction hypothesis has been found. *)
            let spe = elim_fix_schema ctx ih in
+           (match ctx.delim with
+            | Some i when not (List.memq ih i.fixs || Pure.pure (snd spe.fspe_judge)) -> outside_delim t c
+            | _                                                                       -> ());
            log_typ "an induction hypothesis has been found, trying";
            log_typ "   %a\n < %a" Print.ex (snd spe.fspe_judge) Print.ex c;
            let prf =
@@ -1589,6 +1671,7 @@ and check_fix
       (* Recording of the new induction hypothesis. *)
       log_typ "the schema has %i arguments" (Array.length os);
       let ctx = { ctx with fix_ihs = Buckets.add b sch ctx.fix_ihs } in
+      let ctx = in_delim (fun i -> { i with fixs = sch :: i.fixs }) ctx in
       (* Instantiation of the schema. *)
       let (spe, ctx) = inst_fix_schema ctx sch os in
       let ctx = {ctx with top_ih = (sch.fsch_index, spe.fspe_param)} in
@@ -1608,8 +1691,7 @@ and get_relat  : ordi array -> (int * int) list =
       let rec gn o = match (Norm.whnf o).elt with
         | OWMu{valu={contents = (o',_,_)}}
         | OWNu{valu={contents = (o',_,_)}}
-        | OSch(_,Some o',_)
-        | Succ(o') ->
+        | OSch(_,Some o',_) ->
            (try hn (Array.length os - 1) o' with Not_found -> gn o')
         | _ -> ()
       and hn j o' =
@@ -1787,6 +1869,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
     match v.elt with
     (* Higher-order application. *)
     | HApp(_,_,_) ->
+       let ctx = in_macro ctx v.pos in
        let (_, _, r) = type_valu ctx (Norm.whnf v) c in r
     (* λ-abstraction. *)
     | LAbs(ao,f,l)  ->
@@ -1805,7 +1888,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
            let tot = Effect.create () in
            if l <> NoLz then ignore (Effect.absent CallCC tot);
            if l = Parallel then ignore (Effect.absent Loop tot);
-           let ctx = { ctx with ctx_names; totality = tot } in
+           let ctx = add_var wit { ctx with ctx_names; totality = tot } in
            (* learn now than witness exists: is there are no witness,
               any term is ok! *)
            let ctx = learn_nobox ctx wit in
@@ -1895,7 +1978,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
        begin
          try
            let _ = learn_neg_equivalences ctx v None c in
-           if ctx.flow <> None then raise Contradiction;
+           if ctx.flow_only <> None then raise Contradiction;
            raise Reachable
          with Contradiction -> Typ_Cont
        end
@@ -1939,7 +2022,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
               Typ_Cont
        end
     (* Subtyping judgement *)
-    | Chck(_,_,_,w) when ctx.flow <> None ->
+    | Chck(_,_,_,w) when ctx.flow_only <> None ->
        let (_,_,r) = type_valu ctx w c in r
     | Chck(_,v,a,w) ->
        let (ctx,p) = check_sub_proof ctx v a in
@@ -1947,6 +2030,9 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
     (* Witness. *)
     | VWit(w)     ->
         let (_,a,_) = !(w.valu) in
+        (match ctx.delim with
+         | Some i when not (List.memq w i.vars || Pure.pure a) -> outside_delim t c
+         | _                                                   -> ());
         let p = subtype ctx t a c in
         Typ_VWit(p)
     (* Definition. *)
@@ -2077,8 +2163,10 @@ and close_body ctx f = match f.elt with
 and warn_unreachable ctx t =
   if not (is_scis t) && not ctx.auto.doing then
     begin
-      if has_pos t.pos then
-        wrn_msg "unreachable code %a" Pos.print_wrn_pos t.pos
+      let p = ctx.macro in
+      let p = if has_pos p && not (inside t.pos p) then p else t.pos in
+      if has_pos p then
+        wrn_msg "unreachable code %a" Pos.print_wrn_pos p
       else
         wrn_msg "unreachable code..."
 
@@ -2094,6 +2182,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     match t.elt with
     (* Higher-order application. *)
     | HApp(_,_,_) ->
+        let ctx = in_macro ctx t.pos in
         let (_,_,r) = type_term ctx (Norm.whnf t) c in r
     (* Value. *)
     | Valu(v)     ->
@@ -2132,6 +2221,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;
+                     (* less is known: [auto] would fail again, and the time would
+                        be exponential in the number of arguments *)
+                     let ctx = if other_relation_failed u e then
+                                 { ctx with auto = { ctx.auto with auto = false } }
+                               else ctx in
                      try check_f ctx false a0 with
                      | Contradiction as e                      -> raise e
                      | e' when not (chk_exc e' || is_break e') ->
@@ -2191,15 +2285,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          | _         -> (c, ctx)
        in
        let (c, ctx) = break_univ ctx c in
-       begin match ctx.flow with
+       begin match ctx.flow_only with
        | Some f ->
-          let fixs = f.flow_fixs in
-          begin match List.find_opt (fun (b',_) -> eq_bndr T b b') fixs with
-          | Some(_,a) -> ignore (subtype ctx t a c)
-          | None      ->
-             let ctx = { ctx with flow = Some { f with flow_fixs = (b,c)::fixs }} in
-             ignore (type_valu ctx (bndr_subst b t.elt) c)
-          end; Typ_Cont
+          flow_fix ctx f t b c; Typ_Cont
        | None   ->
        let p =
          Chrono.add_time check_fix_chrono (check_fix ctx t b) c ()
@@ -2208,8 +2296,14 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        end
     (* μ-abstraction. *)
     | MAbs(b)     ->
+       if not Effect.(present CallCC ctx.totality) then
+         type_error (E(T,t)) c (Illegal_effect CallCC);
        let (eps, ctx_names) = swit ctx.ctx_names b c in
        let ctx = { ctx with ctx_names } in
+       let ctx = match eps.elt with
+         | SWit w -> in_delim (fun i -> { i with stacks = w :: i.stacks }) ctx
+         | _      -> ctx
+       in
        let t = bndr_subst b eps.elt in
        let p = type_term ctx t c in
        Typ_Mu(p)
@@ -2248,7 +2342,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
          let vd = vdot v d in
          let a0 = Pos.none (Memb(vd, a)) in (* type for witness only *)
          let (wit, ctx_names) = vwit ctx.ctx_names f a0 c in
-         let ctx = { ctx with ctx_names } in
+         let ctx = add_var wit { ctx with ctx_names } in
          let ctx = add_path (Ca d) ctx in
          let t = bndr_subst f wit.elt in
          (try
@@ -2300,13 +2394,14 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
         let p = type_term ctx t c in
         Typ_TSuch(p)
     (* Subtyping judgement *)
-    | Chck(_,_,_,t) when ctx.flow <> None ->
+    | Chck(_,_,_,t) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Chck(_,v,p,t) ->
        let (ctx,p) = check_sub_proof ctx v p in
        Typ_Chck(p, type_term ctx t c)
     (* Definition. *)
     | HDef(_,d)   ->
+       let ctx = in_macro ctx t.pos in
        let (_,_,r) = type_term ctx d.expr_def c in r
     (* Goal. *)
     | Goal(_,str,NoCB) ->
@@ -2319,14 +2414,15 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
     | Goal(_,_,_) -> assert false
     (* Printing. *)
     | Prnt(_)     ->
-       let a = unbox (strict_prod no_pos Flow.Non A.empty) in
+       let a = unbox strict_unit in
        let p = gen_subtype ctx a c in
        Typ_Prnt(t, a, c, p)
     (* Replacement. *)
-    | Repl(t,_) when ctx.flow <> None ->
+    | Repl(t,_) when ctx.flow_only <> None ->
        let (_,_,r) = type_term ctx t c in r
     | Repl(t,u) ->
-        let p1 = type_term ctx u (Pos.none (Memb(t,c))) in
+        (* the type of [u] says nothing about [t] if [u] loops or uses a continuation *)
+        let p1 = type_term { ctx with totality = Effect.bot } u (Pos.none (Memb(t,c))) in
         flow_later ctx (fun () -> flow_term ctx t c);
         Typ_Repl(p1)
     | Delm(u)     ->
@@ -2337,9 +2433,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
              Effect.log_eff "pure";
              let tot1 = Effect.create () in
              assert (Effect.sub ~except:[CallCC] tot1 ctx.totality);
-             if ctx.flow = None && not (Effect.absent CallCC ctx.totality) then
+             if ctx.flow_only = None && not (Effect.absent CallCC ctx.totality) then
                raise (Bad_delim (t,"Useless delim"));
-             { ctx with totality = tot1 }
+             (* the subtypings given by the user may give an impure type *)
+             let sub_ihs = List.filter (fun (_,k) -> k <> Manual) ctx.sub_ihs in
+             { ctx with totality = tot1; sub_ihs; delim = Some { vars = []; stacks = []; fixs = [] } }
            end
          else raise (Bad_delim (t, "Delim requires pure type"));
        in
@@ -2367,10 +2465,9 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             let time = List.fold_left (fun t v -> Timed.set t  v.value_clos b)
                          st vs;
             in
-            let equations =
-              if b then ctx.equations else reinsert_vdef vs ctx.equations
-            in
-            ({ ctx with equations = { equations with time } },
+            let equations = { ctx.equations with time } in
+            let equations = if b then equations else reinsert_vdef vs equations in
+            ({ ctx with equations },
              fun () -> Timed.Time.rollback st);
        in
        (try
@@ -2396,21 +2493,60 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                        -> UTimed.Time.rollback st; auto_prove ctx e t c
   | e                  -> type_error (E(T,t)) c e
 
+(* A recursive call uses the type of a previous visit of the body, or the body is
+   visited again if none of them is compatible with the type of the call. *)
+and flow_fix : ctxt -> flow_ctxt -> term -> (t, v) bndr -> prop -> unit =
+  fun ctx f t b c ->
+  let types () =
+    List.rev (List.filter_map (fun (b',a) ->
+                  if eq_bndr T b b' then Some a else None) !(f.flow_fixs))
+  in
+  let visit () =
+    let known = types () in
+    if not (List.exists (UTimed.pure_test (fun a -> eq_expr a c)) known) then
+      if List.length known > !Flow.limit then f.flow_lost () else
+      begin
+        UTimed.(f.flow_fixs := (b,c) :: !(f.flow_fixs));
+        ignore (type_valu ctx (bndr_subst b t.elt) c)
+      end
+  in
+  let rec call = function
+    | []   -> visit ()
+    | a::l ->
+       let st = UTimed.Time.save () in
+       let (now, failed) = (ref true, ref false) in
+       let clash () = if !now then failed := true else visit () in
+       Flow_sub.subtype ~clash (flow_ctxt ctx) f.flow_lost a c;
+       now := false;
+       if !failed then (UTimed.Time.rollback st; call l)
+  in
+  match types () with
+  | []                                                      -> visit ()
+  | a::_ when (match a.elt with Univ _ -> true | _ -> false) -> call (types ())
+  | _  -> UTimed.(f.flow_todo := (fun () -> call (types ())) :: !(f.flow_todo))
+
 (* Type a term only for the flow graph: [t] is evaluated, but another term equal
    to [t] is used to prove that it has type [c]. *)
 and flow_term : ctxt -> term -> prop -> unit = fun ctx t c ->
   let first = ref true in
   let flow_lost () =
+    Flow_data.add_lost (Flow.loc t.pos);
     if !first && !Flow.check then
       wrn_msg "flow: part of the flow is unknown at %a" print_wrn_pos t.pos;
     first := false
   in
-  let ctx = { ctx with flow = Some { flow_fixs = []; flow_lost }
+  let flow_todo = ref [] in
+  let ctx = { ctx with flow_only = Some { flow_fixs = ref []; flow_todo; flow_lost }
                      ; equations = empty_pool ()
                      ; totality = Effect.create ()
+                     ; delim = None
                      ; memo = (empty_memo_tbl (), []) } in
   let st = UTimed.Time.save () in
-  try ignore (type_term ctx t c) with
+  let rec run () = match !flow_todo with
+    | []   -> ()
+    | f::l -> UTimed.(flow_todo := l); f (); run ()
+  in
+  try ignore (type_term ctx t c); run () with
   | e when is_break e -> raise e
   | _                 -> UTimed.Time.rollback st; flow_lost ()
 
@@ -2425,6 +2561,9 @@ and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
         let (_, _, r) = type_stac ctx (Norm.whnf s) c in r
     | SWit(w)   ->
         let (_,a) = !(w.valu) in
+        (match ctx.delim with
+         | Some i when not (List.memq w i.stacks) -> outside_delim (none (Name(s, none (Valu(none Scis))))) c
+         | _                                      -> ());
         Stk_SWit(gen_subtype ctx c a)
     (* Definition. *)
     | HDef(_,d)   ->
@@ -2452,8 +2591,8 @@ and type_stac : ctxt -> stac -> prop -> stk_proof = fun ctx s c ->
   | Failed_to_prove _ as e -> raise e
   | e                      -> type_error (E(S,s)) c e
 
-let flow_solve : unit -> unit = fun () ->
-  Log.without Flow_sub.solve (flow_ctxt (empty_ctxt ()))
+let flow_apply_csts : unit -> unit = fun () ->
+  Log.without Flow_sub.apply_csts (flow_ctxt (empty_ctxt ()))
 
 exception Unif_variables
 

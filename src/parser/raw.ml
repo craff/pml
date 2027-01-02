@@ -428,10 +428,9 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
          in
          infer_args es ss;
          leq sx s
-    | (EInfx(t,_)   , ST       )
     | (EInfx(t,_)   , SP       ) -> infer vars t _st
     | (EInfx _      , SUni(r)  ) -> sort_uvar_set r _st; infer vars e s
-    | (EInfx _      , _        ) -> sort_clash e s
+    | (EInfx(t,_)   , _        ) -> infer vars t s
     | (EHOFn(x,k,f) , SFun(a,b)) -> leq a k;
                                     let vars = M.add x.elt (x.pos, k) vars in
                                     infer vars f b
@@ -547,17 +546,17 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
                   Time.rollback tm; infer vars v _st; r := `T
               end
         end
-    | (ECons(_,vo)  , SUni(r)  ) ->
+    | (ECons(_,vo)  , SUni(_)  ) ->
         begin
           match vo with
-          | None       -> sort_uvar_set r _sv
+          | None       -> leq _sv s
           | Some (v,f) ->
               begin
                 let tm = Time.save () in
-                try infer vars v _sv; f := `V; sort_uvar_set r _sv
+                try infer vars v _sv; f := `V; leq _sv s
                 with Sort_clash(_,_) ->
                   Time.rollback tm;
-                  infer vars v _st; f := `T; sort_uvar_set r _st
+                  infer vars v _st; f := `T; leq _st s
               end
         end
     | (ECons(_,_)   , _        ) -> sort_clash e s
@@ -573,7 +572,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
             infer vars v _st; r := `T
         in
         List.iter fn l
-    | (EReco(l)     , SUni(r)  ) ->
+    | (EReco(l)     , SUni(_)  ) ->
         let fn s (_,v,r) =
           let tm = Time.save () in
           try infer vars v _sv; r := `V; s
@@ -581,8 +580,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
             Time.rollback tm;
             infer vars v _st; r := `T; _st
         in
-        let s = List.fold_left fn _sv l in
-        sort_uvar_set r s
+        leq (List.fold_left fn _sv l) s
     | (EReco(_)     , _        ) -> sort_clash e s
     | ((EScis|EOper _|ENumb _), (SV _|ST)) -> ()
     | ((EScis|EOper _|ENumb _), SUni(r)  ) -> sort_uvar_set r _sv; infer vars e s
@@ -850,10 +848,10 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
           sort_filter sb (unsugar env vars f b)
         in
         Box(F(sa,sb), hfun e.pos sa sb x fn)
-    | (EInfx(t,_)   , ST       ) -> unsugar env vars t _st
     | (EInfx(t,_)   , SP       ) ->
        let t = to_term (unsugar env vars t _st) in
        Box(P, eq_true e.pos t)
+    | (EInfx(t,_)   , _        ) -> unsugar env vars t s
     (* Propositions. *)
     | (EFunc(t,a,b,l), SP      ) ->
         let a = unsugar env vars a s in
@@ -1246,6 +1244,7 @@ type toplevel =
   | Include  of string
   | Def_list of toplevel list
   | Glbl_set of set_param
+  | Warning  of strloc * toplevel (** with a warning that contains this text *)
   | Infix    of string * infix
   | Clos_def of bool * strloc list
 
@@ -1302,7 +1301,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
       | EHOAp(e,sx,es) ->
          List.iter (fun e -> fn e [] bounded) es;
          fn e (es @ stack) bounded
-      | EInfx _ -> ()
+      | EInfx(t,_) -> fn t stack bounded
       | EHOFn(x,k,f) -> if x.elt <> id then fn f stack (x.elt::bounded)
       | EFunc(_,a,b,_) -> fn a stack bounded; fn b stack bounded
       | ESubt(a,b) -> fn a stack bounded; fn b stack bounded
@@ -1429,7 +1428,7 @@ let gen_type_def : pos -> [`Non | `Rec | `CoRec] -> strloc
   let lift e =
     let ch_args = filter_args id.elt args e in
     let e = if List.length ch_args <> List.length args then
-              let s1 = new_sort_uvar None in
+              let s1 = List.fold_right (fun (_,k) s -> none (SFun(k,s))) args _sp in
               let s2 = new_sort_uvar None in
               let s3 = new_sort_uvar None in
               none (EHOAp(none (EHOFn(id,s1,e)),s2,

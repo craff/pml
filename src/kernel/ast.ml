@@ -678,11 +678,11 @@ let x_proj : pos -> t ex loc -> strloc -> t ex loc = fun p t l ->
   | _      -> unbox (t_proj p (box t) [p,l])
 
 (** Syntactic sugar to build redexes *)
-let rec redexes : pos -> (vvar * tbox) list -> tbox -> tbox =
-  fun pos l t -> match l with
+let rec redexes : (pos * vvar * tbox) list -> tbox -> tbox =
+  fun l t -> match l with
   | [] -> t
-  | (v,t0)::l ->
-     redexes pos l
+  | (pos,v,t0)::l ->
+     redexes l
        (appl pos NoLz (valu pos (lvabs pos NoLz None v t)) t0)
 
 (** Syntactic sugar for strict product type. *)
@@ -749,6 +749,7 @@ let ac_right a v =
 let fun_name : t ex loc -> string = fun t ->
   match t.elt with
   | Valu({elt = VDef(d); _}) -> d.value_name.elt
+  | Valu({elt = LAbs _; _})  -> "λ"
   | _                        -> ""
 
 let rec is_scis : type a. a ex loc -> bool =

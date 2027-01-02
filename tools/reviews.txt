@@ -145,3 +145,4 @@
 278 | look | `writes` in `lib/control.pml`, `use_shortcut` in `lib/app.pml`, `undo_law` in `lib/edit.pml`.
 279 | look | `shine` in `lib/scene.pml`, and the layers in `lib/card.h`.
 280 | look | `fixpoint` in `src/compiler/compile.ml`: it goes down instead of up.
+281 | ok | noms des appels dans les arguments des lemmes ; lib vérifiée en 232 s au lieu de 371 s

@@ -225,6 +225,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 217 | [#278](https://github.com/craff/pml/pull/278) | 👀 look first | lib: clipboard, undo and Tab | `lib/editor` (#277) | +486 −85 |
 | 218 | [#279](https://github.com/craff/pml/pull/279) | 👀 look first | lib: transparent objects | `lib/clipboard` (#278) | +162 −54 |
 | 219 | [#280](https://github.com/craff/pml/pull/280) | 👀 look first | compiler: faster live analysis and links of arrays | `lib/transparent` (#279) | +8 −7 |
+| 220 | [#281](https://github.com/craff/pml/pull/281) | ✅ merge | A proof knows the calls in the arguments of its lemmas | `compiler/array-links` (#280) | +78 −45 |
 
 ## Reviews
 
@@ -362,6 +363,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#278** 👀 look first: `writes` in `lib/control.pml`, `use_shortcut` in `lib/app.pml`, `undo_law` in `lib/edit.pml`.
 - **#279** 👀 look first: `shine` in `lib/scene.pml`, and the layers in `lib/card.h`.
 - **#280** 👀 look first: `fixpoint` in `src/compiler/compile.ml`: it goes down instead of up.
+- **#281** ✅ merge: noms des appels dans les arguments des lemmes ; lib vérifiée en 232 s au lieu de 371 s
 
 ## Branches to delete
 

@@ -56,7 +56,8 @@ type point =
   ; mutable late   : why M.t
   ; mutable others : S.t
   ; mutable name   : bool (** a variable of a function: another name for a value *)
-  ; mutable shared : string option (** we know nothing, for this reason *) }
+  ; mutable shared : string option (** we know nothing, for this reason *)
+  ; mutable round  : int           (** last round of [propagate] where [late], [others], [shared] or [shape] changed *) }
 
 and origin =
   { parent : point
@@ -204,7 +205,7 @@ let collect : info -> calls -> (Flow.t -> (Flow.t * int * string) option -> bloc
   let point () =
     let p = { uses = []; next = []; inside = []; born = tick (); origin = None; shape = Nothing
             ; now = S.empty; later = S.empty; kept = S.empty
-            ; late = M.empty; others = S.empty; name = false; shared = None } in
+            ; late = M.empty; others = S.empty; name = false; shared = None; round = 0 } in
     points := p :: !points; p
   in
   let share p why =
@@ -656,16 +657,16 @@ let propagate : point list -> unit = fun points ->
           (q.later <- S.add thread q.later; changed := true)) p.inside
   in
   while !changed do changed := false; List.iter backward points done;
+  let round = ref 0 in
   let give q late others shared shape =
-    let late = if q.name then late else M.fold (fun l -> M.add (whole l)) late M.empty in
-    let late = union_why q.late late and others = S.union q.others (keep_parts q others) in
-    let shape = join q.shape shape in
-    if M.cardinal late > M.cardinal q.late || not (S.equal others q.others)
-       || shape <> q.shape || (q.shared = None && shared <> None) then
+    let others = keep_parts q others and shape = join q.shape shape in
+    let known l _ = M.mem (if q.name then l else whole l) q.late in
+    if not (M.for_all known late && S.subset others q.others) || shape <> q.shape || (q.shared = None && shared <> None) then
       begin
-        q.late <- late; q.others <- others; q.shape <- shape;
+        let late = if q.name then late else M.fold (fun l -> M.add (whole l)) late M.empty in
+        q.late <- union_why q.late late; q.others <- S.union q.others others; q.shape <- shape;
         if q.shared = None then q.shared <- shared;
-        changed := true
+        q.round <- !round; changed := true
       end
   in
   let forward p =
@@ -703,8 +704,11 @@ let propagate : point list -> unit = fun points ->
     in
     List.iter fn p.uses
   in
+  (* what [forward] gives only depends on the point, and on the variable that has it as a field *)
+  let rec recent p = p.round >= !round - 1 || (match p.origin with None -> false | Some o -> recent o.parent) in
+  List.iter (fun p -> p.round <- 0) points;
   changed := true;
-  while !changed do changed := false; List.iter forward points done
+  while !changed do incr round; changed := false; List.iter (fun p -> if recent p then forward p) points done
 
 (** {5 Choice of the old records} *)
 

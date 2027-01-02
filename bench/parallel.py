@@ -87,9 +87,10 @@ def trace(n, w):
     GC, M: major GC, whose thread is -1."""
     name = os.path.join(tmp.name, "trace")
     run(exes[n], w, PML_TRACE=name)
-    events = sorted((float(t), int(i), k) for t, i, k in map(str.split, open(name)))
+    events = sorted((float(t), int(i), k) for t, i, k in (l.split()[:3] for l in open(name)))
     start, opened, result = events[0][0], {}, []
     for t, i, k in events:
+        if k == "C": continue                # the tasks: see bench/trace.py
         key = i, {"T": "R"}.get(k.upper(), k.upper())
         if k.isupper(): opened[key] = t - start
         elif key in opened: result.append((*key, opened.pop(key), t - start))

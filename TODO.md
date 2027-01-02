@@ -218,7 +218,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] PMLSurf: the language of the scenes, its proof (`text_law`, `file_law`), curves, points, segments, axes, time, and the interface.
 - [x] PMLSurf: to read and write the scene, and to change the colors without the text; a perspective, and points and segments with a size in pixels (#271).
 - [x] PMLSurf: sizes changed without the text, smooth lines (#274), and a question before a file is overwritten.
-- [ ] PMLSurf: transparency.
+- [x] Transparent objects in the scenes, by layers (#279), and the property `opacity` of PMLSurf.
+- [ ] PMLSurf: the curves on a transparent surface should stay opaque.
 - [x] The analyses of the compiler (#272): PML took 195 s for PMLSurf, and takes 49 s. The code is the same.
 - [ ] PMLSurf still takes about 90 s to compile, half of it for LLVM. What was measured: the copies of the recursive functions are 20 % of the code but only 6 s,
       and they make some programs twice as fast, so they stay. What remains: fewer mixed representations (a read of such a field is 90 lines of LLVM),

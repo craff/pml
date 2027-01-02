@@ -475,7 +475,7 @@ AI: can we show it?
   times slower. A beginner has no way to know it.
 
 **Proposed, for the automatic proof**
-- The kernel gives a name to the arguments that are not values, when their type says that they are total (TODO, 2).
+- The kernel gives a name to the arguments that are not values, when their type says that they are total (done, #281: the library is checked in 232 s instead of 371 s).
 - When a proof fails, the message says which terms were not looked at, and why: "`f x` is not a value: give it a name
   with `let`".
 - When a proof succeeds slowly, the warning gives the equation that was missing.

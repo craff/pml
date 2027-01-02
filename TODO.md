@@ -108,7 +108,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Letters of any size from fonts TrueType (#252), Unicode (#254), keyboards (#255).
 - [x] First objects of an interface, with the proof of the effect of a button (#253), and a field of text (#255).
 - [ ] The other objects of an interface, on the four systems at each step (tabs, menus, a border that moves and a text
-      with colors are done, #275 and #277): trackball, tables, trees, rich text.
+      with colors are done, #275 and #277, trees and tables, #282): trackball, rich text, the arrows of the keyboard in trees and tables.
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
 - [x] Clipboard, undo, and Tab from a text to the next one (#278).
 - [ ] Repeated keys on Wayland, accents on macOS, title and border of the window with GNOME.

@@ -425,8 +425,8 @@ and [@cache] prop_full =
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
   ; _primitive_ langle (id::lid) rangle
       => in_pos _pos (EMach(id.elt))
-  ; _primitive_ langle (id::lid) ',' (a::prop) rangle
-      => in_pos _pos (EArra(id.elt,a))
+  ; _primitive_ langle (id::lid) ',' (i::prop) ',' (a::prop) rangle
+      => (if id.elt <> "array" then Lex.give_up (); in_pos _pos (EArra(i,a)))
   ; _parallel_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC;Loop] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))

@@ -8,6 +8,8 @@ include lib.nat_proofs
 val nat_leq_trans : ∀a b c∈nat, a ≤ b ⇒ b ≤ c ⇒ a ≤ c = leq_trans
 val nat_leq_anti : ∀a b∈nat, a ≤ b ⇒ b ≤ a ⇒ a ≡ b = leq_anti
 val nat_add_assoc : ∀m n p∈nat, m + (n + p) ≡ (m + n) + p = add_assoc
+val nat_add_comm : ∀m n∈nat, m + n ≡ n + m = add_comm
+val nat_leq_add : ∀a1 b1 a2 b2∈nat, a1 ≤ a2 ⇒ b1 ≤ b2 ⇒ a1 + b1 ≤ a2 + b2 = leq_add
 
 include lib.uint64
 include lib.uint64_proofs
@@ -215,3 +217,69 @@ val next_index : ∀i hi∈uint64, i < hi ⇒
     use add_sub (n - 1u64) (i + 1u64); use sub_lt n 1u64 {} {};
     use lt_not_leq64 i hi {}; use next_leq i hi {} {}; qed
   }
+
+// A distance that is smaller than the one between two integers.
+val shift_leq : ∀x y d∈uint64, x ≤ y ⇒ d ≤ y - x ⇒ (x ≤ x + d && x + d ≤ y) =
+  fun x y d h1 h2 {
+    let n = y - x;
+    use sub_add y x; use add_comm x n;
+    use add_no_carry x d n {} {}; use add_nat x n {};
+    use leq_add_l (to_nat d) (to_nat x); use nat_add_comm (to_nat d) (to_nat x);
+    use leq_nat x (x + d); use leq_nat (x + d) y; use leq_nat d n;
+    use leq_refl (to_nat x); use nat_leq_add (to_nat x) (to_nat d) (to_nat x) (to_nat n) {} {};
+    qed
+  }
+
+//// Remainder of small numbers //////////////////////////////////////////////
+
+val nat_leq_lt_trans : ∀m n p∈nat, m ≤ₙ n ⇒ n <ₙ p ⇒ m <ₙ p =
+  fun m n p h1 h2 {
+    use compare_trans m n p;
+    case compare n p {
+      Ls → case compare m n { Ls → case compare m p { Ls → qed | Eq → ✂ | Gr → ✂ }
+                            | Eq → case compare m p { Ls → qed | Eq → ✂ | Gr → ✂ }
+                            | Gr → ✂ }
+      Eq → ✂ | Gr → ✂ }
+  }
+val leq_lt_trans64 : ∀x y z∈uint64, x ≤ y ⇒ y < z ⇒ x < z =
+  fun x y z h1 h2 {
+    use leq_nat x y; use lt_nat y z; use lt_nat x z;
+    use nat_leq_lt_trans (to_nat x) (to_nat y) (to_nat z) {} {}; qed
+  }
+
+val leq_add3 : ∀m p r∈nat, m ≤ₙ (m +ₙ p) +ₙ r =
+  fun m p r {
+    use nat_add_assoc m p r; let n = p +ₙ r;
+    use nat_add_comm m n; use leq_add_l n m; qed }
+val succ_mul : ∀q m∈nat, S[q] *ₙ m ≡ m +ₙ q *ₙ m = fun q m { qed }
+val lt_leq_absurd : ∀a, ∀m n∈nat, m <ₙ n ⇒ n ≤ₙ m ⇒ a =
+  fun m n h1 h2 { use lt_not_leq m n {}; ✂ }
+
+val nat_mod_small : ∀q m r∈nat, q *ₙ m +ₙ r <ₙ m ⇒ r ≡ q *ₙ m +ₙ r =
+  fun q m r h {
+    case q {
+      Zero → qed
+      S[q] → let p = q *ₙ m;
+             use succ_mul q m; use leq_add3 m p r;
+             lt_leq_absurd (S[q] *ₙ m +ₙ r) m {} {}
+    }
+  }
+val mod_small : ∀x∈uint64, ∀y∈pos64, x < y ⇒ x % y ≡ x =
+  fun x y h {
+    use div_mod_nat x y; use lt_nat x y;
+    use nat_mod_small (to_nat (x / y)) (to_nat y) (to_nat (x % y)) {};
+    use to_nat_inj (x % y) x {}; qed
+  }
+
+val nat_not_leq_lt : ∀m n∈nat, (n ≤ₙ m) ≡ false ⇒ m <ₙ n =
+  fun m n h {
+    use compare_sym m n;
+    case compare m n { Ls → qed
+      | Eq → ✂
+      | Gr → case compare n m { Ls → ✂ | Eq → ✂ | Gr → ✂ } }
+  }
+val not_leq_lt : ∀x y∈uint64, (y ≤ x) ≡ false ⇒ x < y =
+  fun x y h { use leq_nat y x; use lt_nat x y; use nat_not_leq_lt (to_nat x) (to_nat y) {}; qed }
+
+val sub_self : ∀x∈uint64, x - x ≡ 0u64 =
+  fun x { use add_zero x; use add_comm x 0u64; use add_sub 0u64 x; qed }

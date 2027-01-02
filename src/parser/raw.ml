@@ -235,7 +235,7 @@ and raw_ex' =
   | ESucc of raw_ex * int
   | EClck of raw_ex
   | EMach of string (** primitive type *)
-  | EArra of string * raw_ex
+  | EArra of raw_ex * raw_ex
   | EArry of Prim.kind * int64 * (raw_ex * flag) list
   | EOper of string (** primitive operation, as a function *)
   | ENumb of Prim.kind * int64
@@ -298,7 +298,7 @@ let print_raw_expr : Format.formatter -> raw_ex -> unit = fun ch e ->
     | EHint(h,u)    -> fprintf ch "EHint(%a,%a)" Print.lhint h.elt print u
     | EClck(v)      -> fprintf ch "EClck(%a)" print v
     | EMach(s)      -> fprintf ch "EMach(%s)" s
-    | EArra(s,a)    -> fprintf ch "EArra(%s,%a)" s print a
+    | EArra(i,a)    -> fprintf ch "EArra(%a,%a)" print i print a
     | EArry(_,_,l)  -> fprintf ch "EArry([%a])" (print_list print "; ") (List.map fst l)
     | EOper(s)      -> fprintf ch "EOper(%s)" s
     | ENumb(k,n)    -> fprintf ch "ENumb(%a)" (fun ch -> Prim.print_numb ch k) n
@@ -585,7 +585,7 @@ let infer_sorts : raw_ex -> raw_sort -> unit = fun e s ->
     | ((EScis|EOper _|ENumb _), (SV _|ST)) -> ()
     | ((EScis|EOper _|ENumb _), SUni(r)  ) -> sort_uvar_set r _sv; infer vars e s
     | ((EScis|EOper _|ENumb _), _        ) -> sort_clash e s
-    | (EArra(_,a)   , SP       ) -> infer vars a _sp
+    | (EArra(i,a)   , SP       ) -> infer vars i _sp; infer vars a _sp
     | (EArra(_)     , SUni(r)  ) -> sort_uvar_set r _sp; infer vars e s
     | (EArra(_)     , _        ) -> sort_clash e s
     | (EArry(_,_,l) , SV _     ) ->
@@ -861,11 +861,9 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
         let a = unsugar env vars a s in
         let b = unsugar env vars b s in
         Box(P, subt e.pos (to_prop a) (to_prop b))
-    | (EArra(s,a)   , SP       ) ->
-       let find (n,_) = n ^ "_array" = s in
-       let (_,k) = try List.find find Prim.kinds with Not_found ->
-         unbound_var (in_pos e.pos s) in
-       Box(P, arra e.pos k (to_prop (unsugar env vars a _sp)))
+    | (EArra(i,a)   , SP       ) ->
+       let prop a = to_prop (unsugar env vars a _sp) in
+       Box(P, arra e.pos (prop i) (prop a))
     | (EMach(s)     , SP       ) ->
        let k = try List.assoc s Prim.kinds with Not_found -> unbound_var (in_pos e.pos s) in
        Box(P, mach e.pos k)
@@ -1372,7 +1370,7 @@ let filter_args : string -> (strloc * raw_sort) list -> raw_ex ->
          end
       | EClck(v)   -> fn v stack bounded
       | EMach _ | EOper _ | ENumb _ -> ()
-      | EArra(_,a)   -> fn a stack bounded
+      | EArra(i,a)   -> fn i stack bounded; fn a stack bounded
       | EArry(_,_,l) -> List.iter (fun (v,_) -> fn v stack bounded) l
       | ECPsi      -> ()
       | EFixY(a,v) ->

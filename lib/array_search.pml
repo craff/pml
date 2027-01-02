@@ -1,4 +1,4 @@
-// Searches in arrays.
+// Searches in arrays, for all the types of indexes and all the orders on the elements.
 include lib.bool
 include lib.comparison
 include lib.nat
@@ -6,23 +6,16 @@ include lib.uint64
 include lib.uint64_proofs
 include lib.uint64_order
 include lib.array
+include lib.index
 
-val inside_between : ∀a, ∀t∈array⟨a⟩, ∀lo hi∈index⟨t⟩, ∀i∈uint64,
-    lo ≤ i ⇒ i ≤ hi ⇒ inside t i =
-  fun t lo hi i h1 h2 {
-    use inside_law t lo; use inside_law t hi; use inside_law t i;
-    let a = array_min t; let b = array_max t;
-    if a ≤ lo { if hi ≤ b { use leq_trans64 a lo i {} {}; use leq_trans64 i hi b {} {}; qed }
-                else { if a ≤ hi { ✂ } else { ✂ } } } else { ✂ }
-  }
+//// Search by dichotomy /////////////////////////////////////////////////////
 
-//// Search by dichotomy, for any order //////////////////////////////////////
+type sorted⟨i,ix,o,t⟩ =
+  ∀k l∈index⟨i,t⟩, ix.leq k l ⇒ is_Le (o.f (array_get t k) (array_get t l))
 
-type sorted⟨o,t⟩ = ∀i j∈index⟨t⟩, i ≤ j ⇒ is_Le (o.f (array_get t i) (array_get t j))
-
-type search_result⟨o,t,x⟩ =
-  [ Found  of ∃i, i∈((uint64 | inside t i) | o.f (array_get t i) x ≡ Eq)
-  ; Absent of ∀i∈index⟨t⟩, is_Eq (o.f (array_get t i) x) ≡ false ]
+type search_result⟨i,o,t,x⟩ =
+  [ Found  of ∃k, k∈((i | inside t k) | o.f (array_get t k) x ≡ Eq)
+  ; Absent of ∀k∈index⟨i,t⟩, is_Eq (o.f (array_get t k) x) ≡ false ]
 
 val leq_less : ∀a, ∀o∈order⟨a⟩, ∀x y z∈a, is_Le (o.f x y) ⇒ o.f y z ≡ Ls ⇒ o.f x z ≡ Ls =
   fun o x y z h1 h2 {
@@ -41,70 +34,78 @@ val greater_leq : ∀a, ∀o∈order⟨a⟩, ∀x y z∈a, is_Le (o.f x y) ⇒ o
 
 // The value [x] is strictly between the ones of the indexes [lo] and [hi], and the unary
 // [k] is the size of the interval.
-val rec search_from : ∀a, ∀o∈order⟨a⟩, ∀t∈array⟨a⟩, sorted⟨o,t⟩ ⇒ ∀x∈a,
-    ∀s, ∀k∈nat^s, ∀lo hi∈index⟨t⟩, k ≡ to_nat (hi - lo) ⇒ lo < hi ⇒
-    o.f (array_get t lo) x ≡ Ls ⇒ o.f (array_get t hi) x ≡ Gr ⇒ search_result⟨o,t,x⟩ =
-  fun o t h x k lo hi hk hlt h1 h2 {
-    let n = hi - lo;
+val rec search_from : ∀i a, ∀ix∈indexes⟨i⟩, ∀o∈order⟨a⟩, ∀t∈array⟨i,a⟩,
+    sorted⟨i,ix,o,t⟩ ⇒ ∀x∈a, ∀s, ∀k∈nat^s, ∀lo hi∈index⟨i,t⟩,
+    k ≡ to_nat (ix.dist lo hi) ⇒ ix.leq lo hi ⇒ 0u64 < ix.dist lo hi ⇒
+    o.f (array_get t lo) x ≡ Ls ⇒ o.f (array_get t hi) x ≡ Gr ⇒ search_result⟨i,o,t,x⟩ =
+  fun ix o t h x k lo hi hk hl pos h1 h2 {
+    let n = ix.dist lo hi;
     if 1u64 < n {
-      let m = lo + n / 2u64;
-      use middle lo hi {} {}; use middle_size lo hi {} {};
-      use lt_leq lo m {}; use lt_leq m hi {};
-      use inside_between t lo hi m {} {};
-      use lt_nat (m - lo) n; use lt_nat (hi - m) n;
+      let m = ix.shift lo (n / 2u64);
+      use index_middle ix lo hi {} {};
+      use index_between ix t lo hi m {} {};
+      let n1 = ix.dist lo m; let n2 = ix.dist m hi;
+      use lt_nat n1 n; use lt_nat n2 n;
       case k {
-        Zero → use sub_pos hi lo {}; use lt_nat 0u64 n; use to_nat_zero; ✂
+        Zero → use lt_nat 0u64 n; use to_nat_zero; ✂
         S[q] →
           case o.f (array_get t m) x {
             Eq → Found[m]
-            Gr → let k = size S[q] (m - lo) {}; search_from o t h x k lo m {} {} {} {}
-            Ls → let k = size S[q] (hi - m) {}; search_from o t h x k m hi {} {} {} {}
+            Gr → let k = size S[q] n1 {};
+                 use index_middle_pos ix lo hi {} {};
+                 search_from ix o t h x k lo m {} {} {} {} {}
+            Ls → let k = size S[q] n2 {};
+                 use index_middle_pos ix lo hi {} {};
+                 search_from ix o t h x k m hi {} {} {} {} {}
           }
       }
     } else {
-      use sub_pos hi lo {}; use is_one n {} {}; use sub_add hi lo; use add_comm lo n;
-      Absent[fun i {
-        if i ≤ lo {
-          use leq_less o (array_get t i) (array_get t lo) x (h i lo {}) {}; qed
+      use is_one n {} {}; use index_one ix lo hi {} {};
+      Absent[fun k {
+        if ix.leq k lo {
+          use leq_less o (array_get t k) (array_get t lo) x (h k lo {}) {}; qed
         } else {
-          use next_leq lo i {} {};
-          use greater_leq o (array_get t hi) (array_get t i) x (h hi i {}) {}; qed
+          use index_next_leq ix lo k {};
+          use greater_leq o (array_get t hi) (array_get t k) x (h hi k {}) {}; qed
         } }]
     }
   }
 
-val search : ∀a, ∀o∈order⟨a⟩, ∀t∈array⟨a⟩, sorted⟨o,t⟩ ⇒ ∀x∈a, search_result⟨o,t,x⟩ =
-  fun o t h x {
+val search : ∀i a, ∀ix∈indexes⟨i⟩, ∀o∈order⟨a⟩, ∀t∈array⟨i,a⟩,
+    sorted⟨i,ix,o,t⟩ ⇒ ∀x∈a, search_result⟨i,o,t,x⟩ =
+  fun ix o t h x {
     let lo = array_min t; let hi = array_max t;
-    use inside_law t lo; use inside_law t hi; use leq_refl64 lo; use leq_refl64 hi;
-    if lo ≤ hi {
+    use ix.bounds t lo; use ix.bounds t hi; use index_refl ix lo; use index_refl ix hi;
+    if ix.leq lo hi {
       case o.f (array_get t lo) x {
         Eq → Found[lo]
-        Gr → Absent[fun i {
-               use inside_law t i;
-               use greater_leq o (array_get t lo) (array_get t i) x (h lo i {}) {}; qed }]
+        Gr → Absent[fun k {
+               use ix.bounds t k;
+               use greater_leq o (array_get t lo) (array_get t k) x (h lo k {}) {}; qed }]
         Ls →
           case o.f (array_get t hi) x {
             Eq → Found[hi]
-            Ls → Absent[fun i {
-                   use inside_law t i;
-                   use leq_less o (array_get t i) (array_get t hi) x (h i hi {}) {}; qed }]
-            Gr → if lo < hi { search_from o t h x (to_nat (hi - lo)) lo hi {} {} {} {} }
-                 else { use leq_not_lt lo hi {} {}; ✂ }
+            Ls → Absent[fun k {
+                   use ix.bounds t k;
+                   use leq_less o (array_get t k) (array_get t hi) x (h k hi {}) {}; qed }]
+            Gr → if ix.leq hi lo { use index_anti ix lo hi {} {}; ✂ } else {
+                   use index_pos ix lo hi {};
+                   search_from ix o t h x (to_nat (ix.dist lo hi)) lo hi {} {} {} {} {} }
           }
       }
     } else {
-      Absent[fun i {
-        use inside_law t i;
-        if lo ≤ i { if i ≤ hi { use leq_trans64 lo i hi {} {}; ✂ } else { ✂ } } else { ✂ } }]
+      Absent[fun k {
+        use ix.bounds t k;
+        if ix.leq lo k { if ix.leq k hi { use index_trans ix lo k hi {} {}; ✂ } else { ✂ } }
+        else { ✂ } }]
     }
   }
 
 //// Maximum /////////////////////////////////////////////////////////////////
 
-type maximum_index⟨o,t⟩ = ∃i,
-  { i    : i∈index⟨t⟩
-  ; best : ∀j∈index⟨t⟩, is_Le (o.f (array_get t j) (array_get t i)) }
+type maximum_index⟨i,o,t⟩ = ∃k,
+  { k    : k∈index⟨i,t⟩
+  ; best : ∀l∈index⟨i,t⟩, is_Le (o.f (array_get t l) (array_get t k)) }
 
 val le_trans : ∀a, ∀o∈order⟨a⟩, ∀x y z∈a, is_Le (o.f x y) ⇒ is_Le (o.f y z) ⇒ is_Le (o.f x z) =
   fun o x y z h1 h2 {
@@ -118,49 +119,52 @@ val le_trans : ∀a, ∀o∈order⟨a⟩, ∀x y z∈a, is_Le (o.f x y) ⇒ is_L
     }
   }
 
-// The index [m] is the best one until [i], and the unary [k] is the number of others.
-val rec maximum_from : ∀a, ∀o∈order⟨a⟩, ∀t∈array⟨a⟩, ∀s, ∀k∈nat^s, ∀m i∈index⟨t⟩,
-    k ≡ to_nat (array_max t - i) ⇒
-    (∀j∈index⟨t⟩, j ≤ i ⇒ is_Le (o.f (array_get t j) (array_get t m))) ⇒ maximum_index⟨o,t⟩ =
-  fun o t k m i hk h {
-    let hi = array_max t; let n = hi - i;
-    use inside_law t i;
-    if i < hi {
-      let i' = i + 1u64;
-      use next_index i hi {}; use lt_leq i i' {};
-      use inside_law t i'; use leq_trans64 (array_min t) i i' {} {};
-      let x = array_get t i'; let y = array_get t m;
-      use lt_nat (hi - i') n;
-      case k {
-        Zero → use sub_pos hi i {}; use lt_nat 0u64 n; use to_nat_zero; ✂
+// The index [m] is the best one until [k], and the unary [n] is the number of others.
+val rec maximum_from : ∀i a, ∀ix∈indexes⟨i⟩, ∀o∈order⟨a⟩, ∀t∈array⟨i,a⟩, ∀s, ∀n∈nat^s,
+    ∀m k∈index⟨i,t⟩, n ≡ to_nat (ix.dist k (array_max t)) ⇒
+    (∀l∈index⟨i,t⟩, ix.leq l k ⇒ is_Le (o.f (array_get t l) (array_get t m))) ⇒
+    maximum_index⟨i,o,t⟩ =
+  fun ix o t n m k hn h {
+    let hi = array_max t;
+    use ix.bounds t k;
+    if ix.leq hi k {
+      { k = m, best = fun l { use ix.bounds t l; use index_trans ix l hi k {} {}; h l {} } }
+    } else {
+      let k' = ix.shift k 1u64;
+      use index_next ix k hi {};
+      use index_trans ix (array_min t) k k' {} {}; use ix.bounds t k';
+      let x = array_get t k'; let y = array_get t m;
+      let d = ix.dist k hi; let d' = ix.dist k' hi;
+      use lt_nat d' d;
+      case n {
+        Zero → use index_pos ix k hi {}; use lt_nat 0u64 d; use to_nat_zero; ✂
         S[q] →
-          let k = size S[q] (hi - i') {};
+          let n = size S[q] d' {};
           if is_Le (o.f x y) {
-            maximum_from o t k m i' {} (fun j hj {
-              if j ≤ i { h j {} } else {
-                use next_leq i j {} {}; use leq_anti64 j i' {} {}; qed } })
+            maximum_from ix o t n m k' {} (fun l hl {
+              if ix.leq l k { h l {} } else {
+                use index_next_leq ix k l {}; use index_anti ix l k' {} {}; qed } })
           } else {
-            maximum_from o t k i' i' {} (fun j hj {
+            maximum_from ix o t n k' k' {} (fun l hl {
               use o.sym x y;
-              if j ≤ i {
-                use h j {};
+              if ix.leq l k {
+                use h l {};
                 case o.f x y { Ls → ✂ | Eq → ✂
-                  | Gr → use le_trans o (array_get t j) y x {} {}; qed }
+                  | Gr → use le_trans o (array_get t l) y x {} {}; qed }
               } else {
-                use next_leq i j {} {}; use leq_anti64 j i' {} {}; use o.refl x; qed } })
+                use index_next_leq ix k l {}; use index_anti ix l k' {} {}; use o.refl x; qed } })
           }
       }
-    } else {
-      use leq_not_lt i hi {} {};
-      { i = m, best = fun j { use inside_law t j; h j {} } }
     }
   }
 
-val maximum : ∀a, ∀o∈order⟨a⟩, ∀t∈array⟨a⟩, array_min t ≤ array_max t ⇒ maximum_index⟨o,t⟩ =
-  fun o t h {
+val maximum : ∀i a, ∀ix∈indexes⟨i⟩, ∀o∈order⟨a⟩, ∀t∈array⟨i,a⟩,
+    ix.leq (array_min t) (array_max t) ⇒ maximum_index⟨i,o,t⟩ =
+  fun ix o t h {
     let lo = array_min t;
-    use inside_law t lo; use leq_refl64 lo;
-    maximum_from o t (to_nat (array_max t - lo)) lo lo {} (fun j hj {
-      use inside_law t j;
-      if lo ≤ j { use leq_anti64 j lo {} {}; use o.refl (array_get t lo); qed } else { ✂ } })
+    use ix.bounds t lo; use index_refl ix lo;
+    maximum_from ix o t (to_nat (ix.dist lo (array_max t))) lo lo {} (fun l hl {
+      use ix.bounds t l;
+      if ix.leq lo l { use index_anti ix l lo {} {}; use o.refl (array_get t lo); qed }
+      else { ✂ } })
   }

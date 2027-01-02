@@ -778,7 +778,7 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
              | _            -> raise Not_found
            in
            let array pv = match node_of pv with
-             | VN_Arry(_,n,l) -> (n, l)
+             | VN_Arry(k,n,l) -> (k, n, l)
              | _              -> raise Not_found
            in
            let index n l i =
@@ -791,10 +791,10 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
            let value v po = add_valu false po (none v) in
            let result () = match (o, l) with
              | (Prim.Get, [t;i])     ->
-                let (n,l) = array t in
+                let (_,n,l) = array t in
                 let i = index n l (numb i) in fun po -> (List.nth l i, po)
              | (Prim.Set, [t;i;pv])  ->
-                let (n,l) = array t in
+                let (k,n,l) = array t in
                 let i = index n l (numb i) in
                 fun po -> insert_v_node
                             (VN_Arry(k,n, List.mapi (fun j p -> if i = j then pv else p) l)) po
@@ -806,12 +806,12 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
                 let i = if l = [] then 1L else i in
                 fun po -> insert_v_node (VN_Arry(k,i,l)) po
              | (Prim.In, [t;i])      ->
-                let (n,l) = array t in
+                let (_,n,l) = array t in
                 let c = if inside n l (numb i) then "true" else "false" in
                 value (Cons(none c, none (Reco A.empty)))
-             | (Prim.Min, [t])       -> let (n,_) = array t in value (Numb(k,n))
+             | (Prim.Min, [t])       -> let (k,n,_) = array t in value (Numb(k,n))
              | (Prim.Max, [t])       ->
-                let (n,l) = array t in
+                let (k,n,l) = array t in
                 let last = Int64.(pred (add n (of_int (List.length l)))) in
                 value (Numb(k, Prim.wrap k last))
              | _                     -> raise Not_found

@@ -134,6 +134,9 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     when this is said. *)
 type op = Cst of const | Loc of string
 
+(** Type of the indexes of a new array: this one, or the one of another array. *)
+type index_type = Index of Prim.kind | Same_index of op
+
 type callee =
   | Direct  of string
   | Closure of op          (** also the last argument *)
@@ -190,11 +193,12 @@ type instr =
   | Fill_small of string * int * Repr.small * op (** in a new block *)
   | Size  of string * Prim.kind * op * op
   (** number of indexes between these bounds *)
-  | New_array of string * Repr.array * op * op * op list
+  | New_array of string * Repr.array * index_type * op * op * op list
   (** Number of elements, first index, and possibly an element that all the array contains.
       Without it, an array with several representations is empty. *)
   | Copy_array of string * op
   | Length of string * op
+  | Index_mark of string * op                  (** type of the indexes, as a mark *)
   | First of string * op                       (** if it is in the array *)
   | Get_elem of string list * Repr.array * op * op
   | Put_elem of op * Repr.array * op * op list
@@ -330,8 +334,9 @@ let uses : string -> code -> bool = fun x c ->
     | Load_mixed(_,_,o,_,_,_,_) | Load_packed(_,_,o,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
     | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
     | Size(_,_,a,b)           -> op a || op b
-    | New_array(_,_,a,b,l)    -> List.exists op (a::b::l)
-    | Copy_array(_,o) | Length(_,o) | First(_,o) -> op o
+    | New_array(_,_,k,a,b,l)  ->
+       List.exists op (a::b::l) || (match k with Same_index t -> op t | Index _ -> false)
+    | Copy_array(_,o) | Length(_,o) | Index_mark(_,o) | First(_,o) -> op o
     | Get_elem(_,_,a,b)       -> op a || op b
     | Put_elem(a,_,b,l)       -> List.exists op (a::b::l)
     | Fit(_,_,a,b,c)          -> op a || op b || op c
@@ -424,6 +429,8 @@ declare void @pml_abort(ptr)
 declare i64 @pml_array_size(i64, i64, i64)
 declare ptr @pml_new_array(ptr, i64, i64, i64, i64)
 declare i64 @pml_repr(ptr)
+declare i64 @pml_index(ptr)
+declare ptr @pml_index_mark(ptr)
 declare { ptr, i64 } @pml_get(ptr, i64)
 declare void @pml_put_value(ptr, i64, ptr)
 declare void @pml_put_raw(ptr, i64, i64, i64, i64)
@@ -1152,7 +1159,7 @@ let print_llvm :
           (* all the indexes: this is too much, and not 0 *)
           let n = set "select i1 %s, i64 -1, i64 %s" (set "icmp eq i64 %s, 0" n) n in
           bind x (set "select i1 %s, i64 0, i64 %s" c n)
-       | New_array(x,a,n,first,l) ->
+       | New_array(x,a,k,n,first,l) ->
           let n = numb env n in
           let (repr, bits, values) = match (a.elements, l) with
             | (Dynamic, p::_) ->
@@ -1171,6 +1178,11 @@ let print_llvm :
           let flags = set "or i64 %s, %d" (set "shl i64 %s, 12" repr)
                         (if a.first then 512 else 0) in
           let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 8" values) in
+          let index = match k with
+            | Index k      -> string_of_int (Repr.code k + 1)
+            | Same_index t -> set "call i64 @pml_index(ptr %s) #1" (raw (value env t))
+          in
+          let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 16" index) in
           let t =
             set "call ptr @pml_new_array(ptr %s, i64 %s, i64 %s, i64 %s, i64 %s) #1"
               hp size flags n (numb env first) in
@@ -1184,6 +1196,9 @@ let print_llvm :
           let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
           next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
        | Length(x,o)    -> bind x (set "load i64, %s %s" gc (value env o))
+       | Index_mark(x,o) ->
+          next (M.add x (of_raw (set "call ptr @pml_index_mark(ptr %s) #1"
+                                   (raw (value env o)))) env)
        | First(x,o)     -> bind x (set "load i64, %s %s" gc (field (value env o) "1"))
        | Get_elem(xs,a,t,i) ->
           let t = value env t and i = numb env i in
@@ -1824,10 +1839,10 @@ let print : info -> out_channel -> unit = fun info ch ->
     values l (fun os -> match (a.elements, os) with
       | (Dynamic, o::_) ->
          (* the first element gives the representation *)
-         give Mixed o (fun l -> Seq(New_array(x, a, numb n, numb first, l),
+         give Mixed o (fun l -> Seq(New_array(x, a, Index kd, numb n, numb first, l),
                                     put_all x a 0 os k))
       | _               ->
-         Seq(New_array(x, a, numb n, numb first, []), put 0 os (fun () -> k (Loc x))))
+         Seq(New_array(x, a, Index kd, numb n, numb first, []), put 0 os (fun () -> k (Loc x))))
 
   (* Put elements in an array which may change its representation. *)
   and put_all x a i os k = match os with
@@ -1881,7 +1896,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
            Seq(Size(n, kd, lo, hi),
              give (elem_kind a) v (fun l ->
-               Seq(New_array(x, a, Loc n, lo, l), return ()))))
+               Seq(New_array(x, a, Index kd, Loc n, lo, l), return ()))))
       | ((Min | Max) , [t])     ->
          (* an empty array has the bounds 1 and 0 *)
          let n = temp () in
@@ -1897,7 +1912,10 @@ let print : info -> out_channel -> unit = fun info ch ->
                  if o = Min then Yield [f] else
                    prim Prim.Sub [Loc n; one] (fun m ->
                      prim Prim.Add [f; m] (fun m -> Yield [m])))),
-             box kd x r return))
+             match a.index with
+             | Some kd -> box kd x r return
+             | None    ->
+                mixed := M.add x (Loc r) !mixed; Seq(Index_mark(x, t), return ())))
          in
          empty
       | (In, [t;j;yes;no])      ->
@@ -1914,7 +1932,7 @@ let print : info -> out_channel -> unit = fun info ch ->
              let index = new_var "i" in
              let body = box kd (vname index) i (fun () ->
                apply_elem a node f index (fun o ->
-                 put_first arr a j m (fun k -> k (Loc i)) o (fun arr ->
+                 put_first arr a (Index kd) j m (fun k -> k (Loc i)) o (fun arr ->
                    prim Prim.Add [Loc j; one] (fun j ->
                      prim Prim.Add [Loc i; one] (fun i ->
                        prim Prim.Sub [Loc m; one] (fun m ->
@@ -1924,7 +1942,7 @@ let print : info -> out_channel -> unit = fun info ch ->
              ([arr; vname f], [j; i; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
            in
            Seq(Size(n, kd, lo, hi),
-             build k a (Loc n) lo (fun arr ->
+             build k a (Index kd) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f]; raws = [zero; lo; Loc n]
                ; res = Word; alloc = `Yes })))
       | (Map, [f;t])            ->
@@ -1934,6 +1952,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            if not a.first then k zero else
              let f = temp () in Seq(First(f, t), k (Loc f))
          in
+         let index t = match a.index with Some k -> Index k | None -> Same_index t in
          let element t j k =
            let y = new_var "x" in
            let kind = elem_kind a in
@@ -1944,7 +1963,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            let (src, j, m) = (temp (), temp (), temp ()) in
            let body = element (Loc src) (Loc j) (fun y ->
              apply_elem b node f y (fun o ->
-               put_first arr b j m (first (Loc src)) o (fun arr ->
+               put_first arr b (index (Loc src)) j m (first (Loc src)) o (fun arr ->
                  prim Prim.Add [Loc j; one] (fun j ->
                    prim Prim.Sub [Loc m; one] (fun m ->
                      Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
@@ -1954,27 +1973,27 @@ let print : info -> out_channel -> unit = fun info ch ->
          in
          first t (fun lo ->
            Seq(Length(n, t),
-             build k b (Loc n) lo (fun arr ->
+             build k b (index t) (Loc n) lo (fun arr ->
                { fn = Direct g; args = [arr; f; t]; raws = [zero; Loc n]
                ; res = Word; alloc = `Yes })))
       | _                       -> assert false)
 
   (* Build an array with a loop. If the representation is not known, the loop allocates
      the array when it has the first element, and starts with an empty one. *)
-  and build k (a : Repr.array) n lo call =
+  and build k (a : Repr.array) index n lo call =
     let arr = temp () in
     let n = if a.elements = Dynamic then Cst (CNum(Prim.u64,0L)) else n in
-    Seq(New_array(arr, a, n, lo, []), result k Word (call (Loc arr)))
+    Seq(New_array(arr, a, index, n, lo, []), result k Word (call (Loc arr)))
 
   (* Put the element number [j]. There are [m] elements from this one, and [first] gives
      the first index. *)
-  and put_first arr a j m first o k = match a.elements with
+  and put_first arr a index j m first o k = match a.elements with
     | Dynamic ->
        give Mixed o (fun l -> match l with
          | [p; r] ->
             let (x, y, z, q) = (temp (), temp (), temp (), temp ()) in
             let create = first (fun lo ->
-              Seq(New_array(y, a, Loc m, lo, [p; r]), Yield [Loc y])) in
+              Seq(New_array(y, a, index, Loc m, lo, [p; r]), Yield [Loc y])) in
             Join([(x, false)], If([(Zero (Loc j), create)], Yield [Loc arr]),
             Seq(Fit(z, q, Loc x, p, r),
             Seq(Put_elem(Loc z, a, Loc j, [Loc q; r]), k (Loc z))))

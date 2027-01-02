@@ -1081,8 +1081,8 @@ let rec subtype =
           ignore (prove_goals ctx (List.rev cs) t a);
           Sub_Prod(ps)
       (* Arrays. *)
-      | (Arra(k1,a1), Arra(k2,a2)) when t_is_val ->
-          if k1 <> k2 then subtype_msg a.pos "The types of the indexes are different";
+      | (Arra(i1,a1), Arra(i2,a2)) when t_is_val ->
+          if not (eq_expr i1 i2) then subtype_msg a.pos "The types of the indexes are different";
           let ctx = local_concls (prove_goals ctx [] t a) in
           gen_subtype ctx a1 a2
       (* Disjoint sum types. *)
@@ -1980,7 +1980,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
          try
            let (c, ctx) = learn_neg_equivalences ctx v None c in
            let a = new_uvar ctx P in
-           let p = subtype ctx t (none (Arra(k,a))) c in
+           let p = subtype ctx t (none (Arra(none (Mach k),a))) c in
            Typ_Oper(p, List.map (fun v -> type_valu ctx v a) vs)
          with Contradiction ->
            warn_unreachable ctx t;
@@ -2205,9 +2205,12 @@ and bool_type pos =
   none (DSum(List.fold_left add A.empty cons, Flow.Ann p))
 
 and type_array ctx t k o vs c =
-  let mach = none (Mach k) in
+  let i = match o with
+    | Prim.Make | Prim.Init -> none (Mach k)
+    | _                     -> new_uvar ctx P
+  in
   let a = new_uvar ctx P in
-  let array a = none (Arra(k,a)) in
+  let array a = none (Arra(i,a)) in
   let tt = none (Valu(none (Cons(none "true", none (Reco A.empty))))) in
   let test o l = Equiv(none (Oper(k, o, l)), true, tt) in
   (* The functions are called several times, but their continuation cannot be: the array
@@ -2218,20 +2221,20 @@ and type_array ctx t k o vs c =
     none (Func(eff, a, b, NoLz, Flow.app t.pos "array"))
   in
   let between lo hi =
-    unbox (exis no_pos (none "i") V (fun i ->
-      let i = vari no_pos i in
+    unbox (exis no_pos (none "i") V (fun x ->
+      let x = vari no_pos x in
       let leq x y = equiv (oper no_pos k Prim.Leq [x; y]) true (box tt) in
-      rest no_pos (rest no_pos (memb no_pos (valu no_pos i) (box mach)) (leq (box lo) i))
-        (leq i (box hi))))
+      rest no_pos (rest no_pos (memb no_pos (valu no_pos x) (box i)) (leq (box lo) x))
+        (leq x (box hi))))
   in
-  let index t i = none (Rest(mach, test (Prim.Array Prim.In) [t; i])) in
+  let index t x = none (Rest(i, test (Prim.Array Prim.In) [t; x])) in
   let (res, types) = match (o, vs) with
-    | (Prim.Make, _)          -> (array a, [mach; mach; a])
-    | (Prim.Init, [lo;hi;_])  -> (array a, [mach; mach; func (between lo hi) a])
-    | ((Prim.Min | Max), _)   -> (mach, [array a])
-    | (Prim.In, _)            -> (bool_type t.pos, [array a; mach])
-    | (Prim.Get, [t;i])       -> (a, [array a; index t i])
-    | (Prim.Set, [t;i;_])     -> (array a, [array a; index t i; a])
+    | (Prim.Make, _)          -> (array a, [i; i; a])
+    | (Prim.Init, [lo;hi;_])  -> (array a, [i; i; func (between lo hi) a])
+    | ((Prim.Min | Max), _)   -> (i, [array a])
+    | (Prim.In, _)            -> (bool_type t.pos, [array a; i])
+    | (Prim.Get, [t;x])       -> (a, [array a; index t x])
+    | (Prim.Set, [t;x;_])     -> (array a, [array a; index t x; a])
     | (Prim.Map, _)           -> let b = new_uvar ctx P in (array b, [func a b; array a])
     | _                       -> assert false
   in

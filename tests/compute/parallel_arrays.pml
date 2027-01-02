@@ -4,7 +4,7 @@ include lib.nat
 include lib.uint64
 include lib.array
 
-type rec tree⟨a⟩ = [Leaf of array⟨a⟩ ; Node of array⟨tree⟨a⟩⟩]
+type rec tree⟨a⟩ = [Leaf of array⟨uint64,a⟩ ; Node of array⟨uint64,tree⟨a⟩⟩]
 
 val rec build : ∀a, (uint64 ⇒ a) ⇒ nat ⇒ uint64 ⇒ tree⟨a⟩ = fun f n x {
   case n {
@@ -20,7 +20,7 @@ val rec map : ∀a b, (a ⇒ b) ⇒ nat ⇒ tree⟨a⟩ ⇒ tree⟨b⟩ = fun f 
               Node[array_map (fun l { force l }) t]
   }
 }
-val rec fold_from : ∀a b, nat ⇒ (a ⇒ b ⇒ b) ⇒ array⟨a⟩ ⇒ uint64 ⇒ b ⇒ b = fun n f t i acc {
+val rec fold_from : ∀a b, nat ⇒ (a ⇒ b ⇒ b) ⇒ array⟨uint64,a⟩ ⇒ uint64 ⇒ b ⇒ b = fun n f t i acc {
   case n { Zero → acc
          | S[n] → if inside t i { fold_from n f t (i + 1u64) (f (array_get t i) acc) }
                   else { acc } }

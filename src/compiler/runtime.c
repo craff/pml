@@ -40,7 +40,7 @@ typedef uintptr_t word;
 #define NB_RAWS(w) ((w) >> 18 & 63)
 #define MASK(w) ((w) >> 24 & 255)
 #define WSIZE(w)                                                                    \
-  (KIND(w) == CONT ? (w) >> 8 : KIND(w) == ARRAY ? (w) >> 16                        \
+  (KIND(w) == CONT ? (w) >> 8 : KIND(w) == ARRAY ? (w) >> 20                        \
                                                  : NB_VALUES(w) + NB_RAWS(w))
 #define FIRST(w) (KIND(w) != VALUES)        /* position of the first value */
 #define LAST(w) (FIRST(w) + NB_VALUES(w))   /* position after the last one */
@@ -50,10 +50,11 @@ typedef uintptr_t word;
 
 /* An array contains the number of elements, possibly the first index (otherwise this is
    0), and the elements. After the first byte, its header has two flags, 4 bits for the
-   representation of the elements, and the number of words. */
+   representation of the elements, 4 for the one of the indexes, and the number of words. */
 #define HAS_VALUES(w) ((w) >> 8 & 1)
 #define START(w) (1 + ((w) >> 9 & 1))       /* position of the first element */
 #define REPR(w) ((w) >> 12 & 15)            /* 0: values, 1 to 8: type of the integers */
+#define INDEX(w) ((w) >> 16 & 15)           /* 1 to 8: type of the indexes */
 #define BOXED 15                            /* values, or blocks with an integer */
 #define REPR_BITS(r) ((r) == 0 || (r) == BOXED ? 64 : 8L << (((r) - 1) >> 1))
 #define NUMBER 64                           /* flag of a block with an integer */
@@ -1838,7 +1839,7 @@ word pml_array_size(word n, long bits, long start) {
    GC, so they must be. */
 val pml_new_array(val *hp, word size, word flags, word n, word first) {
   val *t = hp + 1;
-  hp[0] = (val)(size << 16 | flags | ARRAY | 1);
+  hp[0] = (val)(size << 20 | flags | ARRAY | 1);
   t[0] = (val)n;
   if (START(flags) == 2) t[1] = (val)first;
   if (HAS_VALUES(flags)) memset(t + START(flags), 0, (size - START(flags)) * sizeof(val));
@@ -1873,6 +1874,10 @@ static inline void write_raw(char *d, word i, long bits, word n) {
 
 /* Representation of an element, from its mark. */
 long pml_repr(val p) { return (long)p < 0 ? (-1 - (long)p) >> 1 : 0; }
+
+/* The type of the indexes, in the header or as a mark. */
+long pml_index(val t) { return INDEX(header(t)); }
+val pml_index_mark(val t) { return MARK_OF(INDEX(header(t))); }
 
 /* The element number [i], for an array whose representation is not known. */
 mixed pml_get(val t, word i) {
@@ -1951,7 +1956,8 @@ void pml_fit(val *hp, val t, val p, word n) {
     val *d = F(t) + start;
     val *u = hp + 1;
     hp += 1 + start + nb;
-    u[-1] = (val)((start + nb) << 16 | (word)BOXED << 12 | (w & 512) | 256 | ARRAY | 1);
+    u[-1] = (val)((start + nb) << 20 | INDEX(w) << 16 | (word)BOXED << 12 | (w & 512) | 256 | ARRAY
+                  | 1);
     memcpy(u, t, start * sizeof(val));
     for (word i = 0; i < nb; i++)
       u[start + i] = r ? box(&hp, read_raw((char *)d, i, r)) : LOAD(d + i);

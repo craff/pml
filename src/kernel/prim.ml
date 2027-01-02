@@ -6,9 +6,10 @@ type kind = { signed : bool; bits : int }
 type op = Add | Sub | Mul | Div | Rem | Lt | Leq | Eq
   | To_nat       (** the unary number, only for proofs *)
   | Cast of kind (** the lowest bits, or the same number in a larger type *)
-  | Array of array_op (** the kind is the one of the indexes *)
+  | Array of array_op
 
-(** Operations on arrays, which have two bounds. *)
+(** Operations on arrays, which have two bounds. The type of the indexes is the kind for
+    [Make] and [Init], and it is the one of the array for the others. *)
 and array_op =
   | Make         (** from the bounds and an element *)
   | Init         (** from the bounds and a function *)
@@ -33,22 +34,28 @@ let ops =
   [ ("add", Add) ; ("sub", Sub) ; ("mul", Mul) ; ("div", Div) ; ("rem", Rem)
   ; ("lt", Lt) ; ("leq", Leq) ; ("eq", Eq) ]
 
+(** The operations that create an array, and the others, for all the types of indexes. *)
+let array_new = [ ("array_make", Array Make) ; ("array_init", Array Init) ]
 let array_ops =
-  [ ("make", Make) ; ("init", Init) ; ("min", Min) ; ("max", Max) ; ("in", In) ; ("get", Get)
-  ; ("set", Set) ; ("map", Map) ]
+  [ ("array_min", Array Min) ; ("array_max", Array Max) ; ("array_in", Array In)
+  ; ("array_get", Array Get) ; ("array_set", Array Set) ; ("array_map", Array Map) ]
 
 let ops_of k =
   (if k = u64 then [("to_nat", To_nat)] else [])
   @ List.filter_map (fun (s,k') ->
       if k = k' then None else Some ("to_" ^ s, Cast k')) kinds
-  @ List.map (fun (s,o) -> ("array_" ^ s, Array o)) array_ops
+  @ array_new
   @ ops
 
 let op_name k o =
-  kind_name k ^ "_" ^ fst (List.find (fun (_,o') -> o = o') (ops_of k))
+  let is_o (_,o') = o = o' in
+  match List.find_opt is_o array_ops with Some (s,_) -> s | None ->
+  kind_name k ^ "_" ^ fst (List.find is_o (ops_of k))
 
-(** Operations with the kind in their name, for instance [uint64_add]. *)
+(** Operations with the kind in their name, for instance [uint64_add]. It has no meaning
+    for the ones of [array_ops]. *)
 let find_op : string -> kind * op = fun s ->
+  match List.assoc_opt s array_ops with Some o -> (u64, o) | None ->
   let all = List.concat_map (fun (_,k) -> List.map (fun (_,o) -> (k,o)) (ops_of k)) kinds in
   List.find (fun (k,o) -> op_name k o = s) all
 

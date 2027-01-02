@@ -67,7 +67,7 @@ let map : type a. ?mapper:mapper -> a ex loc -> a ebox
         | Scis          -> Bindlib.box e
         | Mach(_)       -> Bindlib.box e
         | Numb(_)       -> Bindlib.box e
-        | Arra(k,a)     -> arra e.pos k (map a)
+        | Arra(i,a)     -> arra e.pos (map i) (map a)
         | Arry(k,n,vs)  -> arry e.pos k n (List.map map vs)
         | Oper(k,o,vs)  -> oper e.pos k o (List.map map vs)
         | VDef(_)       -> Bindlib.box e

@@ -6,10 +6,10 @@ include lib.uint64
 include lib.float32
 include lib.shader
 include lib.scene
+include lib.vector32
 include lib.space
 include lib.solids
 
-val xyz : float32 ⇒ float32 ⇒ float32 ⇒ vector32 = fun x y z { { x = x, y = y, z = z } }
 val furnished : camera⟨float32⟩ ⇒ space⟨float32⟩ = fun camera {
   let ball = fun p r m { solid_of (sphere p r) [] m };
   let floor = solid_of (plane (xyz 0f32 0f32 0f32) (xyz 0f32 1f32 0f32)) (sphere (xyz 0f32 0f32 0f32) 4f32 :: [])

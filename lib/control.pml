@@ -217,8 +217,8 @@ val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{}
 
 // The place of the mouse while the left button is held, after it was pressed here.
 type grip = { held : bool ; x : uint64 ; y : uint64 }
-// The same object, which also sends the moves of the mouse while it is held: to the right and down, modulo 2^64. [stop] is sent at the end.
-val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send stop c {
+// The same object, which also sends the moves of the mouse while it is held: the box of the object, the last place and this one. [stop] is sent at the end.
+val dragged : ∀s m, (box ⇒ place ⇒ place ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send stop c {
   let free : grip = { held = false, x = 0u64, y = 0u64 };
   { start = { one = free, two = c.start }, writes = second_writes c.writes, width = fun t s { c.width t s.two }, height = fun t s n { c.height t s.two n }
   , draw = fun t b clip s { c.draw t b clip s.two }
@@ -228,5 +228,8 @@ val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒
       case e {
         Press[p]   → if p.button =? 1u64 && is_in b p.place { go { held = true, x = p.place.x, y = p.place.y } [] } else { go g [] }
         Release[p] → if p.button =? 1u64 && g.held { go free (stop :: []) } else { go g [] }
-        Move[p]    → if g.held { go { held = true, x = p.x, y = p.y } (send (p.x - g.x) (p.y - g.y) :: []) } else { go g [] }
+        Move[p]    → if g.held { go { held = true, x = p.x, y = p.y } (send b { x = g.x, y = g.y } p :: []) } else { go g [] }
         Key[_] → go g [] | Draw → go g [] | Size[_] → go g [] | Close → go g [] | Paste[_] → go g [] | Other → go g [] } } } }
+// The distances to the right and down are sent, modulo 2^64.
+val draggable : ∀s m, (uint64 ⇒ uint64 ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send stop c {
+  dragged (fun _ (p:place) (q:place) { send (q.x - p.x) (q.y - p.y) }) stop c }

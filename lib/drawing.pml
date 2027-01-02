@@ -121,7 +121,7 @@ val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
     Text[t]     → draw_letters (line_of t.face t.text).letters d.clip t.color t.left (t.top + t.face.above) p
     Picture[q]  → put_picture d.clip q.box q.grain q.picture p
     Scene[s]    →
-      let b = s.box; let q = draw_points s.grain (fun x y { color_of black x y (look s.scene x y) }) b.width b.height;
+      let b = s.box; let q = draw_points s.grain (fun x y { scene_point black s.scene x y }) b.width b.height;
       put_picture d.clip b s.grain q p } }
 val blank : uint64 ⇒ uint64 ⇒ picture = fun w h {
   let n = 4u64 * w * h; { width = w, height = h, bytes = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 } }

@@ -28,7 +28,10 @@
   F(unsigned, CheckFramebufferStatus, (unsigned)) F(void, Viewport, (int, int, int, int)) F(void, Enable, (unsigned)) \
   F(void, Disable, (unsigned)) F(void, ClearColor, (float, float, float, float)) F(void, Clear, (unsigned)) F(void, DrawArrays, (unsigned, int, int)) \
   F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) F(unsigned, GetError, (void)) \
-  F(void, BlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned))
+  F(void, BlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned)) \
+  F(void, GenTextures, (int, unsigned *)) F(void, BindTexture, (unsigned, unsigned)) F(void, ActiveTexture, (unsigned)) \
+  F(void, TexImage2D, (unsigned, int, int, int, int, int, unsigned, unsigned, const void *)) F(void, TexParameteri, (unsigned, unsigned, int)) \
+  F(void, FramebufferTexture2D, (unsigned, unsigned, unsigned, unsigned, int)) F(void, Uniform1i, (int, int))
 
 enum { PML_CARD_PROGRAMS = 64, PML_CARD_LOG = 2000 };
 
@@ -39,6 +42,9 @@ struct pml_card {
   int started, ready, width, height, scale, es;
   unsigned array, frame, colors, depths;
   unsigned small, small_colors;         /* the picture, if the one of [frame] has [scale] x [scale] points for each pixel */
+  /* two pictures with their depths, for the layers of transparent objects: each layer reads the one before */
+  unsigned layers[2], layer_colors[2], layer_depths[2];
+  int layer_width, layer_height;
   void *display, *surface, *context;
   void *use;                            /* to change the context of the thread */
   /* the last programs, with their texts: a picture that moves keeps them */
@@ -149,6 +155,7 @@ static void pml_card_find_all(struct pml_card *c) {
       c->GenVertexArrays(1, &c->array); c->BindVertexArray(c->array);
       c->GenFramebuffers(1, &c->frame); c->GenRenderbuffers(1, &c->colors); c->GenRenderbuffers(1, &c->depths);
       c->GenFramebuffers(1, &c->small); c->GenRenderbuffers(1, &c->small_colors);
+      c->GenFramebuffers(2, c->layers); c->GenTextures(2, c->layer_colors); c->GenTextures(2, c->layer_depths);
       c->ready = 1;
     }
   } else pml_card_error(c, "the context of OpenGL cannot be used");
@@ -192,9 +199,46 @@ static unsigned pml_card_program(struct pml_card *c, const char *vertex, size_t 
   return p;
 }
 
+static void pml_card_texture(struct pml_card *c, unsigned t, int kind, unsigned format, unsigned type, unsigned place) {
+  const unsigned textures = 0x0de1;
+  c->BindTexture(textures, t); c->TexImage2D(textures, 0, kind, c->layer_width, c->layer_height, 0, format, type, 0);
+  c->TexParameteri(textures, 0x2801, 0x2600); c->TexParameteri(textures, 0x2800, 0x2600);      /* no mean of several points */
+  c->TexParameteri(textures, 0x2802, 0x812f); c->TexParameteri(textures, 0x2803, 0x812f);
+  c->FramebufferTexture2D(0x8d40, place, textures, t, 0);
+}
+/* The size of the pictures of the layers. */
+static int pml_card_layers(struct pml_card *c, int width, int height) {
+  if (c->layer_width != width || c->layer_height != height) {
+    c->layer_width = width; c->layer_height = height; c->ActiveTexture(0x84c0);
+    for (int i = 0; i < 2; i++) {
+      c->BindFramebuffer(0x8d40, c->layers[i]);
+      pml_card_texture(c, c->layer_colors[i], 0x8058, 0x1908, 0x1401, 0x8ce0); pml_card_texture(c, c->layer_depths[i], 0x8cac, 0x1902, 0x1406, 0x8d00);
+      if (c->CheckFramebufferStatus(0x8d40) != 0x8cd5) { c->layer_width = 0; return 0; }
+    }
+  }
+  return 1;
+}
+/* Draw all the objects, in one layer. */
+static void pml_card_objects(struct pml_card *c, const char *vertex, uint64_t m, uint64_t count, const char *texts, const float *values,
+                             const uint64_t *sizes, int layer) {
+  for (uint64_t i = 0; i < count; i++) {
+    unsigned p = pml_card_program(c, vertex, m, texts, sizes[2 * i]);
+    if (!p) break;
+    c->UseProgram(p);
+    if (sizes[2 * i + 1]) c->Uniform1fv(c->GetUniformLocation(p, "u"), (int)sizes[2 * i + 1], values);
+    if (layer >= 0) {
+      c->Uniform1i(c->GetUniformLocation(p, "layer"), layer); c->Uniform1i(c->GetUniformLocation(p, "depths"), 0);
+      c->Uniform1i(c->GetUniformLocation(p, "colors"), 1);
+    }
+    c->DrawArrays(4, 0, 3);
+    texts += sizes[2 * i]; values += sizes[2 * i + 1];
+  }
+}
+
 /* Draw [count] objects in [pixels], 4 bytes for each pixel. The texts are one after the other in [texts], and the variables in [values]:
-   [sizes] has the size of the text and the number of variables of each object. With [scale] = 2, a pixel is the mean of 4 points. The result is 0, or 1 if [log] has an error. */
-static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t w, uint64_t h, int scale, const char *vertex, uint64_t m, uint64_t count,
+   [sizes] has the size of the text and the number of variables of each object. With [scale] = 2, a pixel is the mean of 4 points.
+   With more than one of [layers], the texts are the ones for transparent objects. The result is 0, or 1 if [log] has an error. */
+static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t w, uint64_t h, int scale, uint64_t layers, const char *vertex, uint64_t m, uint64_t count,
                          const char *texts, const float *values, const uint64_t *sizes) {
   const unsigned frames = 0x8d40, renders = 0x8d41;
   const int width = (int)w * scale, height = (int)h * scale;
@@ -211,34 +255,42 @@ static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t w, uint6
     }
     c->width = width; c->height = height; c->scale = scale;
   }
-  if (c->CheckFramebufferStatus(frames) != 0x8cd5) { pml_card_error(c, "this size is refused"); c->width = 0; }
+  if (c->CheckFramebufferStatus(frames) != 0x8cd5 || (layers > 1 && !pml_card_layers(c, width, height))) { pml_card_error(c, "this size is refused"); c->width = 0; }
   else {
     c->Viewport(0, 0, width, height); c->Enable(0x0b71); c->Disable(0x0be2); c->Disable(0x0bd0);
-    c->ClearColor(0, 0, 0, 0); c->Clear(0x4100);
-    for (uint64_t i = 0; i < count; i++) {
-      unsigned p = pml_card_program(c, vertex, m, texts, sizes[2 * i]);
-      if (!p) break;
-      c->UseProgram(p);
-      if (sizes[2 * i + 1]) c->Uniform1fv(c->GetUniformLocation(p, "u"), (int)sizes[2 * i + 1], values);
-      c->DrawArrays(4, 0, 3);
-      texts += sizes[2 * i]; values += sizes[2 * i + 1];
+    c->ClearColor(0, 0, 0, 0);
+    unsigned last = c->frame;
+    if (layers <= 1) { c->BindFramebuffer(frames, last); c->Clear(0x4100); pml_card_objects(c, vertex, m, count, texts, values, sizes, -1); }
+    else for (int i = 0; i < (int)layers; i++) {
+      int old = 1 - i % 2;
+      last = c->layers[i % 2];
+      c->BindFramebuffer(frames, last);
+      if (i) {
+        /* what was seen is still seen where there is nothing more */
+        c->BindFramebuffer(0x8ca8, c->layers[old]); c->BlitFramebuffer(0, 0, width, height, 0, 0, width, height, 0x4000, 0x2600);
+        c->BindFramebuffer(frames, last);
+      }
+      c->Clear(i ? 0x100 : 0x4100);
+      c->ActiveTexture(0x84c0); c->BindTexture(0x0de1, c->layer_depths[old]); c->ActiveTexture(0x84c1); c->BindTexture(0x0de1, c->layer_colors[old]);
+      pml_card_objects(c, vertex, m, count, texts, values, sizes, i);
     }
     if (scale > 1) {
-      /* [frame] is read and [small] is written, and then [small] is read */
-      c->BindFramebuffer(0x8ca9, c->small); c->BlitFramebuffer(0, 0, width, height, 0, 0, (int)w, (int)h, 0x4000, 0x2601);
+      /* the large picture is read and [small] is written, and then [small] is read */
+      c->BindFramebuffer(0x8ca8, last); c->BindFramebuffer(0x8ca9, c->small); c->BlitFramebuffer(0, 0, width, height, 0, 0, (int)w, (int)h, 0x4000, 0x2601);
       c->BindFramebuffer(0x8ca8, c->small);
     }
+    else c->BindFramebuffer(0x8ca8, last);
     c->ReadPixels(0, 0, (int)w, (int)h, 0x1908, 0x1401, pixels);
     if (c->GetError()) pml_card_error(c, "an error of OpenGL");
   }
   pml_card_leave(c);
   return c->log[0] != 0;
 }
-static int pml_card_draw(struct pml_card *c, char *pixels, uint64_t width, uint64_t height, int scale, const char *vertex, uint64_t m, uint64_t count,
+static int pml_card_draw(struct pml_card *c, char *pixels, uint64_t width, uint64_t height, int scale, uint64_t layers, const char *vertex, uint64_t m, uint64_t count,
                          const char *texts, const float *values, const uint64_t *sizes) {
   if (!pml_card_ready(c)) return 1;
   pml_card_lock();
-  int r = pml_card_draw_all(c, pixels, width, height, scale, vertex, m, count, texts, values, sizes);
+  int r = pml_card_draw_all(c, pixels, width, height, scale, layers, vertex, m, count, texts, values, sizes);
   pml_card_unlock();
   return r;
 }

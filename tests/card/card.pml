@@ -27,10 +27,10 @@ val rec #loop differences : ∀o, sized64⟨o⟩ ⇒ str ⇒ str ⇒ uint64 ⇒ 
     k + 1u64 →
       let i = 4u64 * k.int; let bad = fun j { far (u8_to_u64 (at s (i + j))) (u8_to_u64 (at t (i + j))) };
       // the colors count only where there is something
-      let same = at s (i + 3u64) =?₈ at t (i + 3u64); let empty = at s (i + 3u64) =?₈ 0u8;
+      let same = not (bad 3u64); let empty = at s (i + 3u64) =?₈ 0u8;
       differences k s t (if same && (empty || not (bad 0u64 || bad 1u64 || bad 2u64)) { n } else { n + 1u64 }) } }
 val compare_scene : ∀m, card ⇒ str ⇒ scene⟨m⟩ ⇒ꜝ {} = fun c name l {
-  let w = 320u64; let h = 240u64; let r = card_scene c false l w h; let p = draw_points 1u64 (fun x y { color_of black x y (look l x y) }) w h;
+  let w = 320u64; let h = 240u64; let r = card_scene c false l w h; let p = draw_points 1u64 (fun x y { scene_point black l x y }) w h;
   let n = differences (sized (w * h)) r.picture.bytes p.bytes 0u64;
   if r.good && n < 100u64 { print "ok " } else { print "WRONG " }; print_str name; print " "; print_str (decimal n); print "\n";
   if r.good { {} } else { print_str (card_message c) } }
@@ -46,7 +46,22 @@ val compare_smooth : ∀m, card ⇒ str ⇒ scene⟨m⟩ ⇒ꜝ {} = fun c name 
   let n = far_means (sized (4u64 * w * h)) r.picture.bytes q.picture.bytes w 0u64;
   if r.good && q.good && n =? 0u64 { print "ok " } else { print "WRONG " }; print "smooth "; print_str name; print " "; print_str (decimal n); print "\n" }
 val alone : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ scene⟨message⟩ = fun l s u {
-  { shape = s, layout = l, values = u, click = None } :: [] }
+  { shape = s, layout = l, values = u, clear = 0u64, click = None } :: [] }
+// Two balls that are transparent and cross each other, in front of a wall: four layers, and the wall.
+val glass : shader⟨ball_of⟩ = fun o u x y {
+  let one = o.num 1f32; let zero = o.num 0f32;
+  o.share (o.div (o.sub x u.cx) u.size) (fun a { o.share (o.div (o.sub y u.cy) u.size) (fun b {
+  o.share (o.sub one (o.add (o.mul a a) (o.mul b b))) (fun c {
+  let inside = o.leq zero c;
+  o.share (o.mul (o.sqrt (o.choose inside c zero)) u.size) (fun z {
+  o.share (o.sub u.far z) (fun front { let is_back = o.leq front (o.add o.behind (o.num 0.0001f32));
+  o.share (o.choose is_back (o.add u.far z) front) (fun d {
+  o.clear (o.num 0.4f32) (o.place inside d (o.rgb u.red (o.mul u.green (o.choose is_back (o.num 0.5f32) one)) u.blue)) }) }) }) }) }) }) }
+val glasses : bool ⇒ scene⟨message⟩ = fun has_wall {
+  let ball : float32 ⇒ float32 ⇒ float32 ⇒ float32 ⇒ object⟨message⟩ = fun x far red blue {
+    { shape = glass, layout = ball_layout, clear = 2u64, click = None, values = { cx = x, cy = 0f32, far = far, size = 0.3f32, red = red, green = 0.8f32, blue = blue } } };
+  let l : scene⟨message⟩ = ball -0.1f32 0.5f32 1f32 0f32 :: ball 0.1f32 0.55f32 0f32 1f32 :: [];
+  if has_wall { { shape = wall, layout = no_layout, values = {}, clear = 0u64, click = None } :: l } else { l } }
 val main : {} =
   let c = open_card {};
   if card_works c {
@@ -54,6 +69,7 @@ val main : {} =
     compare_scene c "round" (alone disk_layout round { cx = 0.25f32, cy = -0.5f32, size = 0.4f32 });
     compare_smooth c "round" (alone disk_layout round { cx = 0.25f32, cy = -0.5f32, size = 0.4f32 });
     compare_smooth c "scene" (balls { red = 0.5f32, green = 0.4f32 });
+    compare_scene c "glass" (glasses true); compare_scene c "glass alone" (glasses false); compare_smooth c "glass" (glasses true);
     compare_scene c "mandelbrot" (alone no_layout mandelbrot {}); compare_scene c "scene" (balls { red = 0.5f32, green = 0.4f32 });
     let camera = look_at (xyz 1f32 2.2f32 5f32) (xyz 0f32 0.6f32 0f32) 0.45f32 1.3333333f32;
     compare_scene c "space" (space_scene { shadows = false, mirrors = 0u64 } camera);

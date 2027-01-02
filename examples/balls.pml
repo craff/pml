@@ -30,10 +30,10 @@ type message = [ Red ; Green ]
 // The size of each ball is the document.
 type sizes = { red : float32 ; green : float32 }
 val balls : sizes ⇒ scene⟨message⟩ = fun d {
-  let o1 : object⟨message⟩ = { shape = wall, layout = no_layout, values = {}, click = None };
-  let o2 : object⟨message⟩ = { shape = ball, layout = ball_layout, click = Some[Red]
+  let o1 : object⟨message⟩ = { shape = wall, layout = no_layout, values = {}, clear = 0u64, click = None };
+  let o2 : object⟨message⟩ = { shape = ball, layout = ball_layout, clear = 0u64, click = Some[Red]
     , values = { cx = -0.2f32, cy = 0.1f32, far = 0.6f32, size = d.red, red = 1f32, green = 0.3f32, blue = 0.2f32 } };
-  let o3 : object⟨message⟩ = { shape = ball, layout = ball_layout, click = Some[Green]
+  let o3 : object⟨message⟩ = { shape = ball, layout = ball_layout, clear = 0u64, click = Some[Green]
     , values = { cx = 0.3f32, cy = -0.1f32, far = 0.7f32, size = d.green, red = 0.2f32, green = 0.9f32, blue = 0.3f32 } };
   o1 :: o2 :: o3 :: [] }
 val step : message ⇒ sizes ⇒ sizes = fun m d {

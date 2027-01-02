@@ -28,34 +28,30 @@ let pos s i = if s.modulo = 0 then i else i mod s.modulo
 
 let rec gcd a b = if b = 0 then a else gcd b (a mod b)
 
-(** Search the smallest indexes, first [max_steps] choices only. *)
+(** Search the smallest indexes, first [max_steps] choices only. The index of a name is less
+    than the bound of the sets that contain it. *)
 let max_steps = 20_000
 
-let search : int -> set list -> string list -> int M.t option =
+let search : (set list -> int) -> set list -> string list -> int M.t option =
   fun bound sets names ->
   let steps = ref 0 in
+  (* the positions already used in each set *)
+  let places = List.map (fun s -> (s, Bytes.make (if s.modulo = 0 then bound [s] else s.modulo) '\000')) sets in
   let around = List.map (fun n ->
-    (n, List.filter (fun s -> List.mem n s.names) sets)) names in
+    let sets = List.filter (fun (s,_) -> List.mem n s.names) places in
+    (n, sets, bound (List.map fst sets))) names in
   let rec fn idx l = match l with
     | []           -> Some idx
-    | (n, sets)::l ->
-       (* positions already used in each set *)
-       let used s =
-         let gn m = match M.find_opt m idx with
-           | Some i -> [pos s i]
-           | None   -> []
-         in
-         (s, List.concat_map gn s.names)
-       in
-       let sets = List.map used sets in
+    | (n, sets, bound)::l ->
+       let put c i = List.iter (fun (s,u) -> Bytes.set u (pos s i) c) sets in
        let rec gn i =
          if i >= bound || !steps > max_steps then None else
-         match List.find_opt (fun (s,u) -> List.mem (pos s i) u) sets with
+         match List.find_opt (fun (s,u) -> Bytes.get u (pos s i) <> '\000') sets with
          | Some(s,_) -> s.fails <- s.fails + 1; gn (i+1)
          | None      ->
-            incr steps;
+            incr steps; put '\001' i;
             match fn (M.add n i idx) l with
-            | None -> gn (i+1)
+            | None -> put '\000' i; gn (i+1)
             | res  -> res
        in
        gn 0
@@ -83,10 +79,10 @@ let split : set list -> (set list * string list) list = fun sets ->
 let solve_modulo : set list * string list -> int M.t = fun (sets, names) ->
   let nb = List.length names in
   let try_sizes () =
-    let lcm a b = a / gcd a b * b in
-    let bound = List.fold_left (fun n s -> min 5000 (lcm n s.modulo)) 1 sets in
     List.iter (fun s -> s.fails <- 0) sets;
-    search bound sets names
+    (* after the least common multiple, the positions are the same again *)
+    let lcm n s = min 5000 (n / gcd n s.modulo * s.modulo) in
+    search (List.fold_left lcm 1) sets names
   in
   (* there is a solution when all the sizes are [nb] *)
   let rec grow () = match try_sizes () with
@@ -111,7 +107,7 @@ let solve_modulo : set list * string list -> int M.t = fun (sets, names) ->
 
 (** Constructors: the greatest index is as small as possible. *)
 let solve_index : set list * string list -> int M.t = fun (sets, names) ->
-  let rec fn bound = match search bound sets names with
+  let rec fn bound = match search (fun _ -> bound) sets names with
     | Some idx -> idx
     | None     -> fn (bound + 1)
   in

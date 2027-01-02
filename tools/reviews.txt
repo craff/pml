@@ -147,3 +147,4 @@
 280 | look | `fixpoint` in `src/compiler/compile.ml`: it goes down instead of up.
 281 | ok | noms des appels dans les arguments des lemmes ; lib vérifiée en 232 s au lieu de 371 s
 282 | ok | arbres et tables, prouvés
+283 | ok | le clavier dans les listes, arbres et tables

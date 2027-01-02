@@ -85,12 +85,27 @@ let rec is_break = function
   | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> is_break e
   | _ -> false
 
-(* Is the origin of the error a [qed] for a relation that does not depend upon
-   unification variables? *)
-let rec qed_failed = function
+(* The result of a function that starts with some [let]. *)
+let rec result : term -> term option = fun f ->
+  match f.elt with
+  | Valu {elt = LAbs(_,b,NoLz); _} ->
+     let t = bndr_term b in
+     (match t.elt with
+      | Appl(f,_,NoLz) -> (match result f with None -> Some t | r -> r)
+      | _              -> Some t)
+  | _                              -> None
+
+(* Is the origin of the error a relation that only depends upon the unification variables
+   created after the first [n], for a [qed] or for the result of the function [f]? *)
+let rec goal_failed n f = function
   | Type_error(E(T,t),_,Failed_to_prove(Equiv(u,_,v),_)) ->
-     Auto.is_qed t && uvars u = [] && uvars v = []
-  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> qed_failed e
+     let is_new e = List.for_all (fun (U(_,v)) -> v.uvar_key >= n) (uvars e) in
+     let is_result () = match result f with
+       | Some r -> Flow.loc t.pos = Flow.loc r.pos
+       | None   -> false
+     in
+     is_new u && is_new v && (Auto.is_qed t || is_result ())
+  | Type_error(_,_,e) | Subtype_error(_,_,_,e) -> goal_failed n f e
   | _ -> false
 
 (* Is the origin of the error a relation without unification variables, that is not
@@ -2275,6 +2290,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                  if is_singleton a <> None then (a0, false)
                  else (Pos.none (Memb(u,a0)), true)
                in
+               let nb = !(ctx.uvarcount) in
                let c = Pos.none (Func(tot,a,c,l,k)) in
                let st = save_time ctx.equations in
                try
@@ -2286,7 +2302,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                                            warn_unreachable ctx f;
                                            (t,c,Typ_Scis)
                   | e when strong && (*can_infer VoT_T f &&*) not (chk_exc e) &&
-                             not (is_break e || qed_failed e) ->
+                             not (is_break e || goal_failed nb f e) ->
                      log_typ "strong application failed (%s)" (Printexc.to_string e);
                      let first = UTimed.Time.save_futur st in
                      UTimed.Time.rollback st;

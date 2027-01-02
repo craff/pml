@@ -96,7 +96,7 @@ val get : digit ⇒ roots ⇒ value = fun d r {
     D0 → r.a | D1 → r.b | D2 → r.c | D3 → r.d | D4 → r.e | D5 → r.f | D6 → r.g | D7 → r.i
   }
 }
-val update : digit ⇒ value ⇒ roots ⇒ roots = fun n v r {
+val put_at : digit ⇒ value ⇒ roots ⇒ roots = fun n v r {
   case n {
     D0 → { a = v, b = r.b, c = r.c, d = r.d, e = r.e, f = r.f, g = r.g, i = r.i }
     D1 → { a = r.a, b = v, c = r.c, d = r.d, e = r.e, f = r.f, g = r.g, i = r.i }
@@ -154,7 +154,7 @@ val rec run : nat ⇒ nat ⇒ key ⇒ roots ⇒ roots = fun depth steps k r {
       let x = get k.b r;
       let y = get k.c r;
       let z = get k.d r;
-      let put : value ⇒ roots = fun v { run depth steps k (update k.e v r) };
+      let put : value ⇒ roots = fun v { run depth steps k (put_at k.e v r) };
       case k.a {
         D0 → put (n3 x y z)
         D1 → put (n3 x y (n1 z))
@@ -180,7 +180,7 @@ val rec run : nat ⇒ nat ⇒ key ⇒ roots ⇒ roots = fun depth steps k r {
             0        → put (n1 x)
             S[depth] →
               let work : value ⇒ value = fun v {
-                get k.d (run depth 6 (other k) (update D2 v r))
+                get k.d (run depth 6 (other k) (put_at D2 v r))
               };
               let v = jump work x y;
               verify 3 v; verify 3 z;

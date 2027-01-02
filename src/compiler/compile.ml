@@ -182,6 +182,8 @@ type instr =
   | Value of string * op                       (** get the value of a lazy block *)
   | Start of string                            (** computation of a lazy block *)
   | Spawn of string                            (** another thread may compute it *)
+  | Write of string * op * (int * op) list
+  (** the block of an old record, with some new fields *)
 
 (** Index of the constructor of a value. *)
 type tag =
@@ -252,6 +254,7 @@ let allocating : low_fun list -> string -> bool = fun funs ->
     | Seq(i,c)    ->
        (match i with
         | Alloc _   -> true
+        | Write _   -> true   (* the old fields must be read before *)
         | Call(_,c) -> call c
         | _         -> false) || code c
     | Tail c      -> call c
@@ -284,6 +287,7 @@ let uses : string -> code -> bool = fun x c ->
   and instr i = match i with
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o) -> op o
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
+    | Write(_,o,fs)           -> op o || List.exists (fun (_,o) -> op o) fs
     | Store(y,_,o) | Lazy(y,o) -> y = x || op o
     | Call(_,c)               -> call c
     | Print _                 -> false
@@ -294,7 +298,7 @@ let uses : string -> code -> bool = fun x c ->
 (** Number of words allocated without any call. *)
 let rec run c = match c with
   | Seq(Alloc(_,n,_,_),c)                 -> n + 1 + run c
-  | Seq((Call _ | Lazy _ | Print _),_)    -> 0
+  | Seq((Call _ | Lazy _ | Print _ | Write _),_) -> 0
   | Seq(_,c)                              -> run c
   | _                                     -> 0
 
@@ -356,6 +360,8 @@ declare ptr @pml_result(ptr)
 declare void @pml_start_lazy(ptr)
 declare void @pml_set_lazy(ptr, ptr)
 declare void @pml_spawn(ptr)
+declare ptr @pml_old(ptr)
+declare void @pml_write(ptr, i64, ptr)
 declare i32 @pml_take_task(ptr)
 declare ptr @pml_global(ptr)
 declare void @pml_add_static(ptr)
@@ -728,6 +734,12 @@ let print_llvm :
           let (hp, v) = result env hp cl in
           let env = match x with Some x -> M.add x v env | None -> env in
           next ~hp ~reserved:false env
+       | Write(x,o,fs) ->
+          let fs = List.map (fun (i,o) -> (i, raw (value env o))) fs in
+          let p = set "call ptr @pml_old(ptr %s) #1" (raw (value env o)) in
+          List.iter (fun (i,v) ->
+            pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" p i v) fs;
+          bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
           let hp =
             if reserved then hp else
@@ -840,6 +852,57 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
   Buffer.output_buffer ch data; output_char ch '\n';
   Buffer.output_buffer ch b
 
+(** {5 Records written in the block of an old one} *)
+
+let position_of k =
+  let (fn, p) = position (match k with Flow.Rec l -> l | _ -> ("",0,0)) in
+  Printf.sprintf "%s:%s" fn p
+
+let analyse ~all info =
+  let constrs = constrs info in
+  let headed = headers info constrs in
+  let block k con : Temporal.block =
+    let index = match con with
+      | Some (c,n,s) when constrs.merged c s -> Some n
+      | _                                    -> None
+    in
+    { size = Hashtbl.find info.layout.sizes k; header = headed k; index }
+  in
+  Temporal.analyse ~all info (calls info) block
+
+let reason : string * Temporal.why option -> string = fun (s, w) -> match w with
+  | None       -> s
+  | Some (_,q) ->
+     let p = position_of (Flow.Rec q) in
+     if s = Temporal.thread then "another thread may see it"
+     else if s = Temporal.write then "it is written again at " ^ p
+     else Printf.sprintf "%s is read after, from %s" s p
+
+(** The old variable and the positions which change, for the accepted records. *)
+let reuses results =
+  let tbl = Hashtbl.create 101 in
+  let fn ((c : Temporal.construction), r) = match r with
+    | Temporal.Reuse r -> Hashtbl.add tbl c.node (c.value, r)
+    | _                -> ()
+  in
+  List.iter fn results;
+  function
+  | Rec(k,_) as v -> List.assq_opt v (Hashtbl.find_all tbl k)
+  | _             -> None
+
+(** The program is refused if an update is not possible. *)
+let updates info =
+  if !(info.updates) = [] then (fun _ -> None) else
+    let results = analyse ~all:false info in
+    let error (c, r) = match r with
+      | Temporal.Refused(s,w) ->
+         Output.err_msg "%s: no update, %s." (position_of c.Temporal.node) (reason (s,w));
+         true
+      | _                     -> false
+    in
+    if List.mem true (List.map error results) then exit 1;
+    reuses results
+
 (** {5 From terms to low level code} *)
 
 (** What to do with the result of a term. *)
@@ -853,6 +916,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   List.iter (fun (_,defs) ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
   let used = used_vars files in
+  let update = updates info in
   let { arity; known } = calls info in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
   let constrs = constrs info in
@@ -882,17 +946,22 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
        let start = if constrs.tagged c then 1 else 0 in
-       let (start, size, fs) = match (v, c) with
-         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
-            let start = if headed r then 1 else 0 in
-            (start, Hashtbl.find info.layout.sizes r, fs)
-         | _                                 -> (start, 1, [(0,v)])
-       in
-       block (x ()) start n size fs k
-    | Rec(r,fs)       ->
-       let size = Hashtbl.find info.layout.sizes r in
-       block (x ()) (if headed r then 1 else 0) 0 size fs k
+       (match (v, c) with
+        | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
+           record (x ()) v r n fs k
+        | _                                 -> block (x ()) start n 1 [(0,v)] k)
+    | Rec(r,fs)       -> record (x ()) v r 0 fs k
     | Lam l           -> closure (x ()) (arity l.node) l k
+
+  and record x v r index fs k =
+    let start = if headed r then 1 else 0 in
+    match update v with
+    | None                  -> block x start index (Hashtbl.find info.layout.sizes r) fs k
+    | Some { old; changes } ->
+       let fs = List.filter (fun (i,_) -> List.mem i changes) fs in
+       values (List.map snd fs) (fun os ->
+         let fs = List.map2 (fun (i,_) o -> (start + i, o)) fs os in
+         valu (Var old) (fun o -> Seq(Write(x, o, fs), k (Loc x))))
 
   (* The fields are computed before the allocation, except in [fix]. *)
   and block x start index size fs k =
@@ -1159,41 +1228,23 @@ let print : info -> out_channel -> unit = fun info ch ->
 let temporal = ref false
 
 let print_temporal info =
-  let open Temporal in
   let start = Sys.time () in
-  let results = analyse info (calls info) in
+  let results = analyse ~all:true info in
+  let open Temporal in
   let time = Sys.time () -. start in
-  let pos l = let (fn, p) = position l in Printf.sprintf "%s:%s" fn p in
   let print (c, r) =
-    let (name, loc) = match (c.con, c.node) with
-      | (Some s, Flow.Rec l) -> (s, l)
-      | (_     , Flow.Rec l) -> ("{}", l)
-      | _                    -> ("{}", ("",0,0))
-    in
     let msg = match r with
       | Nothing_to_reuse                      -> None
       | Reuse {old; changes}                  ->
          Some (Printf.sprintf "reuses %s, %d of %d fields change" old.name
                  (List.length changes) (List.length c.fields))
-      | Refused (s, None)                     -> Some ("no: " ^ s)
-      | Refused (s, Some (_,q)) when s = write -> Some ("no: written again at " ^ pos q)
-      | Refused (s, Some (_,q))               ->
-         Some (Printf.sprintf "no: %s is read after, from %s" s (pos q))
+      | Refused (s, w)                        -> Some ("no: " ^ reason (s, w))
     in
-    Option.iter (Output.out "%s %s %s\n%!" (pos loc) name) msg
+    let name = Option.default "{}" c.con in
+    Option.iter (Output.out "%s %s %s\n%!" (position_of c.node) name) msg
   in
   List.iter print results;
-  let tbl = Hashtbl.create 101 in
-  let fn (c, r) = match r with
-    | Reuse r -> Hashtbl.add tbl c.node (c.value, r)
-    | _       -> ()
-  in
-  List.iter fn results;
-  let reuse v = match v with
-    | Rec(k,_) -> List.assq_opt v (Hashtbl.find_all tbl k)
-    | _        -> None
-  in
-  let s = Simulate.run info reuse in
+  let s = Simulate.run info (reuses results) in
   Output.out "records: %d built, %d in an old block, %d errors, analysis: %.3fs\n%!"
     s.built s.reused s.errors time
 
@@ -1300,7 +1351,7 @@ let compile : Flow_data.edges -> unit = fun edges ->
   let tbl () = Hashtbl.create 1001 in
   let info = { live; layout; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
-             ; lams = tbl (); apps = tbl (); cons = tbl () } in
+             ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref [] } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);
   if !temporal then print_temporal info else
   let to_file fn =

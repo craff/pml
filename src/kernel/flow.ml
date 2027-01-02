@@ -39,6 +39,9 @@ let loc : Pos.pos -> loc =
 let lam p q = Lam(loc (if Pos.has_pos p then p else q))
 let app p f = App(loc p, f)
 let reco p = Rec(loc p)
+
+(** Name of the variable that contains [r] in [update r t]. *)
+let update = "$update"
 let proj p l = Prj(loc p, l)
 let cons p c = Con(loc p, c)
 let case p = Cas(loc p)

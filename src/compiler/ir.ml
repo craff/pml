@@ -82,7 +82,8 @@ type info =
   ; deps   : (string, string) Hashtbl.t (** files used by a file *)
   ; lams   : (Flow.t, lam) Hashtbl.t (** functions that are not in a redex *)
   ; apps   : (Flow.t, int) Hashtbl.t (** number of successive applications *)
-  ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *) }
+  ; cons   : (Flow.t, valu option) Hashtbl.t (** arguments of constructors *)
+  ; updates : (valu * var) list ref (** records with the old one, given by the user *) }
 
 let alive info k p =
   try Hashtbl.find info.live.parts (k,p) with Not_found -> false
@@ -170,7 +171,26 @@ and appl info env args t = match t with
   | TAppl(k,t,u) -> appl info env ((k, term info env u) :: args) t
   | TFrce(k,t)   -> appl info env ((k, Valu Unit) :: args) t
   | _            ->
+     (* the last argument is evaluated first *)
+     let close lets t =
+       List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets)
+     in
+     let is_update b = name_of (fst (unbind b)) = Flow.update in
      let rec redex env lets args t = match (t, args) with
+       | (TValu(VLAbs(_,b)), (_,u)::args) when is_update b ->
+          let (x, t) = unbind b in
+          let (y, lets) = match u with
+            | Valu(Var y) -> (y, lets)
+            | _           -> let y = new_var "old" in (y, (y,u) :: lets)
+          in
+          let t = redex ((uid_of x, y) :: env) [] args t in
+          let rec add t = match t with
+            | Let(_,_,t)                      -> add t
+            | Valu(Rec _ as v)
+            | Valu(Con(_,_,Some(Rec _ as v))) -> info.updates := (v, y) :: !(info.updates)
+            | _                               -> ()
+          in
+          add t; close lets t
        | (TValu(VLAbs(_,b)), (_,u)::args) ->
           let (x, t) = unbind b in
           let y = new_var (name_of x) in
@@ -179,8 +199,7 @@ and appl info env args t = match t with
           let n = List.length args in
           List.iteri (fun i (k,_) -> Hashtbl.add info.apps k (n - i)) args;
           let t = term info env t in
-          (* the last argument is evaluated first *)
-          let t = List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets) in
+          let t = close lets t in
           if args = [] then t else Appl(t, args)
      in
      redex env [] args t

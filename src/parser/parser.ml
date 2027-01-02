@@ -107,6 +107,7 @@ let _that_    = Keyword.create "that"
 let _then_    = Keyword.create "then"
 let _true_    = Keyword.create "true"
 let _type_    = Keyword.create "type"
+let _update_  = Keyword.create "update"
 let _use_     = Keyword.create "use"
 let _using_   = Keyword.create "using"
 let _val_     = Keyword.create "val"
@@ -541,6 +542,9 @@ and [@cache] term_repl =
       => if_then_else _pos c t e
   ; _if_ (c::term) _then_ (t::term_opt_brace) _else_ (e::term_opt_brace)
       => if_then_else _pos c t e
+  (* Term (written in the block of an old record) *)
+  ; _update_ (r::expr (Trm A)) (t::term_opt_brace)
+      => update _pos r t
   (* Term ("show" tactic) *)
   ; deduce (a::prop) (p::~? justification)
       => show _pos a p

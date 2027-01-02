@@ -24,6 +24,8 @@ compile() {
     2) src=tests/compute/callcc_frames.pml;;
     3) src=tests/compute/many_args.pml;;
     4) src=tests/compute/parallel_wait.pml;;
+    5) src=tests/compute/update.pml;;
+    6) src=tests/compute/parallel_update.pml;;
     *) src=$2.pml
        digits=$(awk -v s="$1" 'BEGIN {
          s = s * 7919 % 262144; split("a b c d e f", x)

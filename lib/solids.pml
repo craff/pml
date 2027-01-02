@@ -72,7 +72,7 @@ val look_at : vector32 ⇒ vector32 ⇒ float32 ⇒ float32 ⇒ camera⟨float32
   let ahead = unit32 (along32 to -1f32 eye); let right = unit32 (cross32 ahead { x = 0f32, y = 1f32, z = 0f32 }); let up = cross32 right ahead;
   { eye = eye, ahead = ahead, right = scale32 (ratio *ᶠ₃₂ size) right, up = scale32 size up } }
 
-val object_of : ∀m, ∀u:ο→ο, shader⟨u⟩ ⇒ layout⟨u⟩ ⇒ u⟨float32⟩ ⇒ option⟨m⟩ ⇒ object⟨m⟩ = fun s l u c { { shape = s, layout = l, values = u, click = c } }
+val object_of : ∀m, ∀u:ο→ο, shader⟨u⟩ ⇒ layout⟨u⟩ ⇒ u⟨float32⟩ ⇒ option⟨m⟩ ⇒ object⟨m⟩ = fun s l u c { { shape = s, layout = l, values = u, clear = 0u64, click = c } }
 // The camera turns around [to], at the distance [r]: [turn] is an angle around y, and [tilt] the one from the floor.
 val turn_around : vector32 ⇒ float32 ⇒ float64 ⇒ float64 ⇒ float32 ⇒ float32 ⇒ camera⟨float32⟩ = fun to r turn tilt size ratio {
   let f = fun x { r *ᶠ₃₂ f32_of_f64 x }; let flat = cos tilt;

@@ -36,12 +36,13 @@ type loop⟨v,b,p⟩ = ∀s:ο→ο, layout⟨s⟩ ⇒ uint64 ⇒ s⟨v⟩ ⇒ (
 
 // The numbers [v], the conditions [b] and the points of an object [p]. [place c d p] is the point [p] at the distance [d], from 0
 // to 1, and nothing when [c] is false. [share] computes a value once, and [repeat n x f] is f (… (f x)),
-// with [n] times [f].
+// with [n] times [f]. [clear a p] is transparent: its opacity [a] goes from 0 to 1. Nothing is seen before the depth [behind], which is negative for
+// the first thing that is seen: a shader that is transparent begins its search there.
 type ops⟨v,b,p⟩ =
   { num : finite ⇒ v ; add : v ⇒ v ⇒ v ; sub : v ⇒ v ⇒ v ; mul : v ⇒ v ⇒ v ; div : v ⇒ v ⇒ v ; sqrt : v ⇒ v
   ; leq : v ⇒ v ⇒ b ; both : b ⇒ b ⇒ b ; choose : b ⇒ v ⇒ v ⇒ v
   ; repeat : uint64 ⇒ v ⇒ (v ⇒ v) ⇒ v ; share : v ⇒ (v ⇒ p) ⇒ p ; rgb : v ⇒ v ⇒ v ⇒ p
-  ; place : b ⇒ v ⇒ p ⇒ p ; loop : loop⟨v,b,p⟩ }
+  ; place : b ⇒ v ⇒ p ⇒ p ; clear : v ⇒ p ⇒ p ; behind : v ; loop : loop⟨v,b,p⟩ }
 // The color of the point (x, y), from -1 to 1. The variables that the program gives for each picture (the "uniforms") are an
 // argument, of type [u⟨v⟩], usually a record: a picture cannot be drawn without them.
 type shader⟨u:ο→ο⟩ = ∀v b p, ops⟨v,b,p⟩ ⇒ u⟨v⟩ ⇒ v ⇒ v ⇒ p
@@ -59,19 +60,23 @@ val clamp_law : ∀x∈float32, in_unit (clamp x) = fun x {
   if 0f32 ≤ᶠ₃₂ x { if x ≤ᶠ₃₂ 1f32 { qed } else { qed } } else { qed } }
 // The type says that all the colors can be shown, for any shader.
 type unit_float = ∃x, x∈(float32 | in_unit x)
-type pixel = { r : unit_float ; g : unit_float ; b : unit_float ; inside : bool ; depth : unit_float }
+type pixel = { r : unit_float ; g : unit_float ; b : unit_float ; inside : bool ; depth : unit_float ; opacity : unit_float }
 
 val rec #loop times : ∀o, sized64⟨o⟩ ⇒ float32 ⇒ (float32 ⇒ float32) ⇒ float32 = fun n x f {
   case n { 0u64 → x | m + 1u64 → times m (f x) f } }
 val rec #loop run_loop : ∀s:ο→ο, ∀o, sized64⟨o⟩ ⇒ s⟨float32⟩ ⇒ (s⟨float32⟩ ⇒ bool) ⇒ loop_body⟨float32,s⟩ ⇒ s⟨float32⟩ = fun n x go f {
   case n { 0u64 → x | m + 1u64 → if go x { run_loop m (f (fun x k { k x }) x (fun y { y })) go f } else { x } } }
-val run_ops : ops⟨float32,bool,pixel⟩ =
+val run_ops_behind : float32 ⇒ ops⟨float32,bool,pixel⟩ = fun z {
   { num = fun x { x }, add = fun x y { x +ᶠ₃₂ y }, sub = fun x y { x -ᶠ₃₂ y }, mul = fun x y { x *ᶠ₃₂ y }, div = fun x y { x /ᶠ₃₂ y }
   , sqrt = f32_sqrt, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
   , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }
-  , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b, inside = true, depth = 0f32 } }
-  , place = fun c d p { use clamp_law d; { p with inside = if c { p.inside } else { false }, depth = clamp d } }
-  , loop = fun l n x go f k { k (run_loop (sized n) x go f) } }
+  , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b, inside = true, depth = 0f32, opacity = 1f32 } }
+  , place = fun c d p { use clamp_law d; { p with inside = if c && z <ᶠ₃₂ clamp d { p.inside } else { false }, depth = clamp d } }
+  , clear = fun a p { use clamp_law a; { p with opacity = clamp a } }, behind = z
+  , loop = fun l n x go f k { k (run_loop (sized n) x go f) } } }
+val run_ops : ops⟨float32,bool,pixel⟩ = run_ops_behind -1f32
+// The same for what is behind the depth [z].
+val color_behind : float32 ⇒ ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ float32 ⇒ float32 ⇒ pixel = fun z s u x y { s (run_ops_behind z) u x y }
 val color_at : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ float32 ⇒ float32 ⇒ pixel = fun s u x y { s run_ops u x y }
 
 //// For the card ////////////////////////////////////////////////////////////
@@ -130,11 +135,12 @@ val text_ops : ops⟨gen,gen,gen⟩ =
       let last = concat (v :: " = " :: d.expr :: ";\n}\n" :: []);
       { lines = app c.lines (first :: loop :: app d.lines (last :: [])), expr = v, next = d.next } } }
   , share = share_text, loop = loop_text
-  , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")" }
+  , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")", clear = apply2 "opacity(" ", " ")", behind = constant "behind" }
 
 // A program in GLSL for one object: one triangle covers the picture, and the shader gives the color of each point. The program of the
 // system adds the first line, with the version. The first line of the picture is the one at the top, and a pixel is blue, green, red
-// and 1, as in lib/picture.pml.
+// and 1, as in lib/picture.pml. When [is_layered], [before] is what is seen in the layers in front of this one, and [behind] the depth of the
+// last one.
 val close vertex_text : str =
 "out vec2 p;
 void main() {
@@ -142,12 +148,19 @@ void main() {
   p = vec2(q.x, -q.y); gl_Position = vec4(q, 0.0, 1.0);
 }
 "
-val glsl : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun l s {
+val glsl : ∀u:ο→ο, bool ⇒ layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun is_layered l s {
   let variable : uint64 ⇒ gen = fun i { if i < l.size { constant (concat ("u[" :: decimal i :: "]" :: [])) } else { constant "0.0" } };
   let c = s text_ops (l.read variable) (constant "p.x") (constant "p.y") 0u64;
   let values : str = if l.size =? 0u64 { "" } else { concat ("uniform float u[" :: decimal l.size :: "];\n" :: []) };
-  concat ("precision highp float;\n" :: values :: "in vec2 p;\nout vec4 color;\nstruct hit { vec3 color; float depth; bool inside; };\n"
-    :: "hit rgb(float r, float g, float b) { return hit(clamp(vec3(r, g, b), 0.0, 1.0), 0.0, true); }\n"
-    :: "hit place(bool c, float d, hit h) { return hit(h.color, clamp(d, 0.0, 1.0), c && h.inside); }\n"
+  concat ("precision highp float;\n" :: values :: "in vec2 p;\nout vec4 color;\nstruct hit { vec3 color; float depth; bool inside; float opacity; };\n"
+    :: (if is_layered { "precision highp sampler2D;\nuniform int layer;\nuniform sampler2D depths, colors;\nfloat behind;\n" } else { "const float behind = -1.0;\n" })
+    :: "hit rgb(float r, float g, float b) { return hit(clamp(vec3(r, g, b), 0.0, 1.0), 0.0, true, 1.0); }\n"
+    :: "hit place(bool c, float d, hit h) { float e = clamp(d, 0.0, 1.0); return hit(h.color, e, c && h.inside && behind < e, h.opacity); }\n"
+    :: "hit opacity(float a, hit h) { return hit(h.color, h.depth, h.inside, clamp(a, 0.0, 1.0)); }\n"
     :: "void main() {\n"
-    :: app c.lines ("hit h = " :: c.expr :: ";\nif (!h.inside) { discard; }\ncolor = vec4(h.color.bgr, 1.0); gl_FragDepth = h.depth;\n}\n" :: [])) }
+    :: (if is_layered {
+      "ivec2 q = ivec2(gl_FragCoord.xy); vec4 before = vec4(0.0); behind = -1.0;\nif (layer > 0) { before = texelFetch(colors, q, 0); behind = texelFetch(depths, q, 0).r; }\nif (before.a > 0.998) { discard; }\n"
+    } else { "" })
+    :: app c.lines ("hit h = " :: c.expr :: ";\nif (!h.inside) { discard; }\n"
+      :: (if is_layered { "color = before + (1.0 - before.a) * vec4(h.opacity * h.color.bgr, h.opacity);" } else { "color = vec4(h.color.bgr, 1.0);" })
+      :: " gl_FragDepth = h.depth;\n}\n" :: [])) }

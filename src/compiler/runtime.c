@@ -32,16 +32,31 @@ typedef uintptr_t word;
 #define CONT 16               /* continuation */
 #define STATIC 24             /* constant closure */
 #define LAZY 32               /* code, state, result, and values used by the code */
+#define ARRAY 40              /* see [Arrays] */
 /* Then: 10 bits for the number of values, 6 bits for the number of raw words, 8 bits
    that say which ones of the first raw words are values, and 32 bits for the index of
    the constructor. A continuation only has a size. */
 #define NB_VALUES(w) ((w) >> 8 & 1023)
 #define NB_RAWS(w) ((w) >> 18 & 63)
 #define MASK(w) ((w) >> 24 & 255)
-#define WSIZE(w) (KIND(w) == CONT ? (w) >> 8 : NB_VALUES(w) + NB_RAWS(w))
+#define WSIZE(w)                                                                    \
+  (KIND(w) == CONT ? (w) >> 8 : KIND(w) == ARRAY ? (w) >> 16                        \
+                                                 : NB_VALUES(w) + NB_RAWS(w))
 #define FIRST(w) (KIND(w) != VALUES)        /* position of the first value */
 #define LAST(w) (FIRST(w) + NB_VALUES(w))   /* position after the last one */
 #define W(v) (((word *)(v))[-1])
+
+/* {5 Arrays} */
+
+/* An array contains the number of elements, possibly the first index (otherwise this is
+   0), and the elements. After the first byte, its header has two flags, 4 bits for the
+   representation of the elements, and the number of words. */
+#define HAS_VALUES(w) ((w) >> 8 & 1)
+#define START(w) (1 + ((w) >> 9 & 1))       /* position of the first element */
+#define REPR(w) ((w) >> 12 & 15)            /* 0: values, 1 to 8: type of the integers */
+#define BOXED 15                            /* values, or blocks with an integer */
+#define REPR_BITS(r) ((r) == 0 || (r) == BOXED ? 64 : 8L << (((r) - 1) >> 1))
+#define NUMBER 64                           /* flag of a block with an integer */
 
 /* tests/gc/pause.h changes these definitions. */
 #ifndef GC_TEST
@@ -126,6 +141,7 @@ struct thread {
   fiber *ready, **last_ready; /* they have the result they waited for */
   fiber *unused;              /* they have finished their task */
   int waiting;                /* number of fibers that wait */
+  val array, element;         /* results of [pml_fit] */
   int sleeping;               /* it needs a task or a result */
   int victim;                 /* where it tries to steal first */
   pthread_cond_t wake;
@@ -779,6 +795,11 @@ static void visit_blocks(thread *t, int deep) {
       visit_cont(t, v, !minor);
       continue;
     }
+    if (KIND(w) == ARRAY) {
+      if (HAS_VALUES(w))
+        for (size_t i = START(w); i < WSIZE(w); i++) visit_field(t, v, w, i, minor, deep);
+      continue;
+    }
     for (size_t i = FIRST(w); i < LAST(w); i++) visit_field(t, v, w, i, minor, deep);
     size_t i = LAST(w);
     for (word m = MASK(w); m; m >>= 1, i++)
@@ -797,6 +818,10 @@ static void mark_all(void) {
       val v = (val)major.todo.data[--major.todo.nb];
       word w = LOAD(&W(v));
       if (KIND(w) == CONT) mark_cont(v);
+      else if (KIND(w) == ARRAY) {
+        if (HAS_VALUES(w))
+          for (size_t i = START(w); i < WSIZE(w); i++) mark(LOAD(F(v) + i));
+      }
       else {
         for (size_t i = FIRST(w); i < LAST(w); i++) mark(LOAD(F(v) + i));
         size_t i = LAST(w);
@@ -1792,6 +1817,151 @@ val pml_tick(val zero, val s) {
     if (CAS(&the_clock, &c, s)) return n;
   }
 }
+
+/* {5 Arrays} */
+
+typedef struct { val p; word n; } mixed;     /* value, or mark and integer */
+#define MARK_OF(r) ((val)(-2 * (long)(r) - 1))
+
+static inline word header(val v) {
+  word w = LOAD(&W(v));
+  return w & 1 ? w : LOAD(&W(w));
+}
+
+/* Number of words for [n] elements, with a small number of bits. */
+word pml_array_size(word n, long bits, long start) {
+  if (n >> 32) pml_abort("array too big");
+  return start + (n * bits + 63) / 64;
+}
+
+/* Build an array where there is enough memory. The values are not initialised after a
+   GC, so they must be. */
+val pml_new_array(val *hp, word size, word flags, word n, word first) {
+  val *t = hp + 1;
+  hp[0] = (val)(size << 16 | flags | ARRAY | 1);
+  t[0] = (val)n;
+  if (START(flags) == 2) t[1] = (val)first;
+  if (HAS_VALUES(flags)) memset(t + START(flags), 0, (size - START(flags)) * sizeof(val));
+  return t;
+}
+
+static inline word read_raw(char *d, word i, long r) {
+  switch (r) {
+  case 1: return ((uint8_t *)d)[i];
+  case 2: return (long)((int8_t *)d)[i];
+  case 3: return ((uint16_t *)d)[i];
+  case 4: return (long)((int16_t *)d)[i];
+  case 5: return ((uint32_t *)d)[i];
+  case 6: return (long)((int32_t *)d)[i];
+  default: return ((word *)d)[i];
+  }
+}
+
+static inline void write_raw(char *d, word i, long bits, word n) {
+  switch (bits) {
+  case 8: ((uint8_t *)d)[i] = n; break;
+  case 16: ((uint16_t *)d)[i] = n; break;
+  case 32: ((uint32_t *)d)[i] = n; break;
+  case 64: ((word *)d)[i] = n; break;
+  default: {                               /* 1, 2 or 4 bits */
+    long s = (i * bits) & 7, m = ((1 << bits) - 1) << s;
+    uint8_t *b = (uint8_t *)d + (i * bits >> 3);
+    *b = (*b & ~m) | (n << s & m);
+  }
+  }
+}
+
+/* Representation of an element, from its mark. */
+long pml_repr(val p) { return (long)p < 0 ? (-1 - (long)p) >> 1 : 0; }
+
+/* The element number [i], for an array whose representation is not known. */
+mixed pml_get(val t, word i) {
+  word w = header(t);
+  long r = REPR(w);
+  val *d = F(t) + START(w);
+  if (r == 0) return (mixed){ LOAD(d + i), 0 };
+  if (r != BOXED) return (mixed){ MARK_OF(r), read_raw((char *)d, i, r) };
+  val v = LOAD(d + i);
+  if (IS_ATOMIC(v) || !v || !(header(v) & NUMBER)) return (mixed){ v, 0 };
+  return (mixed){ MARK_OF(7), ((word *)v)[0] };
+}
+
+/* Write a value in an array being built, that may be in the major heap. */
+void pml_put_value(val t, word i, val v) { write_field(resolve(t), i, v); }
+
+void pml_put_raw(val t, word start, word i, long bits, word n) {
+  write_raw((char *)(F(t) + start), i, bits, n);
+}
+
+/* The array must accept this element: see [pml_fit]. */
+void pml_put(val t, word i, val p, word n) {
+  word w = header(t);
+  long r = REPR(w);
+  if (r == 0 || r == BOXED) write_field(resolve(t), START(w) + i, p);
+  else write_raw((char *)(F(t) + START(w)), i, REPR_BITS(r), n);
+}
+
+/* All the elements of a new array are the same. */
+void pml_fill(val t, word start, word nb, long bits, word n) {
+  char *d = (char *)(F(t) + start);
+  if (bits == 8) memset(d, n, nb);
+  else if (bits < 8) {
+    long b = 0;
+    for (long i = 0; i < 8; i += bits) b |= n << i;
+    memset(d, b, (nb * bits + 7) / 8);
+  } else for (word i = 0; i < nb; i++) write_raw(d, i, bits, n);
+}
+
+word pml_copy_size(val t) { return WSIZE(header(t)); }
+
+val pml_copy(val *hp, val t) {
+  word w = header(t);
+  hp[0] = (val)(w & ~(word)(MARK | COLOR));
+  memcpy(hp + 1, t, WSIZE(w) * sizeof(val));
+  return hp + 1;
+}
+
+/* Memory to put the element [p] in the array [t]. An array usually has the same
+   representation as its new elements. Otherwise its integers must be in blocks. */
+word pml_fit_size(val t, val p) {
+  word w = header(t);
+  long r = REPR(w), q = pml_repr(p);
+  if (LIKELY(r == q)) return 0;
+  word n = ((word *)t)[0];
+  word box = q ? 2 : 0;
+  if (r == BOXED) return box;
+  return box + 1 + START(w) + n + (r ? 2 * n : 0);
+}
+
+static val box(val **hp, word n) {
+  val *p = *hp;
+  p[0] = (val)((word)1 << 18 | NUMBER | 1);
+  p[1] = (val)n;
+  *hp = p + 2;
+  return p + 1;
+}
+
+/* The results are in [self]. */
+void pml_fit(val *hp, val t, val p, word n) {
+  word w = header(t);
+  long r = REPR(w);
+  if ((long)p < 0) p = box(&hp, n);
+  if (r != BOXED) {
+    word nb = ((word *)t)[0], start = START(w);
+    val *d = F(t) + start;
+    val *u = hp + 1;
+    hp += 1 + start + nb;
+    u[-1] = (val)((start + nb) << 16 | (word)BOXED << 12 | (w & 512) | 256 | ARRAY | 1);
+    memcpy(u, t, start * sizeof(val));
+    for (word i = 0; i < nb; i++)
+      u[start + i] = r ? box(&hp, read_raw((char *)d, i, r)) : LOAD(d + i);
+    t = u;
+  }
+  self.array = t;
+  self.element = p;
+}
+val pml_fit_array(void) { return self.array; }
+val pml_fit_element(void) { return self.element; }
 
 void pml_main(char *hp);
 int main(int argc, char **argv) {

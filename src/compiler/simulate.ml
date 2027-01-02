@@ -9,6 +9,7 @@ module I = Map.Make(Int)
 type value =
   | VUnit
   | VNum of int64
+  | VTab of int64 * value array
   | VCon of string * value
   | VRec of record
   | VFun of lam * env ref
@@ -72,6 +73,7 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
     | Glob g          -> glob g
     | Unit            -> VUnit
     | Num(_,n)        -> VNum n
+    | Tab(_,_,n,l)    -> VTab(n, Array.of_list (List.map (valu env) l))
     | Lam l           ->
        if l.laz = NoLz then VFun(l, ref env) else VLaz(l, ref env, ref None)
     | Con(k,_,w)      ->
@@ -104,6 +106,31 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
          | None               -> raise (Stop "bad operation")
        in
        k r
+    | Arr(_,kd,o,vs,_) ->
+       let get i = deref (valu env (List.nth vs i)) in
+       let numb i = match get i with VNum n -> n | _ -> raise (Stop "bad number") in
+       let arr i = match get i with VTab(n,t) -> (n,t) | _ -> raise (Stop "bad array") in
+       let call f v = apply f [v] (fun v -> v) in
+       let make lo t = VTab((if t = [||] then 1L else lo), t) in
+       let size () = Int64.to_int (Prim.size kd (numb 0) (numb 1)) in
+       let index (n,_) i = Int64.to_int (Int64.sub i n) in
+       k (match o with
+          | Make    -> make (numb 0) (Array.make (size ()) (get 2))
+          | Init    ->
+             let f i = call (get 2) (VNum (Int64.add (numb 0) (Int64.of_int i))) in
+             make (numb 0) (Array.init (size ()) f)
+          | Min     -> VNum (fst (arr 0))
+          | Max     ->
+             let (n,t) = arr 0 in VNum (Int64.add n (Int64.of_int (Array.length t - 1)))
+          | In      ->
+             let (_,t) as a = arr 0 in
+             let i = index a (numb 1) in
+             get (if 0 <= i && i < Array.length t then 2 else 3)
+          | Get     -> let (_,t) as a = arr 0 in t.(index a (numb 1))
+          | Set     ->
+             let (n,t) as a = arr 0 in
+             let t = Array.copy t in t.(index a (numb 1)) <- get 2; VTab(n,t)
+          | Map     -> let (n,t) = arr 1 in VTab(n, Array.map (call (get 0)) t))
     | Nat(v,_,_)   ->
        let rec fn n acc = if n = 0L then acc else fn (Int64.pred n) (VCon("S", acc)) in
        k (fn (number env v) (VCon("Zero", VUnit)))

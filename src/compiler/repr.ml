@@ -22,12 +22,25 @@ type place =
   | Result of int
   (** of the function with this argument, or value given to this continuation *)
   | Field  of Flow.t * string     (** of a record, or a constructor *)
+  | Elem   of int                 (** elements of the arrays built or used here *)
   | Other  of int
+
+(** Elements of the arrays that a part of the program may use. *)
+type elements =
+  | Values
+  | Numbers of Prim.kind
+  | Small   of int   (** constructors without argument, on some bits *)
+  | Dynamic          (** the header of the array says what it contains *)
+
+type array =
+  { elements : elements
+  ; first    : bool  (** is the first index in the block ? Otherwise this is 0 *) }
 
 type t =
   { field  : Flow.t -> string -> kind
   ; small  : Flow.t -> string -> small option  (** may this field be small ? *)
   ; numbers : Flow.t -> string -> Prim.kind list (** integers of this field *)
+  ; array  : int -> array
   ; var    : var -> kind
   ; glob   : glob -> kind
   ; arg    : Flow.t -> kind   (** to pass the argument of a function, or application *)
@@ -82,13 +95,15 @@ let conventions info calls kind =
 let width n =
   let rec fn b = if n lsr b = 0 then b else fn (2 * b) in fn 1
 
-let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
-  fun info calls links ->
+(** [arrays] contains the links between the constructions and the uses of the arrays that
+    are already known. *)
+let rec compute info calls links arrays =
   let next = Hashtbl.create 1001 in
   let flow p q = Hashtbl.add next p q in
   (* the fields used by the same projection have the same representation *)
   let same p q = flow p q; flow q p in
   let numbers = ref [] and others = ref [] and atoms = ref [] in
+  let nonzero = ref [] in
   let number p k = numbers := (k,p) :: !numbers in
   let other p = others := p :: !others in
   let fresh () = Other (new_id ()) in
@@ -98,6 +113,10 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
     | _                               -> ()
   in
   List.iter link links;
+  List.iter (fun (i,j) -> same (Elem i) (Elem j)) arrays;
+  (* where each array is built and used *)
+  let built = ref [] and used = ref [] in
+  let firsts = ref [] and maps = ref [] in
   let labels = Hashtbl.create 101 in
   let add (k,l) live = match k with
     | Flow.Rec _ when live -> Hashtbl.add labels (k, Layout.field info.layout k l) l
@@ -108,7 +127,7 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   let rec valu p v = match v with
     | Var x     -> flow (Var_ x.id) p
     | Glob g    -> flow (Glob_ g.gname) p
-    | Num(k,_)  -> number p k
+    | Num(k,n)  -> number p k; if n <> 0L then nonzero := p :: !nonzero
     | Unit      -> ()                               (* dead, or never read *)
     | Lam l     -> other p; term (Result l.arg.id) l.body
     | Con(_,n,None) -> atoms := (n,p) :: !atoms
@@ -117,8 +136,35 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
        other p; Option.iter (valu (Field(k,c))) v
     | Rec(k,fs) ->
        other p; List.iter (fun (i,v) -> valu (Field(k, Hashtbl.find labels (k,i))) v) fs
+    | Tab(i,k,n,l) ->
+       if l <> [] then (let q = fresh () in valu q (Num(k,n)); firsts := (i,q) :: !firsts);
+       other p; built := (i,p) :: !built; List.iter (valu (Elem i)) l
+  and array p i kd o vs k =
+    let build () = other p; built := (i,p) :: !built in
+    let use v = let q = fresh () in used := (i,q) :: !used; valu q v in
+    let call arg res =
+      List.iter (fun (l : lam) -> arg (Var_ l.arg.id); flow (Result l.arg.id) res)
+        (calls.funs k)
+    in
+    match ((o : Prim.array_op), vs) with
+    | (Make, [lo;_;x])  ->
+       let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
+       build (); valu (Elem i) x
+    | (Init, [lo;_;f])  ->
+       let q = fresh () in valu q lo; firsts := (i,q) :: !firsts;
+       build (); valu (fresh ()) f; call (fun p -> number p kd; nonzero := p :: !nonzero) (Elem i)
+    | ((Min | Max), [t]) -> use t; number p kd; nonzero := p :: !nonzero
+    | (Get, t::_)       -> use t; flow (Elem i) p
+    | (Set, [t;_;x])    -> build (); use t; valu (Elem i) x
+    | (Map, [f;t])      ->
+       (* the numbers of the new array are the opposite *)
+       other p; built := (-i,p) :: !built; maps := (i,-i) :: !maps;
+       use t; valu (fresh ()) f; call (fun p -> flow (Elem i) p) (Elem (-i))
+    | (In, t::_::bools) -> use t; List.iter (valu p) bools
+    | _                 -> assert false
   and term p t = match t with
     | Valu v       -> valu p v
+    | Arr(i,kd,o,vs,k) -> array p i kd o vs k
     | Let(x,t,u)   -> term (Var_ x.id) t; term p u
     | Fix(x,v)     -> valu (Var_ x.id) v; flow (Var_ x.id) p
     | Appl(t,args) ->
@@ -143,7 +189,7 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
          term p t
        in
        valu (fresh ()) v; List.iter branch bs
-    | Oper(k,o,_,None)      -> number p (Prim.result k o)
+    | Oper(k,o,_,None)      -> number p (Prim.result k o); nonzero := p :: !nonzero
     | Oper(_,_,_,Some(t,f)) -> valu p t; valu p f
     | Clock(z,s)
     | Nat(_,z,s)           ->
@@ -189,9 +235,33 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
     | ([] , false) -> None
     | _            -> Some Mixed
   in
+  let news =
+    let used = !used in
+    List.concat_map (fun (i,here) ->
+      List.filter_map (fun (j,q) ->
+        if i <> j && here q && not (List.mem (i,j) arrays) then Some (i,j) else None) used)
+      (group !built)
+  in
+  if news <> [] then compute info calls links (news @ arrays) else
+  let array =
+    let nonzero = reach !nonzero in
+    let index = components (!maps @ arrays) in
+    let first = List.filter_map (fun (i,q) -> if nonzero q then Some (index i) else None)
+                  !firsts in
+    fun i ->
+      let elements =
+        match (kind (Elem i), keys numbers (Elem i), keys atoms (Elem i)) with
+        | (Some (Raw k), _, _)                          -> Numbers k
+        | (Some Mixed, _, _)                            -> Dynamic
+        | (_, _, (_::_ as ns)) when not (block (Elem i)) ->
+           Small (width (List.fold_left max 0 ns))
+        | _                                             -> Values
+      in
+      { elements; first = List.mem (index i) first }
+  in
   let (arg, result) = conventions info calls kind in
   let inner (l : lam) = kind (Result l.arg.id) in
-  { field = (fun k l -> get (kind (Field(k,l)))); small
+  { field = (fun k l -> get (kind (Field(k,l)))); small; array
   ; numbers = (fun k l -> keys numbers (Field(k,l)))
   ; var = (fun x -> get (kind (Var_ x.id)))
   ; glob = (fun g -> get (kind (Glob_ g.gname)))

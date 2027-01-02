@@ -28,6 +28,8 @@ type valu =
   | Con  of Flow.t * int * valu option
   | Rec  of Flow.t * (int * valu) list (** live fields with their positions *)
   | Num  of Prim.kind * int64          (** machine integer *)
+  | Tab  of int * Prim.kind * int64 * valu list
+  (** array: a number for its construction, first index, elements *)
   | Unit                               (** or dead value *)
 
 and lam =
@@ -52,6 +54,8 @@ and term =
   | Clock of valu * valu (** zero, and its successor *)
   | Oper  of Prim.kind * Prim.op * valu list * (valu * valu) option
   (** for a test, the values of [true] and [false] *)
+  | Arr   of int * Prim.kind * Prim.array_op * valu list * Flow.t
+  (** operation on arrays, with a number, and the node to apply a function *)
   | Nat   of valu * valu * valu (** machine integer, zero, and its successor *)
   | Fail  of string
 
@@ -107,7 +111,7 @@ let rec valu info env v : valu = match v with
      Glob g
   | VScis        -> Unit
   | VNumb(k,n)   -> Num(k,n)
-  | VArry _      -> Unit
+  | VArry(k,n,t) -> Tab(new_id (), k, n, List.map (valu info env) (Array.to_list t))
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -178,7 +182,18 @@ and term info env t : term = match t with
        | _                                        -> Case(k, valu info env v, bs)
      end
   | TPrnt(s)      -> Prnt s
-  | TOper(_,Prim.Array _,_,_) -> Fail "the arrays are not implemented"
+  | TOper(k,Prim.Array o,vs,p) ->
+     let vs = List.map (valu info env) vs in
+     begin
+       match (o, vs) with
+       | (Prim.In, _) ->
+          let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
+          Arr(new_id (), k, o, vs @ [bool "true"; bool "false"], Flow.Non)
+       | _            ->
+          let node = Flow.App(p,"array") in
+          if o = Prim.Init || o = Prim.Map then Hashtbl.add info.apps node 1;
+          Arr(new_id (), k, o, vs, node)
+     end
   | TOper(kd,o,vs,p) ->
      let vs = List.map (valu info env) vs in
      let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in
@@ -264,6 +279,7 @@ let rec fvs_valu v acc = match v with
   | Lam l        -> fvs_lam l acc
   | Con(_,_,Some v) -> fvs_valu v acc
   | Rec(_,fs)    -> List.fold_left (fun acc (_,v) -> fvs_valu v acc) acc fs
+  | Tab(_,_,_,l) -> List.fold_left (fun acc v -> fvs_valu v acc) acc l
   | Con(_,_,None)
   | Glob _
   | Num _
@@ -297,6 +313,7 @@ and fvs_term t acc = match t with
      let fn acc (_,x,t) = under [x] (fvs_term t) acc in
      List.fold_left fn (fvs_valu v acc) bs
   | Oper(_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
+  | Arr(_,_,_,vs,_) -> List.fold_left (fun acc v -> fvs_valu v acc) acc vs
   | Nat(v,_,_)    -> fvs_valu v acc
   | Prnt _
   | Clock _
@@ -320,6 +337,7 @@ let constant : valu -> const option = fun v -> match v with
   | Num(k,n)        -> Some (CNum(k,n))
   | Unit            -> Some CUnit
   | Con(_,_,Some _)
+  | Tab _
   | Rec _           -> None
 
 (** Find the variables which are constants. The outer binders come first. *)
@@ -348,11 +366,13 @@ let rec find_const : term -> const option = fun t -> match t with
   | Oper _
   | Nat _
   | Fail _      -> None
+  | Arr(_,_,_,vs,_) -> List.iter find_const_valu vs; None
 
 and find_const_valu v = match v with
   | Lam l         -> ignore (find_const l.body)
   | Con(_,_,Some v) -> find_const_valu v
   | Rec(_,fs)     -> List.iter (fun (_,v) -> find_const_valu v) fs
+  | Tab(_,_,_,l)  -> List.iter find_const_valu l
   | Var _
   | Glob _
   | Con(_,_,None)
@@ -372,7 +392,7 @@ type calls =
   ; known : Flow.t -> lam option (** the function, if there is only one *) }
 
 (** Representative of the connected component of a node. *)
-let components : (Flow.t * Flow.t) list -> Flow.t -> Flow.t = fun links ->
+let components : ('a * 'a) list -> 'a -> 'a = fun links ->
   let parent = Hashtbl.create 1001 in
   let rec repr k = match Hashtbl.find_opt parent k with
     | None   -> k

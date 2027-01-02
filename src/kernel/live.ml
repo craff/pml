@@ -61,7 +61,10 @@ let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term
   and func k = lams := k :: !lams
   and call fs k = List.iter (fun f -> Hashtbl.add calls k f) fs
   and term fs t = match t with
-    | TVari _ | TClck _ | TOper _ -> ()
+    | TVari _ | TClck _ -> ()
+    | TOper(_,Prim.Array (Prim.Init | Prim.Map),l,p) ->
+       call fs (Flow.App(p,"array")); List.iter (valu fs) l
+    | TOper(_,_,l,_)    -> List.iter (valu fs) l
     | TValu v           -> valu fs v
     (* the body of a redex is a part of the function around it *)
     | TAppl(k,TValu(VLAbs(l,b)),u) ->
@@ -282,14 +285,15 @@ let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
        son (Flow.clock "S") "S" (succ zero)
     | TOper(_,Prim.Array o,l,p) ->
        if o = Prim.Init || o = Prim.Map then user (Flow.App(p,"array")) ignore;
-       List.iter (valu fs) l
-    | TOper(_,_,l,p) ->
        List.iter (valu fs) l;
-       make (Flow.Con(p,"true")) ignore; make (Flow.Con(p,"false")) ignore
+       if o = Prim.In then test p
+    | TOper(_,_,l,p) -> List.iter (valu fs) l; test p
     | TClck(v)      ->
        valu fs v; (* two values must not have the same number *)
        valu fs (succ zero);
        son (Flow.clock "S") "S" (succ zero)
+  and test : Flow.loc -> unit = fun p ->
+    make (Flow.Con(p,"true")) ignore; make (Flow.Con(p,"false")) ignore
   and stac : Flow.t list -> e_stac -> unit = fun fs s ->
     match s with
     | SVari(_)      -> ()

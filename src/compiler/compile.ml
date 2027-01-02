@@ -103,6 +103,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Lam l           -> term l.body
     | Con(_,_,Some v) -> valu v
     | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
+    | Tab(_,_,_,l)    -> List.iter valu l
     | Con(_,_,None)
     | Glob _
     | Num _
@@ -119,6 +120,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Case(_,v,l)     -> valu v; List.iter (fun (_,_,t) -> term t) l
     | Oper(_,_,vs,_)  -> List.iter valu vs
     | Nat(v,_,_)      -> valu v
+    | Arr(_,_,_,vs,_) -> List.iter valu vs
     | Prnt _
     | Clock _
     | Fail _          -> ()
@@ -186,6 +188,18 @@ type instr =
   | Load_small of string * op * int * Repr.small * bool
   (** raw integer, or constructor: position in the header, and is it possibly atomic ? *)
   | Fill_small of string * int * Repr.small * op (** in a new block *)
+  | Size  of string * Prim.kind * op * op
+  (** number of indexes between these bounds *)
+  | New_array of string * Repr.array * op * op * op list
+  (** Number of elements, first index, and possibly an element that all the array contains.
+      Without it, an array with several representations is empty. *)
+  | Copy_array of string * op
+  | Length of string * op
+  | First of string * op                       (** if it is in the array *)
+  | Get_elem of string list * Repr.array * op * op
+  | Put_elem of op * Repr.array * op * op list
+  | Fit of string * string * op * op * op
+  (** array and element, such that the element can be put in the array *)
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op                       (** block with a raw integer *)
@@ -271,7 +285,7 @@ let allocating : low_fun list -> string -> bool = fun funs ->
   let rec code c = match c with
     | Seq(i,c)    ->
        (match i with
-        | Alloc _
+        | Alloc _ | New_array _ | Copy_array _ | Fit _
         | Box _     -> true
         | Write _   -> true   (* the old fields must be read before *)
         | Call(_,c) -> call c
@@ -315,6 +329,12 @@ let uses : string -> code -> bool = fun x c ->
     | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
     | Load_mixed(_,_,o,_,_,_,_) | Load_packed(_,_,o,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
     | Pack(y,_,l)             -> y = x || List.exists (fun (_,p,r) -> op p || op r) l
+    | Size(_,_,a,b)           -> op a || op b
+    | New_array(_,_,a,b,l)    -> List.exists op (a::b::l)
+    | Copy_array(_,o) | Length(_,o) | First(_,o) -> op o
+    | Get_elem(_,_,a,b)       -> op a || op b
+    | Put_elem(a,_,b,l)       -> List.exists op (a::b::l)
+    | Fit(_,_,a,b,c)          -> op a || op b || op c
     | Fill_small(y,_,_,o)     -> y = x || op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
     | Prim(_,_,_,os,None)       -> List.exists op os
@@ -333,7 +353,8 @@ let uses : string -> code -> bool = fun x c ->
 let rec run c = match c with
   | Seq(Box _,c)                          -> 2 + run c
   | Seq(Alloc(_,(n,m),_,_),c)             -> n + m + 1 + run c
-  | Seq((Call _ | Lazy _ | Print _ | Tick _ | Write _),_) -> 0
+  | Seq((Call _ | Lazy _ | Print _ | Tick _ | Write _
+        | New_array _ | Copy_array _ | Fit _),_) -> 0
   | Seq(_,c)                              -> run c
   | _                                     -> 0
 
@@ -400,6 +421,20 @@ declare i32 @pml_full(ptr, i64)
 declare void @pml_print(ptr)
 declare ptr @pml_tick(ptr, ptr)
 declare void @pml_abort(ptr)
+declare i64 @pml_array_size(i64, i64, i64)
+declare ptr @pml_new_array(ptr, i64, i64, i64, i64)
+declare i64 @pml_repr(ptr)
+declare { ptr, i64 } @pml_get(ptr, i64)
+declare void @pml_put_value(ptr, i64, ptr)
+declare void @pml_put_raw(ptr, i64, i64, i64, i64)
+declare void @pml_put(ptr, i64, ptr, i64)
+declare void @pml_fill(ptr, i64, i64, i64, i64)
+declare i64 @pml_copy_size(ptr)
+declare ptr @pml_copy(ptr, ptr)
+declare i64 @pml_fit_size(ptr, ptr)
+declare void @pml_fit(ptr, ptr, ptr, i64)
+declare ptr @pml_fit_array()
+declare ptr @pml_fit_element()
 declare void @pml_restore(ptr, ptr, ptr)
 declare i32 @pml_is_done(ptr)
 declare ptr @pml_result(ptr)
@@ -847,6 +882,33 @@ let print_llvm :
     | Seq(i,c)           ->
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
        let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
+       (* The memory for a number of words that is only known by the program. *)
+       let room hp nb =
+         let size = set "shl i64 %s, 3" nb in
+         let full = set "icmp ne i32 %s, 0"
+                      (set "call i32 @pml_full(ptr %s, i64 %s) #1" hp size) in
+         let hp = choose ~prof:", !prof !0" full "ptr"
+                    (fun () -> set "call ptr @pml_collect(ptr %s, i64 %s)" hp size)
+                    (fun () -> hp) in
+         (hp, set "getelementptr ptr, ptr %s, i64 %s" hp nb)
+       in
+       (* The bits of an element whose representation is known. *)
+       let elem_bits (a : Repr.array) l = match (a.elements, l) with
+         | (Numbers _, [r])          -> numb env r
+         | (Small _, [o])            -> atoms_index (value env o)
+         | (Values, [o])             -> set "ptrtoint ptr %s to i64" (raw (value env o))
+         | (Dynamic, [p;r])          ->
+            let p = value env p in
+            set "select i1 %s, i64 %s, i64 %s" (is_raw p) (numb env r)
+              (set "ptrtoint ptr %s to i64" (raw p))
+         | _                         -> assert false
+       in
+       let bits (a : Repr.array) = match a.elements with
+         | Numbers k -> k.bits
+         | Small n   -> n
+         | _         -> 64
+       in
+       let first_elem (a : Repr.array) = if a.first then 2 else 1 in
        (* Write a field in a new block, at the address [v] of type [ty], and return the
           allocation pointer. *)
        let write (ty, v) hp i =
@@ -1083,6 +1145,107 @@ let print_llvm :
           in
           let (ty, none) = match s with Number _ -> ("i64", "0") | Atoms _ -> (gc, "null") in
           bind x (if atomic_ then choose (atomic v) ty (fun () -> none) read else read ())
+       | Size(x,k,a,b)  ->
+          let (a, b) = (numb env a, numb env b) in
+          let c = set "icmp %s i64 %s, %s" (if k.signed then "sgt" else "ugt") a b in
+          let n = set "add i64 %s, 1" (set "sub i64 %s, %s" b a) in
+          (* all the indexes: this is too much, and not 0 *)
+          let n = set "select i1 %s, i64 -1, i64 %s" (set "icmp eq i64 %s, 0" n) n in
+          bind x (set "select i1 %s, i64 0, i64 %s" c n)
+       | New_array(x,a,n,first,l) ->
+          let n = numb env n in
+          let (repr, bits, values) = match (a.elements, l) with
+            | (Dynamic, p::_) ->
+               let r = set "call i64 @pml_repr(ptr %s) #1" (raw (value env p)) in
+               let is = set "icmp eq i64 %s, 0" r in
+               let b = set "shl i64 8, %s"
+                         (set "lshr i64 %s, 1" (set "sub i64 %s, 1" r)) in
+               (r, set "select i1 %s, i64 64, i64 %s" is b, set "zext i1 %s to i64" is)
+            | (Numbers k, _)  -> (string_of_int (Repr.code k + 1), string_of_int k.bits, "0")
+            | (Small n, _)    -> ("0", string_of_int n, "0")
+            | _               -> ("0", "64", "1")
+          in
+          let size = set "call i64 @pml_array_size(i64 %s, i64 %s, i64 %d) #1"
+                       n bits (first_elem a) in
+          let (hp, next_hp) = room hp (set "add i64 %s, 1" size) in
+          let flags = set "or i64 %s, %d" (set "shl i64 %s, 12" repr)
+                        (if a.first then 512 else 0) in
+          let flags = set "or i64 %s, %s" flags (set "shl i64 %s, 8" values) in
+          let t =
+            set "call ptr @pml_new_array(ptr %s, i64 %s, i64 %s, i64 %s, i64 %s) #1"
+              hp size flags n (numb env first) in
+          if l <> [] then
+            pr "  call void @pml_fill(ptr %s, i64 %d, i64 %s, i64 %s, i64 %s) #1\n"
+              t (first_elem a) n bits (elem_bits a l);
+          next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
+       | Copy_array(x,o) ->
+          let nb = set "call i64 @pml_copy_size(ptr %s) #1" (raw (value env o)) in
+          let (hp, next_hp) = room hp (set "add i64 %s, 1" nb) in
+          let t = set "call ptr @pml_copy(ptr %s, ptr %s) #1" hp (raw (value env o)) in
+          next ~hp:next_hp ~reserved:false (M.add x (of_raw t) env)
+       | Length(x,o)    -> bind x (set "load i64, %s %s" gc (value env o))
+       | First(x,o)     -> bind x (set "load i64, %s %s" gc (field (value env o) "1"))
+       | Get_elem(xs,a,t,i) ->
+          let t = value env t and i = numb env i in
+          let data = field t (string_of_int (first_elem a)) in
+          (match (a.elements, xs) with
+           | (Numbers k, [x])  ->
+              let p = set "getelementptr i%d, %s %s, i64 %s" k.bits gc data i in
+              let n = set "load i%d, %s %s" k.bits gc p in
+              bind x (if k.bits = 64 then n else
+                        set "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits n)
+           | (Small n, [x])    ->
+              let b = set "mul i64 %s, %d" i n in
+              let p = set "getelementptr i8, %s %s, i64 %s" gc data
+                        (set "lshr i64 %s, 3" b) in
+              let c = set "zext i8 %s to i64" (set "load i8, %s %s" gc p) in
+              let c = set "lshr i64 %s, %s" c (set "and i64 %s, 7" b) in
+              let c = set "and i64 %s, %d" c (1 lsl n - 1) in
+              bind x (set "inttoptr i64 %s to %s"
+                        (set "or i64 %s, 1" (set "shl i64 %s, 1" c)) gc)
+           | (Values, [x])     ->
+              bind x (set "load %s, %s %s" gc gc (field data i))
+           | (Dynamic, [x;y])  ->
+              let r = set "call { ptr, i64 } @pml_get(ptr %s, i64 %s) #1" (raw t) i in
+              let p = of_raw (set "extractvalue { ptr, i64 } %s, 0" r) in
+              let n = set "extractvalue { ptr, i64 } %s, 1" r in
+              next (M.add x p (M.add y n env))
+           | _                 -> assert false)
+       | Put_elem(t,a,i,l) ->
+          let t = value env t and i = numb env i in
+          (match (a.elements, l) with
+           | (Values, [o])    ->
+              pr "  call void @pml_put_value(ptr %s, i64 %s, ptr %s) #1\n" (raw t)
+                (set "add i64 %s, %d" i (first_elem a)) (raw (value env o))
+           | (Dynamic, [p;r]) ->
+              pr "  call void @pml_put(ptr %s, i64 %s, ptr %s, i64 %s) #1\n" (raw t) i
+                (raw (value env p)) (numb env r)
+           | _                ->
+              let n = elem_bits a l in
+              pr "  call void @pml_put_raw(ptr %s, i64 %d, i64 %s, i64 %d, i64 %s) #1\n"
+                (raw t) (first_elem a) i (bits a) n);
+          next env
+       | Fit(x,y,t,p,r) ->
+          let nb = set "call i64 @pml_fit_size(ptr %s, ptr %s) #1" (raw (value env t))
+                     (raw (value env p)) in
+          let (l1, l2) = (label (), label ()) in
+          let l0 = !block in
+          pr "  br i1 %s, label %%%s, label %%%s, !prof !3\n"
+            (set "icmp eq i64 %s, 0" nb) l2 l1;
+          start l1;
+          let (hp1, hp2) = room hp nb in
+          pr "  call void @pml_fit(ptr %s, ptr %s, ptr %s, i64 %s) #1\n" hp1
+            (raw (value env t)) (raw (value env p)) (numb env r);
+          let t1 = of_raw (set "call ptr @pml_fit_array() #1") in
+          let p1 = of_raw (set "call ptr @pml_fit_element() #1") in
+          let b = !block in
+          pr "  br label %%%s\n" l2;
+          start l2;
+          let t0 = value env t and p0 = value env p in
+          let u = phi gc [(t0,l0); (t1,b)] in
+          let q = phi gc [(p0,l0); (p1,b)] in
+          let hp = phi "ptr" [(hp,l0); (hp2,b)] in
+          next ~hp ~reserved:false (M.add x u (M.add y q env))
        | Open(x,y,o)    ->
           let v = value env o in
           let atom = set "or i1 %s, %s" (atomic v) (set "icmp eq %s %s, null" gc v) in
@@ -1219,7 +1382,7 @@ let index_bits info =
 let representation info =
   let links = List.concat_map (fun k -> List.map (fun u -> (k,u)) (info.users k))
                 (nodes info.live.nodes) in
-  let repr = Repr.compute info (calls info) links in
+  let repr = Repr.compute info (calls info) links [] in
   let constrs = constrs info in
   (* the constructors with the records which are in their blocks *)
   let tagged = Hashtbl.create 101 in
@@ -1346,6 +1509,7 @@ let print : info -> out_channel -> unit = fun info ch ->
            record (x ()) v r n fs k
         | _ -> let (size, p) = con_arg c in block (x ()) n size [(p,v)] k)
     | Rec(r,fs)       -> record (x ()) v r 0 fs k
+    | Tab(i,kd,n,l)   -> literal (x ()) (repr.array i) kd n l k
     | Lam l           -> closure (x ()) (arity l.node) l k
 
   (* Size and position for the argument of a constructor which is not a merged record. *)
@@ -1626,6 +1790,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        values [v; z] (fun os ->
          numbers [List.hd os] (fun raws ->
            result k Repr.Word { fn = Direct f; args = List.tl os; raws; res = Word; alloc = `Yes }))
+    | Arr(i,kd,o,vs,node) -> array k i kd o vs node
     | Fail s       -> Abort s
 
   (* Read the raw integers. *)
@@ -1638,6 +1803,200 @@ let print : info -> out_channel -> unit = fun info ch ->
        | Loc x when M.mem x !boxed        -> k (snd (M.find x !boxed))
        | Loc x when M.mem x !mixed        -> k (M.find x !mixed)
        | _     -> let x = temp () in Seq(Unbox(x, o, 0), k (Loc x))
+
+  (* {5 Arrays} *)
+
+  and elem_kind (a : Repr.array) : Repr.kind = match a.elements with
+    | Values | Small _ -> Word
+    | Numbers k        -> Raw k
+    | Dynamic          -> Mixed
+
+  and literal x a kd first l k =
+    if !filling then (Output.err_msg "An array cannot be in a recursive value."; exit 1);
+    let numb n = Cst (CNum(kd,n)) in
+    let n = Int64.of_int (List.length l) in
+    let rec put i l k = match l with
+      | []    -> k ()
+      | o::os ->
+         give (elem_kind a) o (fun l ->
+           Seq(Put_elem(Loc x, a, numb (Int64.of_int i), l), put (i+1) os k))
+    in
+    values l (fun os -> match (a.elements, os) with
+      | (Dynamic, o::_) ->
+         (* the first element gives the representation *)
+         give Mixed o (fun l -> Seq(New_array(x, a, numb n, numb first, l),
+                                    put_all x a 0 os k))
+      | _               ->
+         Seq(New_array(x, a, numb n, numb first, []), put 0 os (fun () -> k (Loc x))))
+
+  (* Put elements in an array which may change its representation. *)
+  and put_all x a i os k = match os with
+    | []    -> k (Loc x)
+    | o::os ->
+       let numb = Cst (CNum(Prim.u64, Int64.of_int i)) in
+       put_elem (Loc x) a numb o (fun t -> match t with
+         | Loc x -> put_all x a (i+1) os k
+         | _     -> assert false)
+
+  (* Put a value in an array being built. The result is this array. *)
+  and put_elem t a i o k =
+    give (elem_kind a) o (fun l -> match l with
+      | [p; r] ->
+         let (x, y) = (temp (), temp ()) in
+         Seq(Fit(x, y, t, p, r), Seq(Put_elem(Loc x, a, i, [Loc y; r]), k (Loc x)))
+      | _      -> Seq(Put_elem(t, a, i, l), k t))
+
+  (* Position of an index. *)
+  and position_of_index (a : Repr.array) t i k =
+    if not a.first then k i else
+      let (f, j) = (temp (), temp ()) in
+      Seq(First(f, t), Seq(Prim(j, Prim.u64, Prim.Sub, [i; Loc f], None), k (Loc j)))
+
+  and array k i kd o vs node =
+    let a = repr.array i in
+    let x = name k in
+    let return () = return k (Loc x) in
+    let zero = Cst (CNum(kd,0L)) and one = Cst (CNum(kd,1L)) in
+    let prim o l k = let y = temp () in Seq(Prim(y, Prim.u64, o, l, None), k (Loc y)) in
+    values vs (fun os -> match ((o : Prim.array_op), os) with
+      | (Get, [t;j])            ->
+         numbers [j] (fun l ->
+           position_of_index a t (List.hd l) (fun j ->
+             let kind = elem_kind a in
+             let (xs, next) = receive kind kind x in
+             Seq(Get_elem(List.map fst xs, a, t, j), next return)))
+      | (Set, [t;j;v])          ->
+         numbers [j] (fun l ->
+           position_of_index a t (List.hd l) (fun j ->
+             give (elem_kind a) v (fun l ->
+               let set t l =
+                 Seq(Copy_array(x, t), Seq(Put_elem(Loc x, a, j, l), return ())) in
+               match l with
+               | [p; r] ->
+                  let (y, z) = (temp (), temp ()) in
+                  Seq(Fit(y, z, t, p, r), set (Loc y) [Loc z; r])
+               | _      -> set t l)))
+      | (Make, [lo;hi;v])       ->
+         numbers [lo; hi] (fun l ->
+           let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
+           Seq(Size(n, kd, lo, hi),
+             give (elem_kind a) v (fun l ->
+               Seq(New_array(x, a, Loc n, lo, l), return ()))))
+      | ((Min | Max) , [t])     ->
+         (* an empty array has the bounds 1 and 0 *)
+         let n = temp () in
+         let first k =
+           if not a.first then k zero else
+             let f = temp () in Seq(First(f, t), k (Loc f))
+         in
+         let r = temp () in
+         let empty = Seq(Length(n, t),
+           Join([(r,true)],
+             If([(Zero (Loc n), Yield [if o = Min then one else zero])],
+               first (fun f ->
+                 if o = Min then Yield [f] else
+                   prim Prim.Sub [Loc n; one] (fun m ->
+                     prim Prim.Add [f; m] (fun m -> Yield [m])))),
+             box kd x r return))
+         in
+         empty
+      | (In, [t;j;yes;no])      ->
+         numbers [j] (fun l ->
+           position_of_index a t (List.hd l) (fun j ->
+             let n = temp () in
+             Seq(Length(n, t),
+             Seq(Prim(x, Prim.u64, Prim.Lt, [j; Loc n], Some (yes, no)), return ()))))
+      | (Init, [lo;hi;f])       ->
+         numbers [lo; hi] (fun l ->
+           let (lo, hi, n) = (List.hd l, List.nth l 1, temp ()) in
+           let g = loop i (fun g arr f ->
+             let (j, i, m) = (temp (), temp (), temp ()) in
+             let index = new_var "i" in
+             let body = box kd (vname index) i (fun () ->
+               apply_elem a node f index (fun o ->
+                 put_first arr a j m (fun k -> k (Loc i)) o (fun arr ->
+                   prim Prim.Add [Loc j; one] (fun j ->
+                     prim Prim.Add [Loc i; one] (fun i ->
+                       prim Prim.Sub [Loc m; one] (fun m ->
+                         Tail { fn = Direct g; args = [arr; Loc (vname f)]; raws = [j; i; m]
+                              ; res = Word; alloc = `Yes }))))))
+             in
+             ([arr; vname f], [j; i; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
+           in
+           Seq(Size(n, kd, lo, hi),
+             build k a (Loc n) lo (fun arr ->
+               { fn = Direct g; args = [arr; f]; raws = [zero; lo; Loc n]
+               ; res = Word; alloc = `Yes })))
+      | (Map, [f;t])            ->
+         let b = repr.array (-i) in
+         let n = temp () in
+         let first t k =
+           if not a.first then k zero else
+             let f = temp () in Seq(First(f, t), k (Loc f))
+         in
+         let element t j k =
+           let y = new_var "x" in
+           let kind = elem_kind a in
+           let (xs, next) = receive kind kind (vname y) in
+           Seq(Get_elem(List.map fst xs, a, t, j), next (fun () -> k y))
+         in
+         let g = loop i (fun g arr f ->
+           let (src, j, m) = (temp (), temp (), temp ()) in
+           let body = element (Loc src) (Loc j) (fun y ->
+             apply_elem b node f y (fun o ->
+               put_first arr b j m (first (Loc src)) o (fun arr ->
+                 prim Prim.Add [Loc j; one] (fun j ->
+                   prim Prim.Sub [Loc m; one] (fun m ->
+                     Tail { fn = Direct g; args = [arr; Loc (vname f); Loc src]
+                          ; raws = [j; m]; res = Word; alloc = `Yes })))))
+           in
+           ([arr; vname f; src], [j; m], If([(Zero (Loc m), Ret [Loc arr])], body)))
+         in
+         first t (fun lo ->
+           Seq(Length(n, t),
+             build k b (Loc n) lo (fun arr ->
+               { fn = Direct g; args = [arr; f; t]; raws = [zero; Loc n]
+               ; res = Word; alloc = `Yes })))
+      | _                       -> assert false)
+
+  (* Build an array with a loop. If the representation is not known, the loop allocates
+     the array when it has the first element, and starts with an empty one. *)
+  and build k (a : Repr.array) n lo call =
+    let arr = temp () in
+    let n = if a.elements = Dynamic then Cst (CNum(Prim.u64,0L)) else n in
+    Seq(New_array(arr, a, n, lo, []), result k Word (call (Loc arr)))
+
+  (* Put the element number [j]. There are [m] elements from this one, and [first] gives
+     the first index. *)
+  and put_first arr a j m first o k = match a.elements with
+    | Dynamic ->
+       give Mixed o (fun l -> match l with
+         | [p; r] ->
+            let (x, y, z, q) = (temp (), temp (), temp (), temp ()) in
+            let create = first (fun lo ->
+              Seq(New_array(y, a, Loc m, lo, [p; r]), Yield [Loc y])) in
+            Join([(x, false)], If([(Zero (Loc j), create)], Yield [Loc arr]),
+            Seq(Fit(z, q, Loc x, p, r),
+            Seq(Put_elem(Loc z, a, Loc j, [Loc q; r]), k (Loc z))))
+         | _      -> assert false)
+    | _       -> put_elem (Loc arr) a (Loc j) o k
+
+  (* The loop is a function: [f] gives its parameters and its code. *)
+  and loop i f =
+    let g = Printf.sprintf "array_%d" i in
+    if not (List.exists (fun h -> h.name = g) !funs) then
+      begin
+        let old = (!boxed, !mixed) in
+        boxed := M.empty; mixed := M.empty;
+        let (params, raws, code) = f g (temp ()) (new_var "f") in
+        boxed := fst old; mixed := snd old;
+        funs := { name = g; params; raws; res = Word; env = false; where = g; code
+                ; closed = None; lazy_ = NoLz } :: !funs
+      end;
+    g
+
+  and apply_elem a node f y k =
+    term (Bind(None, elem_kind a, k)) (Appl(Valu (Var f), [(node, Valu (Var y))]))
 
   (* The successor is computed as many times as the machine integer says. *)
   and to_nat f s =

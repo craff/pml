@@ -78,7 +78,7 @@ val program : app⟨document,action⟩ =
   { start = { tree = groups 1u64 12, path = Here, chosen = 0u64, order = { column = 0u64, down = false }, rows = numbers }
   , step = act, ending = when_closed, clock = no_clock, effects = no_effects
   , view = fun d {
-      margin 10u64 (split_beside (scrollable 300u64 (tree_view d.tree d.path in_tree))
+      margin 10u64 (split_beside (scrolled_rows 300u64 (tree_view d.tree d.path in_tree))
         (grid titles (map texts d.rows) (row_of_number d.rows d.chosen 0u64) d.order 300u64 in_row sort_by)) } }
 val main : {} =
   try fail { run_app program "Tables" 560u64 400u64 fail } with e { print_str (error_name e); print "\n" }

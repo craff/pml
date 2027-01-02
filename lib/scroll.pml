@@ -1,5 +1,6 @@
-// A value between two others that is chosen with the mouse, a place smaller than what it shows, and a list.
+// A value between two others that is chosen with the mouse, and a place smaller than what it shows.
 include lib.bool
+include lib.option
 include lib.list
 include lib.uint64
 include lib.uint64_proofs
@@ -50,8 +51,14 @@ val slider_law : ∀b∈box, ∀n∈uint64, ∀p∈place, slider_value b n p ≤
 
 // [first] is the number of lines of pixels that are hidden above.
 type rail = { first : uint64 ; held : gripped }
-// The object [c] with a rail on its right when it is too high. [h] is the smallest height. The wheel moves it too.
-val scrollable : ∀u m, uint64 ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u⟩,m⟩ = fun h c {
+val is_key : event ⇒ bool = fun e { case e { Key[_] → true | _ → false } }
+// A part of the height.
+type part_of_height = { top : uint64 ; height : uint64 }
+val first_to_see : uint64 ⇒ uint64 ⇒ part_of_height ⇒ uint64 = fun first size p {
+  if p.top < first { p.top } else { if first + size < p.top + p.height { p.top + p.height - size } else { first } } }
+// The object [c] with a rail on its right when it is too high. [h] is the smallest height. The wheel moves it too. After a key, the part
+// that [seen_part] gives is seen.
+val scrollable_to : ∀u m, uint64 ⇒ (theme ⇒ u ⇒ option⟨part_of_height⟩) ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u⟩,m⟩ = fun h seen_part c {
   let u, m such that c : control⟨u,m⟩;
   let inner_width = fun n { if 14u64 < n { n - 14u64 } else { 0u64 } };
   let total = fun t s (b:box) { (c.height t s (inner_width b.width)).wish };
@@ -85,16 +92,17 @@ val scrollable : ∀u m, uint64 ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u
           Move[p]    → if inside p { e } else { Move[nowhere] }
           Key[_] → e | Draw → e | Size[_] → e | Close → e | Paste[_] → e | Other → e }) s.two;
         let first = case q.messages { [] → first | n :: _ → n };
+        let first = if is_key e { case seen_part t r.state { None → first | Some[p] → at_most more (first_to_see first b.height p) } } else { first };
         { state = { one = { first = first, held = q.state }, two = r.state }, messages = r.messages, changed = r.changed || q.changed || not (first =? s.one.first) } };
       case e {
         Press[p] →
           if p.button =? 4u64 && inside p.place { go (if step < first { first - step } else { 0u64 }) } else {
           if p.button =? 5u64 && inside p.place { go (first + step) } else { pass e } }
         Move[_] → pass e | Release[_] → pass e | Key[_] → pass e | Draw → pass e | Size[_] → pass e | Close → pass e | Paste[_] → pass e | Other → pass e } } } }
+val scrollable : ∀u m, uint64 ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u⟩,m⟩ = fun h c { scrollable_to h (fun _ _ { None }) c }
 
-//// A list //////////////////////////////////////////////////////////////////
+//// Texts in rows ///////////////////////////////////////////////////////////
 
-// The texts [l], and the number of the one that is chosen: another one is chosen with a click. It is usually in [scrollable].
 val row_of : theme ⇒ uint64 = fun t { t.face.line + 6u64 }
 val rec widest : theme ⇒ list⟨str⟩ ⇒ uint64 = fun t l { case l { [] → 0u64 | s :: l → largest (text_width t.face s) (widest t l) } }
 val rec draw_rows : theme ⇒ box ⇒ box ⇒ list⟨str⟩ ⇒ uint64 ⇒ uint64 ⇒ list⟨drawing⟩ = fun t b clip l i chosen {
@@ -105,12 +113,3 @@ val rec draw_rows : theme ⇒ box ⇒ box ⇒ list⟨str⟩ ⇒ uint64 ⇒ uint6
       let text = text_in t r clip (r.left + 6u64) s t.ink;
       if i =? chosen { drawn (common clip r) Plate[{ box = r, high = t.chosen, low = t.chosen, border = t.chosen, round = 3f32 }] :: text :: rest } else { text :: rest } } } }
 val rec count_of : ∀a, list⟨a⟩ ⇒ uint64 = fun l { case l { [] → 0u64 | _ :: l → 1u64 + count_of l } }
-val list_box : ∀m, list⟨str⟩ ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨{},m⟩ = fun l chosen sent {
-  let n = count_of l;
-  { start = {}, writes = no_writes, width = fun t _ { { least = 40u64, wish = widest t l + 12u64, stretch = 1u64 } }, height = fun t _ _ { rigid (n * row_of t) }
-  , draw = fun t b clip _ { draw_rows t b clip l 0u64 chosen }
-  , react = fun t b e s {
-      case e {
-        Press[p] → let h = row_of t; let i = if 0u64 < h { (p.place.y - b.top) / h } else { n };
-          if p.button =? 1u64 && is_in b p.place && i < n { { state = s, messages = sent i :: [], changed = false } } else { nothing s }
-        Move[_] → nothing s | Release[_] → nothing s | Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Paste[_] → nothing s | Other → nothing s } } } }

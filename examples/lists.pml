@@ -12,6 +12,7 @@ include lib.file
 include lib.drawing
 include lib.control
 include lib.scroll
+include lib.rows
 include lib.app
 
 type document = { chosen : uint64 ; last : uint64 ; lines : list⟨str⟩ }
@@ -19,7 +20,7 @@ type action = [ Choose of uint64 ]
 val rec names : nat ⇒ uint64 ⇒ list⟨str⟩ = fun k n { case k { Zero → [] | S[k] → concat ("The line number " :: decimal n :: []) :: names k (n + 1u64) } }
 val choose : uint64 ⇒ action = fun n { Choose[n] }
 val act : action ⇒ document ⇒ document = fun a d { case a { Choose[n] → { chosen = n, last = d.last, lines = d.lines } } }
-val lines_of : document ⇒ control⟨both⟨rail,{}⟩,action⟩ = fun d { scrollable 120u64 (list_box d.lines d.chosen choose) }
+val lines_of : document ⇒ control⟨both⟨rail,listing⟩,action⟩ = fun d { scrolled_rows 120u64 (list_box d.lines d.chosen choose) }
 val program : app⟨document,action⟩ =
   { start = { chosen = 2u64, last = 39u64, lines = names 40 0u64 }, step = act, ending = when_closed, clock = no_clock, effects = no_effects
   , view = fun d {

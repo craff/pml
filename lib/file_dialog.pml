@@ -15,6 +15,7 @@ include lib.event
 include lib.drawing
 include lib.control
 include lib.scroll
+include lib.rows
 include lib.field
 include lib.dialog
 
@@ -74,13 +75,13 @@ val browse_step : browse ⇒ browser ⇒ browser = fun m b {
 //// The dialog //////////////////////////////////////////////////////////////
 
 type two_held = both⟨held,held⟩
-type browser_state = both⟨{},both⟨both⟨rail,{}⟩,both⟨writing,both⟨{},two_held⟩⟩⟩⟩
+type browser_state = both⟨{},both⟨both⟨rail,listing⟩,both⟨writing,both⟨{},two_held⟩⟩⟩⟩
 // [verb] is the name of the button, for example "Open" or "Write".
 val file_dialog : ∀m, str ⇒ browser ⇒ (browse ⇒ m) ⇒ control⟨browser_state,m⟩ = fun verb b sent {
   let m such that sent : browse ⇒ m;
   let line : uint64 ⇒ m = fun i { sent Line[i] }; let file : str ⇒ m = fun s { sent File[s] };
   let answer : str ⇒ browse ⇒ control⟨held,m⟩ = fun s a { button s (sent a) };
-  let names : control⟨both⟨rail,{}⟩,m⟩ = scrollable 220u64 (list_box b.names b.chosen line);
+  let names : control⟨both⟨rail,listing⟩,m⟩ = scrolled_rows 220u64 (list_box b.names b.chosen line);
   let answers : control⟨both⟨{},two_held⟩,m⟩ = beside space_beside (beside (answer verb Accept) (answer "Cancel" Cancel));
   let low : control⟨both⟨writing,both⟨{},two_held⟩⟩,m⟩ = above (field 320u64 b.file file) answers;
   on_keys (fun k { if is_enter k { sent Accept :: [] } else { if is_escape k { sent Cancel :: [] } else { [] } } })

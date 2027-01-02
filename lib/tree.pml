@@ -86,10 +86,14 @@ type tree_click = [ Toggle of path ; Choose of path ]
 val rec click_at : list⟨tree_line⟩ ⇒ uint64 ⇒ uint64 ⇒ tree_click = fun l i x {
   case l { [] → Choose[Here] | y :: l →
     if i =? 0u64 { let k = mark_left y; if y.full && k ≤ x && x < k + 18u64 { Toggle[y.path] } else { Choose[y.path] } } else { click_at l (i - 1u64) x } } }
-// A click on the mark of a line opens it or closes it, and a click on its text chooses it.
-val tree_view : ∀m, tree ⇒ path ⇒ (tree_click ⇒ m) ⇒ control⟨{},m⟩ = fun x chosen sent {
+// The keys Left and Right close the line that is chosen, or open it.
+val key_of_line : tree_line ⇒ key ⇒ list⟨path⟩ = fun x k {
+  case k.key { Letter[_] → [] | Special[s] →
+    case s { Left → if x.full && x.opened { x.path :: [] } else { [] } | Right → if x.full && not x.opened { x.path :: [] } else { [] } | _ → [] } } }
+val rec key_of_lines : list⟨tree_line⟩ ⇒ path ⇒ key ⇒ list⟨path⟩ = fun l p k {
+  case l { [] → [] | x :: l → if same_path x.path p { key_of_line x k } else { key_of_lines l p k } } }
+// A click on the mark of a line opens it or closes it, and a click on its text chooses it. It is usually in [scrolled_rows].
+val tree_view : ∀m, tree ⇒ path ⇒ (tree_click ⇒ m) ⇒ control⟨listing,m⟩ = fun x chosen sent {
   let m such that sent : tree_click ⇒ m;
-  let l = lines_of x; let rows_for : theme ⇒ control⟨{},m⟩ = fun t { rows (map (line_row t) l) (number_of_path l chosen 0u64) (fun i x { sent (click_at l i x) }) };
-  { start = {}, writes = no_writes
-  , width = fun t s { (rows_for t).width t s }, height = fun t _ _ { rigid (count_of l * row_of t) }
-  , draw = fun t b clip s { (rows_for t).draw t b clip s }, react = fun t b e s { (rows_for t).react t b e s } } }
+  let l = lines_of x; let keys : key ⇒ list⟨m⟩ = fun k { map (fun p { sent Toggle[p] }) (key_of_lines l chosen k) };
+  rows_with (fun t { rows (map (line_row t) l) (number_of_path l chosen 0u64) keys (fun i x { sent (click_at l i x) }) }) }

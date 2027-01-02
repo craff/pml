@@ -33,6 +33,7 @@ val common : box ⇒ box ⇒ box = fun a b {
   let x = largest a.left b.left; let y = largest a.top b.top;
   let r = smallest (right a) (right b); let d = smallest (bottom a) (bottom b);
   { left = x, top = y, width = if r ≤ₛ x { 0u64 } else { r - x }, height = if d ≤ₛ y { 0u64 } else { d - y } } }
+val whole : uint64 ⇒ uint64 ⇒ box = fun w h { { left = 0u64, top = 0u64, width = w, height = h } }
 
 //// Letters /////////////////////////////////////////////////////////////////
 
@@ -59,11 +60,12 @@ val text_width : face ⇒ str ⇒ uint64 = fun f s { f32_to_u64 ((line_of f s).w
 //// Pixels //////////////////////////////////////////////////////////////////
 
 val mix : char ⇒ uint64 ⇒ uint64 ⇒ char = fun old new a { u8_of_u64 ((u8_to_u64 old * (255u64 - a) + new * a + 127u64) / 255u64) }
-// Put [c] on the pixel that begins at the byte [i]. [a] goes from 0, which changes nothing, to 255.
+// Put [c] on the pixel that begins at the byte [i]. Its last byte is 255 where nothing behind is seen, and the colors are
+// multiplied by it. [a] goes from 0, which changes nothing, to 255.
 val blend : str ⇒ uint64 ⇒ color ⇒ uint64 ⇒ str = fun t i c a {
   if a =? 0u64 { t } else {
     let t = put t i (mix (at t i) c.blue a); let t = put t (i + 1u64) (mix (at t (i + 1u64)) c.green a);
-    put t (i + 2u64) (mix (at t (i + 2u64)) c.red a) } }
+    let t = put t (i + 2u64) (mix (at t (i + 2u64)) c.red a); put t (i + 3u64) (mix (at t (i + 3u64)) 255u64 a) } }
 
 // The pixels of a line from [x], and the lines from [y]; [f] gives what is put on each one.
 type point_color = { color : color ; cover : uint64 }
@@ -78,7 +80,7 @@ val paint : box ⇒ (uint64 ⇒ uint64 ⇒ point_color) ⇒ picture ⇒ picture 
 
 // The pixels of each line have the same color, given by [f].
 val rec #loop fill_line : ∀o, sized64⟨o⟩ ⇒ uint8 ⇒ uint8 ⇒ uint8 ⇒ uint64 ⇒ str ⇒ str = fun k r g b i t {
-  case k { 0u64 → t | k + 1u64 → fill_line k r g b (i + 4u64) (put (put (put t i b) (i + 1u64) g) (i + 2u64) r) } }
+  case k { 0u64 → t | k + 1u64 → fill_line k r g b (i + 4u64) (put (put (put (put t i b) (i + 1u64) g) (i + 2u64) r) (i + 3u64) 255u8) } }
 val rec #loop fill_lines : ∀o, sized64⟨o⟩ ⇒ (uint64 ⇒ point_color) ⇒ box ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k f b y w t {
   case k { 0u64 → t | k + 1u64 →
     let p = f y; let c = p.color; let i = 4u64 * (y * w + b.left); let n = sized b.width;
@@ -92,12 +94,13 @@ val paint_same : box ⇒ (uint64 ⇒ point_color) ⇒ picture ⇒ picture = fun 
 
 // The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. The pictures, also the ones of
 // the scenes, have one point for each square of [grain] pixels. If the card draws a scene and it is [smooth], each pixel is the mean of
-// several points. Nothing is drawn out of [clip]. [Pointer] draws nothing: it gives the form of the mouse in [clip], unless a later one does.
+// several points. Nothing is drawn out of [clip]. [Hole] makes a place for a
+// scene that is behind: its pixels become 0. [Pointer] draws nothing: it gives the form of the mouse in [clip], unless a later one does.
 type plate = { box : box ; high : color ; low : color ; border : color ; round : float32 }
 type form = [ Plate of plate ; Text of { left : uint64 ; top : uint64 ; face : face ; text : str ; color : color }
             ; Picture of { box : box ; grain : pos64 ; picture : picture }
             ; Scene of { box : box ; grain : pos64 ; smooth : bool ; scene : scene⟨{}⟩ }
-            ; Pointer of pointer ]
+            ; Hole of box ; Pointer of pointer ]
 type drawing = { clip : box ; form : form }
 
 // The distance to the border, positive outside.
@@ -133,7 +136,7 @@ val rec #loop draw_letters : list⟨letter_place⟩ ⇒ box ⇒ color ⇒ uint64
 val rec #loop copy_line : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ (uint64 ⇒ point_color) ⇒ uint64 ⇒ str ⇒ str = fun k q j f i t {
   case k { 0u64 → t | k + 1u64 →
     let cover = at q (j + 3u64);
-    copy_line k q (j + 4u64) f (i + 4u64) (if cover =?₈ 255u8 { put (put (put t i (at q j)) (i + 1u64) (at q (j + 1u64))) (i + 2u64) (at q (j + 2u64)) } else {
+    copy_line k q (j + 4u64) f (i + 4u64) (if cover =?₈ 255u8 { put (put (put (put t i (at q j)) (i + 1u64) (at q (j + 1u64))) (i + 2u64) (at q (j + 2u64))) (i + 3u64) cover } else {
       if cover =?₈ 0u8 { t } else { let p = f j; blend t i p.color p.cover } }) } }
 val rec #loop copy_lines : ∀o, sized64⟨o⟩ ⇒ picture ⇒ (uint64 ⇒ point_color) ⇒ box ⇒ box ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k q f from b y w t {
   case k { 0u64 → t | k + 1u64 →
@@ -149,6 +152,11 @@ val put_picture : box ⇒ box ⇒ pos64 ⇒ picture ⇒ picture ⇒ picture = fu
     let c = common c { left = 0u64, top = 0u64, width = p.width, height = p.height };
     { width = p.width, height = p.height, bytes = copy_lines (sized c.height) q point b c c.top p.width p.bytes } }
   else { paint c (fun x y { point (4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain)) }) p } }
+val rec #loop clear_line : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ str ⇒ str = fun k i t { case k { 0u64 → t | k + 1u64 → clear_line k (i + 1u64) (put t i 0u8) } }
+val rec #loop clear_lines : ∀o, sized64⟨o⟩ ⇒ box ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k b y w t {
+  case k { 0u64 → t | k + 1u64 → clear_lines k b (y + 1u64) w (clear_line (sized (4u64 * b.width)) (4u64 * (y * w + b.left)) t) } }
+val make_hole : box ⇒ picture ⇒ picture = fun b p {
+  let b = common b (whole p.width p.height); { width = p.width, height = p.height, bytes = clear_lines (sized b.height) b b.top p.width p.bytes } }
 val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
   case d.form {
     Plate[q]    → paint_plate d.clip q p
@@ -157,6 +165,7 @@ val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
     Scene[s]    →
       let b = s.box; let q = draw_points s.grain (fun x y { scene_point black s.scene x y }) b.width b.height;
       put_picture d.clip b s.grain q p
+    Hole[b]     → make_hole (common d.clip b) p
     Pointer[_]  → p } }
 val blank : uint64 ⇒ uint64 ⇒ picture = fun w h {
   let n = 4u64 * w * h; { width = w, height = h, bytes = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 } }

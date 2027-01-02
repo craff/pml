@@ -20,6 +20,7 @@ extern "lib/card.h" type card = "struct pml_card *"
 extern "lib/card.h" val c_open_card : {} ⇒ꜝ card = "pml_card_open()"
 extern "lib/card.h" val c_card_ready : ∀c∈card, {} ⇒ꜝ int32 = "pml_card_ready(c)"
 extern "lib/card.h" val c_card_log : ∀c∈card, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "strncpy(t, c->log, n)"
+extern "lib/card.h" val c_card_name : ∀c∈card, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ n ≤ 200u64 ⇒ꜝ { t : same_length⟨t⟩ } = "strncpy(t, c->name, n)"
 type numbers⟨a⟩ = array⟨uint64,a⟩
 extern "lib/card.h" val c_draw : ∀c∈card, ∀t∈str, ∀width height∈uint64, ∀scale∈int32, ∀layers∈uint64, ∀vertex∈str, ∀m count∈uint64, ∀texts∈str, ∀values∈numbers⟨float32⟩,
     ∀sizes∈numbers⟨uint64⟩, 4u64 * width * height ≤ length t ⇒ m ≤ length vertex ⇒ꜝ { t : same_length⟨t⟩ ; result : int32 } =
@@ -30,6 +31,10 @@ val card_works : card ⇒ꜝ bool = fun c { if c_card_ready c {} =?ᵢ₃₂ 0i3
 // Why there is no card, or what it did not accept in the last picture.
 val card_message : card ⇒ꜝ str = fun c {
   let t = array_make 0u64 1999u64 0u8; let n = length t; use leq_refl64 n; let r = c_card_log c t n {}; let i = find r.t 0u64 "\x00"; part_of r.t 0u64 i }
+// What draws: the name of the card, or the one of a program if the processor draws instead of a card, as "llvmpipe". It is empty if there is none.
+val card_name : card ⇒ꜝ str = fun c {
+  let t = array_make 0u64 199u64 0u8; let n = length t;
+  if n ≤ 200u64 && card_works c { use leq_refl64 n; let r = c_card_name c t n {} {}; let i = find r.t 0u64 "\x00"; part_of r.t 0u64 i } else { "" } }
 
 // An array of numbers with the ones of a list, or [d] if the list is empty.
 val rec #loop fill_numbers : ∀a, list⟨a⟩ ⇒ uint64 ⇒ numbers⟨a⟩ ⇒ numbers⟨a⟩ = fun l i t {

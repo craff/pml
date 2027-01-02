@@ -21,6 +21,8 @@ include lib.wire
 include lib.picture
 include lib.pointer
 include lib.drawing
+include lib.repaint
+include lib.png
 include lib.card
 include lib.window
 include lib.time
@@ -124,25 +126,44 @@ val update_pointer : input → window → hover → fails⟨task_error⟩ →ꜝ
 //// What draws, and how fast ////////////////////////////////////////////////
 
 // The key F12 shows it in the window, and hides it. [text] says what the window and the card are, and it is "" before the first time. [count] pictures
-// were drawn since the time [since], [rate] in the second before, and the last one took [took] milliseconds.
-type watch = { shown : bool ; text : str ; since : uint64 ; count : uint64 ; rate : uint64 ; took : uint64 }
+// were drawn since the time [since], [rate] in the second before, and the last one took [took] milliseconds. [notice] is a message of the last key F9.
+type watch = { shown : bool ; text : str ; since : uint64 ; count : uint64 ; rate : uint64 ; took : uint64 ; notice : str }
 val is_function_key : uint64 ⇒ event ⇒ bool = fun n e {
   case e { Key[k] → case k.key { Special[s] → case s { Function[i] → i =? n | _ → false } | Letter[_] → false } | _ → false } }
 val card_text : card ⇒ window ⇒ꜝ str = fun c w {
   let s = card_name c; if length s =? 0u64 { let why = card_message c; concat (system_of w :: ", no card (" :: why :: ")" :: []) } else { concat (system_of w :: ", " :: s :: []) } }
 val switch_watch : card ⇒ window ⇒ watch ⇒ꜝ watch = fun c w x {
-  { shown = not x.shown, text = if x.shown { x.text } else { card_text c w }, since = now {}, count = 0u64, rate = 0u64, took = 0u64 } }
+  { shown = not x.shown, text = if x.shown { x.text } else { card_text c w }, since = now {}, count = 0u64, rate = 0u64, took = 0u64, notice = "" } }
 // A picture was drawn from the time [start] to [time].
 val after_picture : uint64 ⇒ uint64 ⇒ watch ⇒ watch = fun start time x {
   let n = x.count + 1u64; let past = time - x.since; let took = time - start;
-  if past < 1000u64 { { shown = x.shown, text = x.text, since = x.since, count = n, rate = x.rate, took = took } }
-  else { { shown = x.shown, text = x.text, since = time, count = 0u64, rate = if 0u64 < past { n * 1000u64 / past } else { 0u64 }, took = took } } }
+  if past < 1000u64 { { shown = x.shown, text = x.text, since = x.since, count = n, rate = x.rate, took = took, notice = x.notice } }
+  else { { shown = x.shown, text = x.text, since = time, count = 0u64, rate = if 0u64 < past { n * 1000u64 / past } else { 0u64 }, took = took, notice = x.notice } } }
+val draw_line_of_text : theme ⇒ uint64 ⇒ uint64 ⇒ str ⇒ list⟨drawing⟩ = fun t top w s {
+  let b : box = { left = 0u64, top = top, width = smallest w (text_width t.face s + 12u64), height = t.face.line + 8u64 };
+  drawn b Plate[{ box = b, high = t.ink, low = t.ink, border = t.ink, round = 0f32 }] :: text_in t b b 6u64 s t.paper :: [] }
 val draw_watch : theme ⇒ uint64 ⇒ watch ⇒ list⟨drawing⟩ = fun t w x {
-  if x.shown {
-    let s = concat (x.text :: ", " :: decimal x.rate :: " pictures per second, the last one in " :: decimal x.took :: " ms" :: []);
-    let b : box = { left = 0u64, top = 0u64, width = smallest w (text_width t.face s + 12u64), height = t.face.line + 8u64 };
-    drawn b Plate[{ box = b, high = t.ink, low = t.ink, border = t.ink, round = 0f32 }] :: text_in t b b 6u64 s t.paper :: []
-  } else { [] } }
+  let l : list⟨drawing⟩ = if length x.notice =? 0u64 { [] } else { draw_line_of_text t (t.face.line + 8u64) w x.notice };
+  if x.shown { drawn_over (draw_line_of_text t 0u64 w (concat (x.text :: ", " :: decimal x.rate :: " pictures per second, the last one in " :: decimal x.took :: " ms" :: []))) l } else { l } }
+val with_notice : str ⇒ watch ⇒ watch = fun s x {
+  { shown = x.shown, text = x.text, since = x.since, count = x.count, rate = x.rate, took = x.took, notice = s } }
+
+val forget_notice : event ⇒ watch ⇒ watch = fun e x { case e { Key[_] → with_notice "" x | Press[_] → with_notice "" x | _ → x } }
+
+//// Saving the picture //////////////////////////////////////////////////////
+
+// The key F9 writes the first scene of the window in a file, or the whole window if it has none.
+val rec first_scene : box ⇒ list⟨drawing⟩ ⇒ box = fun all l {
+  case l { [] → all | d :: l → if not_scene d { first_scene all l } else { let b = common all (drawing_box d); if is_empty_box b { first_scene all l } else { b } } } }
+// A file that does not exist yet.
+val rec new_name : ∀o, sized64⟨o⟩ ⇒ uint64 ⇒ꜝ str = fun k n {
+  let name = concat ("picture-" :: decimal n :: ".png" :: []);
+  case k { 0u64 → name | k + 1u64 →
+    let there : bool = delim { catch_io (fun fail { let f = open_read name fail; close_file f; true }) (fun e { false }) }; if there { new_name k (n + 1u64) } else { name } } }
+val save_picture : card ⇒ list⟨drawing⟩ ⇒ uint64 ⇒ uint64 ⇒ꜝ str = fun c l w h {
+  let p = paint_part (all_on c l) (first_scene (whole w h) l); let name = new_name (sized 100000u64) 1u64;
+  let error : option⟨io_error⟩ = delim { catch_io (fun fail { write_file name (png p) fail; none }) (fun e { some e }) };
+  case error { None → concat ("the picture is in " :: name :: []) | Some[e] → concat ("the picture cannot be written: " :: error_name e :: []) } }
 
 //// The loop ////////////////////////////////////////////////////////////////
 
@@ -176,6 +197,10 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
               { document = document, state = x.state, width = x.width, height = x.height, late = true, date = time } fail
           } else {
             let r = next_event h.input w fail; let hover = hover_after r.event hover;
+            let x = resized x x.width x.height (x.late || 0u64 < length watch.notice); let watch = forget_notice r.event watch;
+            if is_function_key 9u64 r.event {
+              let said = save_picture c (drawings t (view x.document) x.state x.width x.height) x.width x.height;
+              events k c t view step ending clock effects (with_notice said watch) screen hover r.input r.window (resized x x.width x.height true) fail } else {
             if is_function_key 12u64 r.event {
               events k c t view step ending clock effects (switch_watch c r.window watch) screen hover r.input r.window (resized x x.width x.height true) fail } else {
             let asked = if_closed r.event ending.asked x.document;
@@ -185,7 +210,7 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
               let y = if some_message asked { told step asked x } else { react_to t view step heard.event heard.shown }; let y = after_effects effects step y;
               // the clock starts when the document begins to run
               let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
-              events k c t view step ending clock effects watch screen hover heard.input heard.window y fail } } } } } } }
+              events k c t view step ending clock effects watch screen hover heard.input heard.window y fail } } } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
@@ -193,7 +218,7 @@ val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
       let r = open_window out p title w h fail; let screen = { by_card = give_to_card c r.window, sides = no_sides };
-      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects { shown = false, text = "", since = 0u64, count = 0u64, rate = 0u64, took = 0u64 } screen no_hover r.input r.window
+      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects { shown = false, text = "", since = 0u64, count = 0u64, rate = 0u64, took = 0u64, notice = "" } screen no_hover r.input r.window
         (after_effects a.effects a.step { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false, date = now {} }) fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

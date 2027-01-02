@@ -60,7 +60,7 @@ val first_apart : ∀i, ∀ix∈indexes⟨i⟩, ∀q hi∈i, ∀d∈uint64, ix.l
 val rec listed_type : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,any⟩, ∀o, ∀k∈sized64⟨o⟩, ∀p∈i, fits⟨ix,t,p,k.int⟩ ⇒
     ∀l∈list⟨a⟩, listed ix t k p {} ≡ l ⇒ ∀n∈index⟨i,t⟩, in_region ix p k.int n ⇒ ∃x, x∈(a | x ≡ array_get t n) =
   fun ix t k p h l e n hn {
-    let d = k.int; use fits_first ix t p d {}; let hi = array_max t; let m = ix.dist p n; let y = array_get t p;
+    let d = k.int; use fits_first ix t p d {}; let m = ix.dist p n; let y = array_get t p;
     case k {
       0u64     →
         show y :: [] ≡ l; use eq_equal d 0u64 {}; use zero_region m {}; use index_zero ix p n {} {};

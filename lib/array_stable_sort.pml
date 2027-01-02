@@ -112,7 +112,7 @@ val pick_at : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩,
     ∀n∈uint64, ∀hn∈(n ≡ ix.dist (array_min t) (array_max t)), ∀s1∈(n < n + 1u64), ∀d∈a,
     ∀j∈uint64, j < n + 1u64 ⇒ pick ix t h n hn s1 d j ≡ at ix d t j =
   fun ix t h n hn s1 d j hj {
-    use next_lt j n {} {}; use index_at ix t {} j {}; let k = ix.shift (array_min t) j; qed }
+    use next_lt j n {} {}; use index_at ix t {} j {}; qed }
 
 // The elements of [t], and a free place for the result.
 val two_copies : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩,

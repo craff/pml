@@ -545,7 +545,7 @@ val shift_next : ∀i, ∀ix∈indexes⟨i⟩, ∀x y∈i, ∀m∈uint64, ix.leq
     ¬ m =? 0u64 ⇒ m ≤ ix.dist x y ⇒ ix.shift (ix.shift x 1u64) (m - 1u64) ≡ ix.shift x m =
   fun ix x y m h1 h2 h3 h4 {
     let z = ix.shift x 1u64; let s = index_step ix x y {} {}; use s.code; use s.above; use s.dist;
-    let a = ix.code x; let b = ix.code y; let c = ix.code z; let l = m - 1u64;
+    let a = ix.code x; let b = ix.code y; let l = m - 1u64;
     use ix.order x y; use ix.order z y; use ix.diff x y {}; use ix.diff z y {};
     use leq_pred64 m (b - a) {} {}; use ix.move x y m {} {}; use ix.move z y l {} {};
     use add_assoc a 1u64 l; use add_comm 1u64 l; use sub_add m 1u64;

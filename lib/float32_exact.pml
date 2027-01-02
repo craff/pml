@@ -28,7 +28,7 @@ val one_largest32 : {} ⇒ 1 ≤ₙ largest32 {} = fun _ {
 val double32 : {} ⇒ S[largest32 {}] ≡ half32 {} +ₙ half32 {} = fun _ {
   let h = 8388608u64; u64_add_nat h h {}; to_nat_succ 16777216u64 {}; qed }
 val eight32 : {} ⇒ 8 ≤ₙ half32 {} = fun _ {
-  let n = 8u64; leq_nat 8u64 8388608u64;
+  leq_nat 8u64 8388608u64;
   to_nat_succ 8u64 {}; to_nat_succ 7u64 {}; to_nat_succ 6u64 {}; to_nat_succ 5u64 {};
   to_nat_succ 4u64 {}; to_nat_succ 3u64 {}; to_nat_succ 2u64 {}; to_nat_succ 1u64 {}; to_nat_zero; qed }
 

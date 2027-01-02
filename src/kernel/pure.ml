@@ -63,6 +63,8 @@ let pure : type a. a ex loc -> bool =
     | Scis        -> ()
     | Mach(_)     -> ()
     | Numb(_)     -> ()
+    | Arra(_,a)   -> iter a
+    | Arry(_,_,l) -> List.iter iter l
     | Oper(_,_,l) -> List.iter iter l
     | VDef(d)     -> () (* no type in value def *)
     | Valu(v)     -> iter v

@@ -118,6 +118,7 @@ type v_node =
   | VN_Defi of value   (* closed definition *)
   | VN_Scis
   | VN_Numb of Prim.kind * int64
+  | VN_Arry of Prim.kind * int64 * VPtr.t list
   | VN_VWit of (vwit, string) eps
   | VN_UWit of (v qwit, string) eps
   | VN_EWit of (v qwit, string) eps
@@ -350,6 +351,7 @@ let children_v_node : v_node -> (par_key * Ptr.t) list = fun n ->
   | VN_Vari _
   | VN_Scis       -> []
   | VN_Numb _     -> []
+  | VN_Arry(_,_,l)-> List.mapi (fun i p -> (KV_Arry i, Ptr.V_ptr p)) l
 
 let children_t_node : t_node -> (par_key * Ptr.t) list = fun n ->
   match n with

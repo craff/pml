@@ -38,6 +38,7 @@ let immediate_nobox : v_node -> bool = function
   | VN_Reco _
   | VN_Defi _
   | VN_Numb _
+  | VN_Arry _
   | VN_Scis   -> true (* Check VN_Scis *)
   | VN_VWit _
   | VN_UWit _
@@ -131,6 +132,9 @@ let eq_v_nodes : pool -> v_node -> v_node -> bool =
     | (VN_Defi(v1)   , VN_Defi(v2)   ) -> same_value v1 v2
     | (VN_Scis       , VN_Scis       ) -> true
     | (VN_Numb(k1,n1), VN_Numb(k2,n2)) -> k1 = k2 && n1 = n2
+    | (VN_Arry(k1,n1,l1), VN_Arry(k2,n2,l2)) ->
+       k1 = k2 && n1 = n2 && List.length l1 = List.length l2
+       && List.for_all2 (eq_vptr po) l1 l2
     | (VN_VWit(w1)   , VN_VWit(w2)   ) -> w1.valu == w2.valu
     | (VN_UWit(w1)   , VN_UWit(w2)   ) -> w1.valu == w2.valu
     | (VN_EWit(w1)   , VN_EWit(w2)   ) -> w1.valu == w2.valu
@@ -306,6 +310,7 @@ let test_cyclic po pv =
         match n with
         | VN_Cons(s,pv) -> fn above pv
         | VN_Reco(m)    -> A.iter (fun _ -> fn above) m
+        | VN_Arry(_,_,l)-> List.iter (fn above) l
         | _             -> ()
       end
   in
@@ -493,6 +498,13 @@ and     add_valu : bool -> pool -> valu -> VPtr.t * pool = fun o po v0 ->
                      insert_v_node (VN_Reco(m)) po
     | Scis        -> insert_v_node VN_Scis po
     | Numb(k,n)   -> insert_v_node (VN_Numb(k,n)) po
+    | Arry(k,n,l) -> let fn v (l, po) =
+                       let (pv, po) = add_valu po v in (pv::l, po)
+                     in
+                     let (l, po) = List.fold_right fn l ([], po) in
+                     let (pv, po as r) = insert_v_node (VN_Arry(k,n,l)) po in
+                     test_cyclic po pv;
+                     r
     | VDef(d)     -> begin
                        let cl = Timed.get po.time d.value_clos in
                        if cl then
@@ -758,6 +770,60 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
                         let po = union tp po in
                         (tp, po)
          end
+      | TN_Oper(k,Prim.Array o,l) ->
+         begin
+           let node_of pv = find_v_node (find_valu pv po) po in
+           let numb pv = match node_of pv with
+             | VN_Numb(_,n) -> n
+             | _            -> raise Not_found
+           in
+           let array pv = match node_of pv with
+             | VN_Arry(_,n,l) -> (n, l)
+             | _              -> raise Not_found
+           in
+           let index n l i =
+             let j = Int64.sub i n in
+             if Int64.unsigned_compare j (Int64.of_int (List.length l)) >= 0 then -1
+             else Int64.to_int j
+           in
+           let index n l i = let j = index n l i in if j < 0 then raise Not_found; j
+           and inside n l i = index n l i >= 0 in
+           let value v po = add_valu false po (none v) in
+           let result () = match (o, l) with
+             | (Prim.Get, [t;i])     ->
+                let (n,l) = array t in
+                let i = index n l (numb i) in fun po -> (List.nth l i, po)
+             | (Prim.Set, [t;i;pv])  ->
+                let (n,l) = array t in
+                let i = index n l (numb i) in
+                fun po -> insert_v_node
+                            (VN_Arry(k,n, List.mapi (fun j p -> if i = j then pv else p) l)) po
+             | (Prim.Make, [i;j;pv]) ->
+                let (i,j) = (numb i, numb j) in
+                let nb = Prim.size k i j in
+                if Int64.unsigned_compare nb 256L > 0 then raise Not_found;
+                let l = List.init (Int64.to_int nb) (fun _ -> pv) in
+                let i = if l = [] then 1L else i in
+                fun po -> insert_v_node (VN_Arry(k,i,l)) po
+             | (Prim.In, [t;i])      ->
+                let (n,l) = array t in
+                let c = if inside n l (numb i) then "true" else "false" in
+                value (Cons(none c, none (Reco A.empty)))
+             | (Prim.Min, [t])       -> let (n,_) = array t in value (Numb(k,n))
+             | (Prim.Max, [t])       ->
+                let (n,l) = array t in
+                let last = Int64.(pred (add n (of_int (List.length l)))) in
+                value (Numb(k, Prim.wrap k last))
+             | _                     -> raise Not_found
+           in
+           match result () with
+           | exception Not_found -> insert node po
+           | f                   ->
+              let po = set_ns po in
+              let (pv, po) = f po in
+              let po = union (Ptr.V_ptr pv) po in
+              (Ptr.V_ptr pv, po)
+         end
       | TN_Oper(k,o,l) ->
          begin
            let fn pv = match find_v_node (find_valu pv po) po with
@@ -947,8 +1013,16 @@ and union : ?no_rec:bool -> Ptr.t -> Ptr.t -> pool -> pool =
            | (VN_Reco(_)     , VN_Cons(_,_)   )
            | (VN_Cons(_,_)   , VN_Reco(_)     )
            | (VN_Cons(_,_)   , VN_LAbs(_)     )
-           | (VN_Numb(_)     , (VN_LAbs _|VN_Reco _|VN_Cons _))
-           | ((VN_LAbs _|VN_Reco _|VN_Cons _), VN_Numb(_)     ) -> bottom ()
+           | ((VN_Numb _|VN_Arry _), (VN_LAbs _|VN_Reco _|VN_Cons _))
+           | ((VN_LAbs _|VN_Reco _|VN_Cons _), (VN_Numb _|VN_Arry _))
+           | (VN_Numb(_)     , VN_Arry(_)     )
+           | (VN_Arry(_)     , VN_Numb(_)     ) -> bottom ()
+         (* Arrays. *)
+         | (VN_Arry(k1,n1,l1), VN_Arry(k2,n2,l2)) ->
+            if k1 <> k2 || n1 <> n2 || List.length l1 <> List.length l2 then bottom ();
+            let po = age_join p1 p2 po in
+            if no_rec then po else
+              List.fold_left2 (fun po p q -> union (Ptr.V_ptr p) (Ptr.V_ptr q) po) po l1 l2
          | (VN_Numb(k1,n1) , VN_Numb(k2,n2) ) ->
             if k1 <> k2 || n1 <> n2 then bottom (); age_join p1 p2 po
          (* Constructors. *)
@@ -968,10 +1042,12 @@ and union : ?no_rec:bool -> Ptr.t -> Ptr.t -> pool -> pool =
          | (VN_LAbs(_)     , VN_LAbs(_)     ) -> age_join p1 p2 po
          | (VN_LAbs(_)     , _              )     (* FIXME #22 *)
          | (VN_Numb(_)     , _              )
+         | (VN_Arry(_)     , _              )
          | (VN_Reco(_)     , _              )
          | (VN_Cons(_,_)   , _              ) -> join p2 p1 po
          | (_              , VN_LAbs(_)     )
          | (_              , VN_Numb(_)     )
+         | (_              , VN_Arry(_)     )
          | (_              , VN_Reco(_)     )
          | (_              , VN_Cons(_,_)   ) -> join p1 p2 po
          (* nobox or age_join otherwise. *)
@@ -1070,6 +1146,9 @@ and     canonical_valu : bool -> VPtr.t -> pool -> valu * pool
   | VN_Defi(v)     -> (none (VDef(v)), po)
   | VN_Scis        -> (none Scis, po)
   | VN_Numb(k,n)   -> (none (Numb(k,n)), po)
+  | VN_Arry(k,n,l) -> let fn pv (l, po) = let (v, po) = cv pv po in (v::l, po) in
+                      let (l, po) = List.fold_right fn l ([], po) in
+                      (none (Arry(k,n,l)), po)
   | VN_VWit(w)     -> (none (VWit(w)), po)
   | VN_UWit(w)     -> (none (UWit(w)), po)
   | VN_EWit(w)     -> (none (EWit(w)), po)
@@ -1257,6 +1336,9 @@ and unif_v_nodes : pool -> VPtr.t -> v_node -> VPtr.t -> v_node -> pool =
     | (VN_Scis       , VN_Scis       ) -> po
     | (VN_Numb(k1,n1), VN_Numb(k2,n2)) ->
        if k1 <> k2 || n1 <> n2 then raise NoUnif; po
+    | (VN_Arry(k1,n1,l1), VN_Arry(k2,n2,l2)) ->
+       if k1 <> k2 || n1 <> n2 || List.length l1 <> List.length l2 then raise NoUnif;
+       List.fold_left2 unif_vptr po l1 l2
     | (VN_VWit(w1)   , VN_VWit(w2)   ) ->
        if !(w1.valu) == !(w2.valu) then po
        else if !(w1.vars) = [] && !(w2.vars) = [] then raise NoUnif
@@ -1546,7 +1628,7 @@ let find_sum : pool -> valu -> (string * valu * pool) option = fun po v ->
     match n with
     | VN_Cons(c,pt) ->
        Some (c.elt, none (VPtr pt), po)
-    | VN_LAbs _ | VN_Reco _ | VN_Numb _ -> raise Contradiction
+    | VN_LAbs _ | VN_Reco _ | VN_Numb _ | VN_Arry _ -> raise Contradiction
     | _ -> raise Not_found
   with Not_found -> None
 
@@ -1557,7 +1639,7 @@ let find_labs : pool -> valu -> unit = fun po v ->
     let vp = find_valu vp po in
     let n = find_v_node vp po in
     match n with
-    | VN_Cons _ | VN_Reco _ | VN_Numb _ -> raise Contradiction
+    | VN_Cons _ | VN_Reco _ | VN_Numb _ | VN_Arry _ -> raise Contradiction
     | _ -> ()
   with Not_found -> ()
 
@@ -1578,6 +1660,7 @@ let is_nobox_value : term -> (valu * bool) option = fun t ->
     | Reco(l)   -> A.for_all (fun _ (_,v) -> fn v) l
     | Scis      -> true
     | Numb _    -> true
+    | Arry(_,_,l) -> List.for_all fn l
     | HDef(_,d) -> fn d.expr_def
     | _         -> false
   in

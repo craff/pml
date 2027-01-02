@@ -33,6 +33,7 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
                     (A.map (fun (_,v) -> valu_erasure v) m)
   | Scis        -> vscis
   | Numb(k,n)   -> vnumb k n
+  | Arry(k,n,l) -> varry k n (List.map valu_erasure l)
   | Goal(_,s,_) -> vscis
   | VDef(d)     -> vvdef d
   | Coer(_,v,_) -> valu_erasure v
@@ -161,6 +162,7 @@ let rec to_valu : vbox Memo.t -> e_valu -> vbox = fun memo v ->
   | VVdef(d)   -> box (Pos.none (VDef d))
   | VScis      -> scis no_pos
   | VNumb(k,n) -> numb no_pos k n
+  | VArry(k,n,t) -> arry no_pos k n (List.map to_valu (Array.to_list t))
 
 and to_term : vbox Memo.t -> e_term -> tbox = fun memo t ->
   let to_valu = to_valu memo and to_term = to_term memo and to_stac = to_stac memo in

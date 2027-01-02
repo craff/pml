@@ -11,6 +11,7 @@ type par_key =
   | KV_LAbs of int
   | KV_Cons of A.key
   | KV_Reco of A.key
+  | KV_Arry of int
   | KV_HApp of int
   | KT_Valu
   | KT_Appl of [`Left|`Right]

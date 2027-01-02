@@ -107,6 +107,7 @@ let rec valu info env v : valu = match v with
      Glob g
   | VScis        -> Unit
   | VNumb(k,n)   -> Num(k,n)
+  | VArry _      -> Unit
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -177,6 +178,7 @@ and term info env t : term = match t with
        | _                                        -> Case(k, valu info env v, bs)
      end
   | TPrnt(s)      -> Prnt s
+  | TOper(_,Prim.Array _,_,_) -> Fail "the arrays are not implemented"
   | TOper(kd,o,vs,p) ->
      let vs = List.map (valu info env) vs in
      let bool c = valu info env (VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))) in

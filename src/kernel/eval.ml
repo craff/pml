@@ -90,6 +90,9 @@ let tprnt : string -> e_tbox =
 let tclck : e_vbox -> e_tbox =
   fun v -> box_apply (fun v -> TClck v) v
 
+let varry : Prim.kind -> int64 -> e_vbox list -> e_vbox =
+  fun k n l -> box_apply (fun l -> VArry(k, n, Array.of_list l)) (box_list l)
+
 let toper : Prim.kind -> Prim.op -> e_vbox list -> Flow.loc -> e_tbox =
   fun k o l p -> box_apply (fun l -> TOper(k,o,l,p)) (box_list l)
 
@@ -127,17 +130,18 @@ let (read_clock, clock_reads) =
 let rec node : e_valu -> Flow.t = function
   | VLAbs(k,_) | VLazy(k,_,_) | VCons(k,_,_) | VReco(k,_) -> k
   | VVdef(d)           -> node (Lazy.force d.value_eval)
-  | VVari(_) | VScis | VNumb _ -> Flow.Non
+  | VVari(_) | VScis | VNumb _ | VArry _ -> Flow.Non
+
+(* Machine integer. *)
+let rec to_numb v = match v with
+  | VNumb(_,n) -> n
+  | VVdef(d)   -> to_numb (Lazy.force d.value_eval)
+  | _          -> runtime_error "not a machine integer"
 
 (* Operation on machine integers. *)
 let compute k o l p =
-  let rec numb v = match v with
-    | VNumb(_,n) -> n
-    | VVdef(d) -> numb (Lazy.force d.value_eval)
-    | _        -> runtime_error "not a machine integer"
-  in
   let rec unary n acc = if n = 0L then acc else unary (Int64.pred n) (succ acc) in
-  match (o, List.map numb l) with
+  match (o, List.map to_numb l) with
   | (Prim.To_nat, [n]) -> unary n zero
   | (_          , l  ) ->
      match Prim.eval k o l with
@@ -184,6 +188,7 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
         | b                   -> eval (subst b v) pi
         | exception Not_found -> runtime_error "Unknown constructor"
       end
+  | (TOper(k,Prim.Array o,l,p), pi  ) -> eval (TValu(array k o l p)) pi
   | (TOper(k,o,l,p)    , pi         ) -> eval (TValu(compute k o l p)) pi
   | (TPrnt(s)          , pi         ) ->
      begin
@@ -196,6 +201,52 @@ let rec eval : e_term -> e_stac -> e_valu = fun t s -> match (t, s) with
   | (TCase(_)          , _          ) -> runtime_error "invalid case analysis"
   | (TVari(_)          , _          ) -> runtime_error "free term variable"
   | (TValu(_)          , _          ) -> runtime_error "free stack variable"
+
+(* Operation on arrays. The functions are applied to the indexes in increasing order. *)
+and array k o l p =
+  let rec to_array v = match v with
+    | VArry(_,n,t) -> (n, t)
+    | VVdef(d)     -> to_array (Lazy.force d.value_eval)
+    | _            -> runtime_error "not an array"
+  in
+  let size i j =
+    let n = Prim.size k i j in
+    if Int64.unsigned_compare n (Int64.of_int Sys.max_array_length) > 0
+       || (n = 0L && Prim.compare_numb k i j <= 0) then
+      runtime_error "array too large";
+    Int64.to_int n
+  in
+  let inside n t i =
+    Int64.unsigned_compare (Int64.sub i n) (Int64.of_int (Array.length t)) < 0 in
+  let index n t i =
+    if not (inside n t i) then runtime_error "index out of bounds";
+    Int64.to_int (Int64.sub i n)
+  in
+  (* the bounds of an empty array are 1 and 0 *)
+  let make i t = VArry(k, (if t = [||] then 1L else i), t) in
+  let numb n = VNumb(k, Prim.wrap k n) in
+  let apply f v = eval (TAppl(Flow.App(p,"array"), TValu f, TValu v)) SEpsi in
+  match (o, l) with
+  | (Prim.Make, [i;j;v]) ->
+     let (i,j) = (to_numb i, to_numb j) in make i (Array.make (size i j) v)
+  | (Prim.Init, [i;j;f]) ->
+     let (i,j) = (to_numb i, to_numb j) in
+     let fn n = apply f (numb (Int64.add i (Int64.of_int n))) in
+     make i (Array.init (size i j) fn)
+  | (Prim.Min, [t])      -> numb (fst (to_array t))
+  | (Prim.Max, [t])      ->
+     let (n, t) = to_array t in numb (Int64.add n (Int64.of_int (Array.length t - 1)))
+  | (Prim.In, [t;i])     ->
+     let (n, t) = to_array t in
+     let c = if inside n t (to_numb i) then "true" else "false" in
+     VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))
+  | (Prim.Get, [t;i])    -> let (n, t) = to_array t in t.(index n t (to_numb i))
+  | (Prim.Set, [t;i;v])  ->
+     let (n, t) = to_array t in
+     let t = Array.copy t in t.(index n t (to_numb i)) <- v; VArry(k, n, t)
+  | (Prim.Map, [f;t])    -> let (n, t) = to_array t in VArry(k, n, Array.map (apply f) t)
+  | _                    -> runtime_error "invalid operation"
+
 
 let evalu_chrono = Chrono.create "evalu"
 

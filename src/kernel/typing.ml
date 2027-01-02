@@ -539,6 +539,26 @@ let learn_equivalences : ctxt -> valu -> prop -> ctxt = fun ctx wit a ->
     | _          -> ctx
   in fn ctx wit a
 
+(* A term that has a value and uses no continuation gives a value to all its
+   arguments: those that are calls get a name, with the type found in the proof. *)
+let rec name_arguments : ctxt -> typ_proof -> ctxt = fun ctx (_,_,r) ->
+  match r with
+  | Typ_Func_s(f,((u,a,_) as p)) | Typ_Func_e(f,((u,a,_) as p)) ->
+     let ctx = name_arguments (name_arguments ctx f) p in
+     let rec is_call t = match (Norm.whnf t).elt with
+       | Appl(t,_,_)  -> is_call t
+       | Valu v       -> (match (Norm.whnf v).elt with LAbs _ -> false | _ -> true)
+       | HDef _       -> true
+       | _            -> false
+     in
+     begin match (Norm.whnf u).elt with
+     | Appl(f,_,_) when is_call f ->
+        let (v,ctx) = learn_value ctx u a in
+        learn_equivalences ctx v a
+     | _                          -> ctx
+     end
+  | _ -> ctx
+
 let learn_equivalences_term : ctxt -> term -> prop -> ctxt = fun ctx t a ->
   match to_value t ctx.equations with
   | (Some(v), equations) ->
@@ -2324,7 +2344,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
            let a = new_uvar ctx P in
            let tot = ctx.totality in
            let k = Flow.app t.pos (fun_name f) in
-           let rec check_f ctx strong a0 =
+           let rec check_f proof ctx strong a0 =
              let memo = ctx.memo in
              let old_decision = memo_find memo <> Weak in
              let ctx = add_path (Ap L) ctx in
@@ -2339,6 +2359,11 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                let st = save_time ctx.equations in
                try
                  log_typ "trying strong application";
+                 let ctx = match proof with
+                     (* the search of [auto] chooses what it names *)
+                     | Some p when not ctx.auto.doing -> name_arguments ctx p
+                     | _                              -> ctx
+                 in
                  let (v,ctx) = learn_value ctx u a0 in
                  let ctx = learn_equivalences ctx v a0 in
                  type_term ctx f c
@@ -2355,7 +2380,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                      let ctx = if other_relation_failed u e then
                                  { ctx with auto = { ctx.auto with auto = false } }
                                else ctx in
-                     try check_f ctx false a0 with
+                     try check_f proof ctx false a0 with
                      | Contradiction as e                      -> raise e
                      | e' when not (chk_exc e' || is_break e') ->
                         (* less is known here: the first error is the useful one *)
@@ -2377,7 +2402,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                let is_value = match u.elt with Valu _ -> true | _ -> false in
                let strong = is_value || Effect.(know_sub tot []) in
                (* type check f *)
-               let p1 = check_f ctx strong a in
+               let p1 = check_f None ctx strong a in
                (* check u *)
                let ctx = add_path (Ap R) ctx in
                let p2 = type_term ctx u a in
@@ -2399,7 +2424,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
                if not Effect.(sub ctx_u.totality tot) then
                  raise (Effect_clash f.pos);
                (* type check f *)
-               let p1 = check_f ctx strong a in
+               let p1 = check_f (Some p2) ctx strong a in
                (p1,p2,strong)
            in
            if strong then Typ_Func_s(p1,p2) else Typ_Func_e(p1,p2)

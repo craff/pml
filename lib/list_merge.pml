@@ -72,9 +72,9 @@ val rec merge_last : ∀a, ∀o∈total_preorder⟨a⟩, ∀l∈list⟨a⟩, ∀
   fun o l v e h {
     case l {
       []   → qed
-      z::r → let vs = v::[]; let rv = r @ vs;
+      z::r → let vs = v::[];
              if o.cmp z e {
-               use merge_last o r v e {}; let m = merge o r (e::[]); qed
+               use merge_last o r v e {}; qed
              } else { qed }
     }
   }

@@ -45,7 +45,7 @@ val whole_list : ∀i a, ∀ix∈indexes⟨i⟩, ∀t∈array⟨i,a⟩, ix.leq (
     whole⟨ix,t,ix.dist (array_min t) (array_max t)⟩ = fun ix t h1 h2 {
   let lo = array_min t; let hi = array_max t; let n = ix.dist lo hi; let m = n + 1u64; use fits_all ix t {};
   use add_sub n 1u64;
-  use index_refl ix lo; use leq_refl64 n; 
+  use index_refl ix lo; use leq_refl64 n;
   let h : fits⟨ix,t,lo,n⟩ = {}; let k = sized n; show k.int ≡ n;
   use listed_taken ix t k lo m {} {} {} {}; { region = {}, list = {} } }
 
@@ -121,7 +121,7 @@ type result_part⟨ix:τ,q:τ,e:τ,d:τ⟩ = {} | ix.leq q e | ix.dist q e ≡ d
 val part_fits : ∀i a, ∀ix∈indexes⟨i⟩, ∀q e∈i, ∀d∈uint64, ∀r∈between_part⟨i,a,q,e⟩, result_part⟨ix,q,e,d⟩ ⇒
     {} | (ix.leq (array_min (part_array q e r)) q && ix.leq q (array_max (part_array q e r))) && d ≤ ix.dist q (array_max (part_array q e r))
        | d + 1u64 =? 0u64 || ((ix.leq q q && ix.leq q e) && (d + 1u64) - 1u64 ≤ ix.dist q e) = fun ix q e d r h {
-  let u = part_array q e r; use bounds_array q e r; use index_refl ix q; use leq_refl64 d; use add_sub d 1u64; qed }
+  use bounds_array q e r; use index_refl ix q; use leq_refl64 d; use add_sub d 1u64; qed }
 val part_filled : ∀i a, ∀ix∈indexes⟨i⟩, ∀q e∈i, ∀d∈uint64, ∀r∈between_part⟨i,any,q,e⟩, result_part⟨ix,q,e,d⟩ ⇒
     region⟨ix,q,e,q,d + 1u64⟩ ⇒ ∀l∈list⟨a⟩, taken ix q e r q (d + 1u64) {} ≡ l ⇒ filled⟨i,a,part_array q e r⟩ =
   fun ix q e d r h h1 l h2 {

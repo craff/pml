@@ -342,7 +342,7 @@ val matrix_after_law : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m k∈u
     array_get (matrix_change_after al d n m k j0 f t) (cell_index m i j)
       ≡ cell_after k j0 f i j (matrix_get n m t i j) =
   fun al d n m k j0 f t i j {
-    let q = cell_index m i j; let x = matrix_get n m t i j; let hi = cell_index m n m;
+    let q = cell_index m i j; let hi = cell_index m n m;
     use zero_leq64 n; use zero_leq64 i; use leq_refl64 n; use row_zero n m {};
     use cell_leq n m i n j {} {} {} {}; use zero_leq64 q; use inside_bounds index_u64 0u64 hi t q {} {}; use zero_leq64 k;
     if k < n {
@@ -373,7 +373,7 @@ val matrix_after_get : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d n m k∈u
     ∀f∈change⟨a,n,m⟩, ∀t∈matrix⟨a,n,m⟩, ∀i∈upto⟨n⟩, ∀j∈upto⟨m⟩,
     matrix_get n m (matrix_change_after al d n m k j0 f t) i j
       ≡ cell_after k j0 f i j (matrix_get n m t i j) = fun al d n m k j0 f t i j {
-  let u = matrix_change_after al d n m k j0 f t; let x = matrix_get n m t i j;
+  let u = matrix_change_after al d n m k j0 f t;
   use matrix_after_law al d n m k j0 f t i j; get_law n m u i j; qed }
 val matrix_after_tasks : ∀a, ∀al∈(∀p:τ, aligned⟨a,p⟩), ∀d e n m k∈uint64, ∀j0∈upto⟨m⟩,
     ∀f∈change⟨a,n,m⟩, ∀t∈matrix⟨a,n,m⟩,

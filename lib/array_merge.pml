@@ -293,7 +293,7 @@ val rec merge_slice : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈array
                   use merge_slice o d c n m' i (k + 1u64) x y' {} {}
               (within_set t k v i n w1)
               (within_set t k v (k + 1u64) (n' +ₙ m) (within_next t k (n' +ₙ m) w2)) {} (apart_next_right i k n nm ap);
-                  let l1 = slice d t (i + 1u64) n'; let l2 = slice d t ((k + x) + 1u64) m'; qed
+                  let l2 = slice d t ((k + x) + 1u64) m'; qed
                 }
             }
           }

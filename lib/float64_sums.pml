@@ -87,7 +87,7 @@ val rec sum_from_error : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈siz
 val exact_sum : ∀n∈uint64, family64⟨n⟩ ⇒ int = fun n x { use leq_refl64 n; values n x (sized n) {} }
 val absolute_sum : ∀n∈uint64, family64⟨n⟩ ⇒ nat = fun n x { use leq_refl64 n; sizes n x (sized n) {} }
 
-val pow2_zero_mul : ∀e∈nat, 0 *ₙ pow2 e ≡ 0 = fun e { let g = pow2 e; qed }
+val pow2_zero_mul : ∀e∈nat, 0 *ₙ pow2 e ≡ 0 = fun e { qed }
 val zero_value64 : {} ⇒ f64_value 0f64 ≡ Zero = fun _ { to_nat_zero; pow2_zero_mul (to_nat (f64_parts 0f64).exponent) }
 
 val no_term : sums = { count = 0, total = Zero, size = 0 }
@@ -127,7 +127,7 @@ val f64_sum2 : ∀n∈uint64, family64⟨n⟩ ⇒ float64 = fun n x {
   use leq_refl64 n; f64_sum2_from n x (sized n) {} 0f64 0f64 }
 
 val two_sum_result : ∀x y∈float64, (f64_two_sum x y).sum ≡ x +ᶠ y = fun x y {
-  let s = x +ᶠ y; let v = s -ᶠ x; let back = s -ᶠ v; let l = x -ᶠ back; let r = y -ᶠ v; let e = l +ᶠ r; qed }
+  let s = x +ᶠ y; let v = s -ᶠ x; let back = s -ᶠ v; let l = x -ᶠ back; let r = y -ᶠ v; qed }
 
 // All the operations are finite if the result is.
 type finite_step⟨s,x,c⟩ = { sum : f64_finite (s +ᶠ x) ; error : f64_finite (f64_two_sum s x).error
@@ -138,7 +138,7 @@ val finite_error : ∀s x c∈float64, f64_finite (s +ᶠ x) ⇒ f64_finite (c +
 val rec sum2_finite : ∀n∈uint64, ∀x∈family64⟨n⟩, ∀o, ∀k∈sized64⟨o⟩, ∀h∈u64_leq k.int n, ∀s c∈float64,
     f64_finite (f64_sum2_from n x k h s c) ⇒ finite_step⟨s,x k.int,c⟩ = fun n x k h s c hf {
   let i = k.int; let v = x i; let r = f64_two_sum s v; let s1 = r.sum; let c1 = c +ᶠ r.error;
-  two_sum_result s v; let s2 = s +ᶠ v;
+  two_sum_result s v;
   case k {
     0u64     → f64_add_left s1 c1 {}; f64_add_right s1 c1 {}; finite_error s v c {} {}
     p + 1u64 → use pred_leq i n {} {}; let f = sum2_finite n x p {} s1 c1 {}; let w = x p.int; use f.sum; use f.next;
@@ -168,7 +168,7 @@ val f64_sum2_step : ∀l∈sums, ∀s x c∈float64, finite_step⟨s,x,c⟩ ⇒ 
     let ex = f64_two_sum_exact s x {} {}; use ex.value;
     let vs = f64_value s; let vx = f64_value x; let vr = f64_value r; let vd = f64_value d;
     let q = state.q; let e = q.total; let t = l.total;
-    let e2 = e + vd; let t2 = t + vx; let ed = q.size +ₙ abs vd; let ad = l.size +ₙ abs vx;
+    let e2 = e + vd; let t2 = t + vx;
     let q2 = add_term q vd; let l2 = add_term l vx; abs_sub vr (vs + vx);
     // the exact sum: r + (q + ((s + x) - r)) = (s + q) + x
     show vr + e2 ≡ t2 using move_error vr e vs vx;
@@ -187,7 +187,7 @@ type compensated⟨l:τ,r:τ⟩ = ∃e, { e : e∈nat
 val f64_add_bound : ∀x y∈finite64, f64_finite (x +ᶠ y) ⇒
     bits64 {} *ₙ abs (f64_value (x +ᶠ y) - (f64_value x + f64_value y)) ≤ₙ abs (f64_value x + f64_value y) =
   fun x y h {
-    use bounds64 {}; let f = format64 {}; let b = f.b; let r = f64_value (x +ᶠ y); let t = f64_value x + f64_value y;
+    use bounds64 {}; let f = format64 {}; let r = f64_value (x +ᶠ y); let t = f64_value x + f64_value y;
     addition_error f r t (f64_add_rounding x y {}) }
 
 val sum2_end : ∀l∈sums, ∀s c∈float64, f64_finite (s +ᶠ c) ⇒ sum2_state⟨l,f64_value s,f64_value c⟩ ⇒

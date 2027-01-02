@@ -7,6 +7,8 @@ include lib.uint64_proofs
 include lib.uint64_order
 include lib.uint64_rec
 include lib.float32
+include lib.float64
+include lib.functions
 include lib.array
 include lib.string
 include lib.chars
@@ -34,12 +36,20 @@ type layout⟨u:ο→ο⟩ = ∃l:ι, l∈
 type loop_body⟨v,s:ο→ο⟩ = ∀q, (v ⇒ (v ⇒ q) ⇒ q) ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ q) ⇒ q
 type loop⟨v,b,p⟩ = ∀s:ο→ο, layout⟨s⟩ ⇒ uint64 ⇒ s⟨v⟩ ⇒ (s⟨v⟩ ⇒ b) ⇒ loop_body⟨v,s⟩ ⇒ (s⟨v⟩ ⇒ p) ⇒ p
 
+// The usual functions. The card has its own ones, with fewer digits.
+type card_function = [ Sine ; Cosine ; Tangent ; Arc_sine ; Arc_cosine ; Arc_tangent ; Exponential ; Logarithm ]
+val run_function : card_function ⇒ float32 ⇒ float32 = fun f x {
+  let x = f32_to_f64 x;
+  f32_of_f64 (case f { Sine → sin x | Cosine → cos x | Tangent → tan x | Arc_sine → asin x | Arc_cosine → acos x | Arc_tangent → atan x | Exponential → exp x | Logarithm → log x }) }
+val function_text : card_function ⇒ str = fun f {
+  case f { Sine → "sin(" | Cosine → "cos(" | Tangent → "tan(" | Arc_sine → "asin(" | Arc_cosine → "acos(" | Arc_tangent → "atan(" | Exponential → "exp(" | Logarithm → "log(" } }
+
 // The numbers [v], the conditions [b] and the points of an object [p]. [place c d p] is the point [p] at the distance [d], from 0
 // to 1, and nothing when [c] is false. [share] computes a value once, and [repeat n x f] is f (… (f x)),
 // with [n] times [f]. [either c p q] only computes one of both, and [choose] computes its two numbers. [clear a p] is transparent: its opacity [a] goes from 0 to 1. Nothing is seen before the depth [behind], which is negative for
 // the first thing that is seen: a shader that is transparent begins its search there.
 type ops⟨v,b,p⟩ =
-  { num : finite ⇒ v ; add : v ⇒ v ⇒ v ; sub : v ⇒ v ⇒ v ; mul : v ⇒ v ⇒ v ; div : v ⇒ v ⇒ v ; sqrt : v ⇒ v
+  { num : finite ⇒ v ; add : v ⇒ v ⇒ v ; sub : v ⇒ v ⇒ v ; mul : v ⇒ v ⇒ v ; div : v ⇒ v ⇒ v ; sqrt : v ⇒ v ; call : card_function ⇒ v ⇒ v
   ; leq : v ⇒ v ⇒ b ; both : b ⇒ b ⇒ b ; choose : b ⇒ v ⇒ v ⇒ v
   ; repeat : uint64 ⇒ v ⇒ (v ⇒ v) ⇒ v ; share : v ⇒ (v ⇒ p) ⇒ p ; rgb : v ⇒ v ⇒ v ⇒ p
   ; either : b ⇒ ({} ⇒ p) ⇒ ({} ⇒ p) ⇒ p ; place : b ⇒ v ⇒ p ⇒ p ; clear : v ⇒ p ⇒ p ; behind : v ; loop : loop⟨v,b,p⟩ }
@@ -68,7 +78,7 @@ val rec #loop run_loop : ∀s:ο→ο, ∀o, sized64⟨o⟩ ⇒ s⟨float32⟩ �
   case n { 0u64 → x | m + 1u64 → if go x { run_loop m (f (fun x k { k x }) x (fun y { y })) go f } else { x } } }
 val run_ops_behind : float32 ⇒ ops⟨float32,bool,pixel⟩ = fun z {
   { num = fun x { x }, add = fun x y { x +ᶠ₃₂ y }, sub = fun x y { x -ᶠ₃₂ y }, mul = fun x y { x *ᶠ₃₂ y }, div = fun x y { x /ᶠ₃₂ y }
-  , sqrt = f32_sqrt, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
+  , sqrt = f32_sqrt, call = run_function, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
   , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }, either = fun c f g { if c { f {} } else { g {} } }
   , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b, inside = true, depth = 0f32, opacity = 1f32 } }
   , place = fun c d p { use clamp_law d; { p with inside = if c && z <ᶠ₃₂ clamp d { p.inside } else { false }, depth = clamp d } }
@@ -132,7 +142,7 @@ val either_text : gen ⇒ ({} ⇒ gen) ⇒ ({} ⇒ gen) ⇒ gen = fun c f g { fu
 val text_ops : ops⟨gen,gen,gen⟩ =
   { num = fun x { constant (literal x) }
   , add = apply2 "(" " + " ")", sub = apply2 "(" " - " ")", mul = apply2 "(" " * " ")", div = apply2 "(" " / " ")"
-  , sqrt = apply1 "sqrt(" ")", leq = apply2 "(" " <= " ")", both = apply2 "(" " && " ")"
+  , sqrt = apply1 "sqrt(" ")", call = fun f { apply1 (function_text f) ")" }, leq = apply2 "(" " <= " ")", both = apply2 "(" " && " ")"
   , choose = fun c x y { apply3_with "(" " ? " " : " ")" c x y }
   , repeat = fun k x f { fun n {
       let c = x n; let v = name "v" c.next; let i = name "i" c.next; let d = f (constant v) (c.next + 1u64);

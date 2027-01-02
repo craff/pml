@@ -63,10 +63,18 @@ val glasses : bool ⇒ scene⟨message⟩ = fun has_wall {
     { brush = new_brush glass ball_layout 2u64, click = None, values = { cx = x, cy = 0f32, far = far, size = 0.3f32, red = red, green = 0.8f32, blue = blue } } };
   let l : scene⟨message⟩ = ball -0.1f32 0.5f32 1f32 0f32 :: ball 0.1f32 0.55f32 0f32 1f32 :: [];
   if has_wall { { brush = wall_brush, values = {}, click = None } :: l } else { l } }
+// A grey that depends on one of the usual functions, for a number between 0 and 1.
+val grey_of : card_function ⇒ shader⟨none⟩ = fun f o _ x y {
+  let n = o.num;
+  o.share (o.add (n 0.5f32) (o.mul (n 0.2f32) (o.add x y))) (fun a {
+  o.share (o.add (n 0.5f32) (o.mul (n 0.2f32) (o.call f a))) (fun c { o.rgb c c c }) }) }
+val functions : list⟨card_function⟩ = Sine :: Cosine :: Tangent :: Arc_sine :: Arc_cosine :: Arc_tangent :: Exponential :: Logarithm :: []
+val rec compare_functions : card ⇒ list⟨card_function⟩ ⇒ꜝ {} = fun c l {
+  case l { [] → {} | f :: l → compare_scene c (function_text f) (alone no_layout (grey_of f) {}); compare_functions c l } }
 val main : {} =
   let c = open_card {};
   if card_works c {
-    compare_scene c "triangle" (alone no_layout triangle {}); compare_scene c "bands" (alone no_layout bands {});
+    compare_functions c functions; compare_scene c "triangle" (alone no_layout triangle {}); compare_scene c "bands" (alone no_layout bands {});
     compare_scene c "round" (alone disk_layout round { cx = 0.25f32, cy = -0.5f32, size = 0.4f32 });
     compare_smooth c "round" (alone disk_layout round { cx = 0.25f32, cy = -0.5f32, size = 0.4f32 });
     compare_smooth c "scene" (balls { red = 0.5f32, green = 0.4f32 });

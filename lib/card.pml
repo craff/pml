@@ -42,11 +42,15 @@ val rec #loop fill_numbers : ∀a, list⟨a⟩ ⇒ uint64 ⇒ numbers⟨a⟩ ⇒
 val floats_of : list⟨float32⟩ ⇒ numbers⟨float32⟩ = fun l { fill_numbers l 0u64 (array_make 0u64 (length_of l) 0f32) }
 val sizes_of : list⟨uint64⟩ ⇒ numbers⟨uint64⟩ = fun l { fill_numbers l 0u64 (array_make 0u64 (length_of l) 0u64) }
 
+// Zeros are added: the card takes the numbers 4 by 4.
+val rec by_four : list⟨float32⟩ ⇒ list⟨float32⟩ = fun l {
+  case l { a :: b :: c :: d :: l → a :: b :: c :: d :: by_four l | [] → [] | a :: [] → a :: 0f32 :: 0f32 :: 0f32 :: []
+           a :: b :: [] → a :: b :: 0f32 :: 0f32 :: [] | a :: b :: c :: [] → a :: b :: c :: 0f32 :: [] } }
 type object_text = { text : str ; values : list⟨float32⟩ }
-val text_of : ∀m, bool ⇒ object⟨m⟩ ⇒ object_text = fun is_layered o { { text = if is_layered { force o.brush.layered } else { force o.brush.text }, values = o.brush.layout.write o.values } }
+val text_of : ∀m, bool ⇒ object⟨m⟩ ⇒ object_text = fun is_layered o { { text = if is_layered { force o.brush.layered } else { force o.brush.text }, values = by_four (o.brush.layout.write o.values) } }
 val text_part : object_text ⇒ str = fun o { o.text }
 val all_values : object_text ⇒ list⟨float32⟩ ⇒ list⟨float32⟩ = fun o l { app o.values l }
-val all_sizes : object_text ⇒ list⟨uint64⟩ ⇒ list⟨uint64⟩ = fun o l { length o.text :: length_of o.values :: l }
+val all_sizes : object_text ⇒ list⟨uint64⟩ ⇒ list⟨uint64⟩ = fun o l { length o.text :: length_of o.values / 4u64 :: l }
 // What the card draws, and if it worked. The pixels where there is nothing have 0 in their last byte.
 type drawn_scene = { picture : picture ; good : bool }
 // The bytes of the picture are in [t]. There are [scale] x [scale] points for each pixel.

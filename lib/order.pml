@@ -28,6 +28,13 @@ type total_order⟨a⟩ = ∃cmp,
   ; anti  : ∀x y∈a, cmp x y ⇒ cmp y x ⇒ x ≡ y
   ; total : ∀x y∈a, cmp x y || cmp y x; ⋯ }
 
+// The elements in the order of what [f] gives for them, and the opposite order.
+val order_by : ∀a b, (a ⇒ b) ⇒ total_preorder⟨b⟩ ⇒ total_preorder⟨a⟩ = fun f o {
+  { cmp = fun x y { o.cmp (f x) (f y) }, refl = fun x { o.refl (f x) }
+  , trans = fun x y z h k { o.trans (f x) (f y) (f z) {} {} }, total = fun x y { o.total (f x) (f y) } } }
+val opposite : ∀a, total_preorder⟨a⟩ ⇒ total_preorder⟨a⟩ = fun o {
+  { cmp = fun x y { o.cmp y x }, refl = o.refl, trans = fun x y z h k { o.trans z y x {} {} }, total = fun x y { o.total y x } } }
+
 // Order relation on natural numbers.
 
 include lib.nat

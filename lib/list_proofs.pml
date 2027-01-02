@@ -57,6 +57,9 @@ val rev_rev : ∀a, ∀x∈list⟨a⟩, rev (rev x) ≡ x =
 
 def cmp⟨f:ι,g:ι⟩ = fun x { g (f x) }
 
+val rec map_app : ∀a b, ∀f∈(a ⇒ b), ∀l m∈list⟨a⟩, map f (app l m) ≡ app (map f l) (map f m) = fun f l m {
+  case l { [] → qed | x :: l → use map_app f l m; qed } }
+
 val map_def : ∀a b, ∀f∈(a ⇒ b), ∀x∈a, ∀l∈list⟨a⟩,
                 map f (x::l) ≡ f x :: map f l =
   fun f x l { qed }

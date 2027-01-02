@@ -172,7 +172,7 @@ let rec subtype : ?clash:(unit -> unit) -> ctxt -> (unit -> unit) -> prop -> pro
        A.iter gn m1;
        if not is_sum && A.exists (fun l _ -> not (A.mem l m1)) m2 then clash ()
     (* a value can not be in both types *)
-    | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> clash ()
+    | (Func _|Prod _|DSum _|Mach _), (Func _|Prod _|DSum _|Mach _) -> clash ()
     | _                               ->
        let retry () = subtype ~clash ctx lost a b in
        if not (hook_head a retry || hook_head b retry) then

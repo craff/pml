@@ -128,6 +128,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Rec(_,fs)       -> List.iter (fun (_,v) -> valu v) fs
     | Con(_,_,None)
     | Glob _
+    | Num _
     | Unit            -> ()
   and term t = match t with
     | Valu v
@@ -139,6 +140,8 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Delm l          -> term l.body
     | Rest(x,t)       -> valu (Var x); term t
     | Case(_,v,l)     -> valu v; List.iter (fun (_,_,t) -> term t) l
+    | Oper(_,vs,_)    -> List.iter valu vs
+    | Nat(v,_,_)      -> valu v
     | Prnt _
     | Clock _
     | Fail _          -> ()
@@ -148,7 +151,8 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
 
 (** {5 Low level code} *)
 
-(** Operands: constants, or variables, which contain values. *)
+(** Operands: constants, or variables, which contain values, or raw machine integers
+    when this is said. *)
 type op = Cst of const | Loc of string
 
 type callee =
@@ -187,6 +191,10 @@ type instr =
   (** number of the clock, zero, block of the next number and position of its field *)
   | Write of string * op * (int * op) list
   (** the block of an old record, with some new fields *)
+  | Unbox of string * op                       (** raw integer in a block *)
+  | Box   of string * op                       (** block with a raw integer *)
+  | Prim  of string * Prim.op * op list * (op * op) option
+  (** Operation on raw integers. For a test, the values of the result. *)
 
 (** Index of the constructor of a value. *)
 type tag =
@@ -201,6 +209,7 @@ type test =
   | Has_tag of tag * op * int * int          (** which one of two indices ? *)
   | Done    of op                              (** lazy value already computed *)
   | Taken   of op                              (** another thread computes it *)
+  | Zero    of op                              (** raw integer *)
 
 type code =
   | Ret    of op
@@ -224,7 +233,7 @@ type low_fun =
   ; lazy_  : laz }
 
 let test_op t = match t with
-  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o -> o
+  | Atomic o | Block o | Has_tag(_,o,_,_) | Done o | Taken o | Zero o -> o
 
 (** All the branches of a test. *)
 let branches c = match c with
@@ -256,7 +265,8 @@ let allocating : low_fun list -> string -> bool = fun funs ->
   let rec code c = match c with
     | Seq(i,c)    ->
        (match i with
-        | Alloc _   -> true
+        | Alloc _
+        | Box _     -> true
         | Write _   -> true   (* the old fields must be read before *)
         | Call(_,c) -> call c
         | _         -> false) || code c
@@ -288,7 +298,10 @@ let uses : string -> code -> bool = fun x c ->
     | Abort _         -> false
     | Throw(k,o)      -> k = x || op o
   and instr i = match i with
-    | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o) -> op o
+    | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
+    | Unbox(_,o) | Box(_,o)   -> op o
+    | Prim(_,_,os,None)       -> List.exists op os
+    | Prim(_,_,os,Some(t,f))  -> List.exists op (t::f::os)
     | Alloc(_,_,_,fs)         -> List.exists (fun (_,o) -> op o) fs
     | Write(_,o,fs)           -> op o || List.exists (fun (_,o) -> op o) fs
     | Store(y,_,o) | Lazy(y,o) -> y = x || op o
@@ -301,21 +314,30 @@ let uses : string -> code -> bool = fun x c ->
 
 (** Number of words allocated without any call. *)
 let rec run c = match c with
+  | Seq(Box _,c)                          -> 2 + run c
   | Seq(Alloc(_,n,_,_),c)                 -> n + 1 + run c
   | Seq((Call _ | Lazy _ | Print _ | Tick _ | Write _),_) -> 0
   | Seq(_,c)                              -> run c
   | _                                     -> 0
 
 (** Fields are only read in the branches that use them. A read never moves after an
-    allocation or a call that may allocate, because it would keep the block alive. *)
+    allocation or a call that may allocate, because it would keep the block alive. The
+    machine integers are not known by the GC: they may be computed and put in a block
+    after anything. *)
 let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
-  | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_)) as i, c) ->
+  | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_) | Box(x,_) | Prim(x,_,_,_)) as i
+      , c) ->
      let c = sink c in
      if not (uses x c) then c else
+     let free = match i with Box _ | Prim _ -> true | _ -> false in
      let rec push c = match c with
-       | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o)) as j, c)
+       | Seq(j,c) when free && not (uses x (Seq(j, Abort ""))) ->
+          Option.map (fun c -> Seq(j,c)) (push c)
+       | Join(y,c,d) when free && not (uses x c) ->
+          Option.map (fun d -> Join(y,c,d)) (push d)
+       | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o) | Unbox(_,o)) as j, c)
             when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
        | Seq(Call(_,cl) as j, c)
             when not (may_alloc allocates cl) && not (List.mem (Loc x) cl.args) ->
@@ -503,7 +525,20 @@ let llvm_const c = match c with
   | CClos f    ->
      Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @%s_clos, i64 8) to %s)" f gc
   | CCode f    -> Printf.sprintf "addrspacecast (ptr @%s to %s)" f gc
+  | CNum n     ->
+     Printf.sprintf "addrspacecast (ptr getelementptr (i8, ptr @num.%Lu, i64 8) to %s)" n gc
   | CGlob _    -> assert false
+
+let llvm_prim : Prim.op -> string = fun o -> match o with
+  | Add    -> "add"
+  | Sub    -> "sub"
+  | Mul    -> "mul"
+  | Div    -> "udiv"
+  | Rem    -> "urem"
+  | Lt     -> "icmp ult"
+  | Leq    -> "icmp ule"
+  | Eq     -> "icmp eq"
+  | To_nat -> assert false
 
 (** Option of the compilers. *)
 let level = ref "-O2"
@@ -557,6 +592,10 @@ let print_llvm :
     | Cst (CGlob(f,x))   -> set "load %s, ptr @%s.%s" gc f x
     | Cst c              -> llvm_const c
   in
+  let numb env o = match o with
+    | Cst (CNum n) -> Printf.sprintf "%Ld" n
+    | _            -> value env o
+  in
   (* for the functions written in C *)
   let raw v = set "call ptr @raw(%s %s) #1" gc v in
   let of_raw p = set "call %s @val(ptr %s) #1" gc p in
@@ -607,6 +646,7 @@ let print_llvm :
        let i = bit 0 in
        let b = set "trunc i64 %s to i1" (set "lshr i64 %s, %d" (tag env t o) i) in
        if n lsr i land 1 = 1 then b else set "xor i1 %s, true" b
+    | Zero o         -> set "icmp eq i64 %s, 0" (numb env o)
     | Done o         ->
        set "icmp ne i32 %s, 0"
          (set "call i32 @pml_is_done(ptr %s) #1" (raw (value env o)))
@@ -706,6 +746,26 @@ let print_llvm :
     | Seq(i,c)           ->
        let next ?(hp=hp) ?(reserved=reserved) env = emit env hp reserved join c in
        let bind ?hp ?reserved x v = next ?hp ?reserved (M.add x v env) in
+       (* the fields are read after a possible GC, and given with their types *)
+       let alloc x n kind fs =
+         let hp =
+           if reserved then hp else
+             let size = 8 * (n + 1 + run c) in
+             let full =
+               set "icmp ne i32 %s, 0"
+                 (set "call i32 @pml_full(ptr %s, i64 %d) #1" hp size) in
+             choose ~prof:", !prof !0" full "ptr"
+               (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
+               (fun () -> hp)
+         in
+         let fs = List.map (fun (i,f) -> (i, f ())) fs in
+         pr "  store i64 %d, ptr %s\n" (word n kind) hp;
+         let p = set "getelementptr ptr, ptr %s, i64 1" hp in
+         List.iter (fun (i,v) ->
+           pr "  store %s, ptr %s\n" v (set "getelementptr ptr, ptr %s, i64 %d" p i)) fs;
+         let hp = set "getelementptr ptr, ptr %s, i64 %d" hp (n + 1) in
+         bind ~hp ~reserved:true x (of_raw p)
+       in
        match i with
        | Move(x,o)    -> bind x (value env o)
        | Load(x,o,i)  -> bind x (load (value env o) i)
@@ -752,24 +812,16 @@ let print_llvm :
             pr "  call void @pml_write(ptr %s, i64 %d, ptr %s) #1\n" p i v) fs;
           bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
-          let hp =
-            if reserved then hp else
-              let size = 8 * (n + 1 + run c) in
-              let full =
-                set "icmp ne i32 %s, 0"
-                  (set "call i32 @pml_full(ptr %s, i64 %d) #1" hp size) in
-              choose ~prof:", !prof !0" full "ptr"
-                (fun () -> set "call ptr @pml_collect(ptr %s, i64 %d)" hp size)
-                (fun () -> hp)
-          in
-          let fs = List.map (fun (i,o) -> (i, value env o)) fs in
-          pr "  store i64 %d, ptr %s\n" (word n kind) hp;
-          let p = set "getelementptr ptr, ptr %s, i64 1" hp in
-          List.iter (fun (i,v) ->
-            pr "  store %s %s, ptr %s\n" gc v
-              (set "getelementptr ptr, ptr %s, i64 %d" p i)) fs;
-          let hp = set "getelementptr ptr, ptr %s, i64 %d" hp (n + 1) in
-          bind ~hp ~reserved:true x (of_raw p)
+          alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
+       | Box(x,o)   -> alloc x 1 Skip [(0, fun () -> "i64 " ^ numb env o)]
+       | Unbox(x,o) -> bind x (set "load i64, %s %s" gc (value env o))
+       | Prim(x,o,os,res) ->
+          let v = set "%s i64 %s" (llvm_prim o) (String.concat ", " (List.map (numb env) os)) in
+          bind x (match res with
+            | None       -> v
+            | Some (t,f) ->
+               let (t, f) = (value env t, value env f) in
+               set "select i1 %s, %s %s, %s %s" v gc t gc f)
   in
   let ps = f.params @ (if f.env then ["env"] else []) in
   let (args, start) = get_args b ps in
@@ -784,7 +836,7 @@ let print_llvm :
 
 (** Print the whole program: functions, and definitions of the global variables in their
     order. *)
-let llvm_program allocates has_hp is_used parallel funs main ch =
+let llvm_program allocates has_hp is_used parallel nums funs main ch =
   let b = Buffer.create 100000 in
   let data = Buffer.create 10000 in
   let pr fmt = Printf.bprintf b fmt in
@@ -829,6 +881,11 @@ let llvm_program allocates has_hp is_used parallel funs main ch =
       Printf.bprintf data "@%s_clos = internal global { i64, ptr%s } { i64 %d, ptr @%s%s }\n"
         f.name (if n = 3 then ", ptr, ptr" else "") (word n Static) code slots
   in
+  let num n =
+    Printf.bprintf data "@num.%Lu = private constant { i64, i64 } { i64 %d, i64 %Ld }\n"
+      n (word 1 Static) n
+  in
+  List.iter num nums;
   List.iter print funs;
   let global e = match e with
     | CGlob(f,x) -> Printf.sprintf "@%s.%s" f x
@@ -938,6 +995,8 @@ let print : info -> out_channel -> unit = fun info ch ->
   let closures = Hashtbl.create 101 in
   (* true if there is a block in scope whose fields are not known yet *)
   let filling = ref false in
+  (* the blocks built by the current function, with their raw integers *)
+  let boxed = ref M.empty in
   let const c = Hashtbl.replace closures c (); Cst c in
   (* Is the closure useless for a direct call ? *)
   let direct l = l.laz = NoLz && closed l in
@@ -954,6 +1013,7 @@ let print : info -> out_channel -> unit = fun info ch ->
        k (match y.const with Some c -> const c | None -> Loc (vname y))
     | Glob g          -> k (const (glob_expr g))
     | Unit            -> k (Cst CUnit)
+    | Num n           -> k (const (CNum n))
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
        let start = if constrs.tagged c then 1 else 0 in
@@ -1024,11 +1084,14 @@ let print : info -> out_channel -> unit = fun info ch ->
           | _                             -> l.fun_name
         in
         let start = if l.laz <> NoLz then 3 else 1 in
+        let old = !boxed in
+        boxed := M.empty;
         let body =
           if l.laz = NoLz then term Return t else
             Seq(Start "env",
             Join("r", term Result t, Seq(Lazy("env", Loc "r"), Ret (Loc "r"))))
         in
+        boxed := old;
         let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
         let (_, code) = List.fold_left fn (start, body) (fvs_lam l []) in
         let code =
@@ -1083,7 +1146,49 @@ let print : info -> out_channel -> unit = fun info ch ->
        values [z; s] (function
          | [z; s] -> Seq(Tick(x, z, s, i), return k (Loc x))
          | _      -> assert false)
+    | Oper(o,vs,l) ->
+       values vs (fun os ->
+         numbers os (fun ns ->
+           let x = name k in
+           match l with
+           | Some (t,f) ->
+              values [t; f] (fun l ->
+                let res = Some (List.hd l, List.nth l 1) in
+                Seq(Prim(x, o, ns, res), return k (Loc x)))
+           | None       ->
+              let r = temp () in
+              boxed := M.add x (Loc r) !boxed;
+              Seq(Prim(r, o, ns, None), Seq(Box(x, Loc r), return k (Loc x)))))
+    | Nat(v,z,s)   ->
+       let f = "to_nat" in
+       if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
+       values [v; z] (fun args -> result k { fn = Direct f; args; alloc = `Yes })
     | Fail s       -> Abort s
+
+  (* Read the raw integers. *)
+  and numbers os k = match os with
+    | []    -> k []
+    | o::os ->
+       let k o = numbers os (fun os -> k (o::os)) in
+       match o with
+       | Cst (CNum _)                     -> k o
+       | Loc x when M.mem x !boxed        -> k (M.find x !boxed)
+       | _     -> let x = temp () in Seq(Unbox(x, o), k (Loc x))
+
+  (* The successor is computed as many times as the machine integer says. *)
+  and to_nat f s =
+    let (x, y) = (new_var "n", new_var "acc") in
+    let (n, m, next) = (temp (), temp (), temp ()) in
+    let s = match s with Con(c,i,Some _) -> Con(c, i, Some (Var y)) | _ -> s in
+    let one = Cst (CNum 1L) in
+    let loop = valu s (fun s ->
+      Seq(Prim(m, Prim.Sub, [Loc n; one], None),
+      Seq(Box(next, Loc m), Tail { fn = Direct f; args = [Loc next; s]; alloc = `Yes })))
+    in
+    let code = If([(Zero (Loc n), Ret (Loc (vname y)))], loop) in
+    let code = Seq(Unbox(n, Loc (vname x)), code) in
+    funs := { name = f; params = [vname x; vname y]; env = false; where = f; code
+            ; closed = None; lazy_ = NoLz } :: !funs
 
   and call k fn l o =
     let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; alloc = `Yes } in
@@ -1237,7 +1342,8 @@ let print : info -> out_channel -> unit = fun info ch ->
     | None   -> false
   in
   let has_hp f = allocates f || is_env f in
-  llvm_program allocates has_hp is_used parallel funs (List.rev !main) ch
+  let nums = Hashtbl.fold (fun c () l -> match c with CNum n -> n::l | _ -> l) closures [] in
+  llvm_program allocates has_hp is_used parallel nums funs (List.rev !main) ch
 
 (** {5 Main function} *)
 

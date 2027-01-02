@@ -223,6 +223,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 215 | [#276](https://github.com/craff/pml/pull/276) | ✅ merge | lib: a question when a window is closed | `lib/menu` (#275) | +54 −30 |
 | 216 | [#277](https://github.com/craff/pml/pull/277) | 👀 look first | lib: a border that moves, and an editor with colors | `lib/closing` (#276) | +299 −0 |
 | 217 | [#278](https://github.com/craff/pml/pull/278) | 👀 look first | lib: clipboard, undo and Tab | `lib/editor` (#277) | +486 −85 |
+| 218 | [#279](https://github.com/craff/pml/pull/279) | 👀 look first | lib: transparent objects | `lib/clipboard` (#278) | +162 −54 |
 
 ## Reviews
 
@@ -358,6 +359,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#276** ✅ merge: `ending` in `lib/app.pml`.
 - **#277** 👀 look first: `move_law` and `draw_spans` in `lib/editor.pml`, `react_split` in `lib/split.pml`.
 - **#278** 👀 look first: `writes` in `lib/control.pml`, `use_shortcut` in `lib/app.pml`, `undo_law` in `lib/edit.pml`.
+- **#279** 👀 look first: `shine` in `lib/scene.pml`, and the layers in `lib/card.h`.
 
 ## Branches to delete
 

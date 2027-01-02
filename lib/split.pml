@@ -7,6 +7,7 @@ include lib.uint64_order
 include lib.float32
 include lib.string
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 include lib.scroll
@@ -61,7 +62,7 @@ val split_beside : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control�
       largest_glue (c.height t s.two.one k) (d.height t s.two.two (n - k)) }
   , draw = fun t b clip s {
       let p = both_cut t b s.one s.two.one s.two.two;
-      draw_border t clip p.border true s.one.held :: app (c.draw t p.one (common clip p.one) s.two.one) (d.draw t p.two (common clip p.two) s.two.two) }
+      pointed p.border clip Sideways :: draw_border t clip p.border true s.one.held :: app (c.draw t p.one (common clip p.one) s.two.one) (d.draw t p.two (common clip p.two) s.two.two) }
   , react = fun t (b:box) e s {
       react_split (both_cut t b s.one s.two.one s.two.two) (fun p { part_of_place (without_gap b.width) b.left p.x }) c d t e s } } }
 // The first one above the second one.
@@ -72,6 +73,6 @@ val split_above : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control⟨
   , height = fun t s n { sum_glue split_gap (c.height t s.two.one n) (d.height t s.two.two n) }
   , draw = fun t b clip s {
       let p = both_cut t b s.one s.two.one s.two.two;
-      draw_border t clip p.border false s.one.held :: app (c.draw t p.one (common clip p.one) s.two.one) (d.draw t p.two (common clip p.two) s.two.two) }
+      pointed p.border clip Upright :: draw_border t clip p.border false s.one.held :: app (c.draw t p.one (common clip p.one) s.two.one) (d.draw t p.two (common clip p.two) s.two.two) }
   , react = fun t (b:box) e s {
       react_split (both_cut t b s.one s.two.one s.two.two) (fun p { part_of_place (without_gap b.height) b.top p.y }) c d t e s } } }

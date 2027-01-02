@@ -22,6 +22,9 @@ include lib.event
 include lib.wire
 include lib.keyboard
 include lib.picture
+include lib.text
+include lib.pointer
+include lib.pointer_file
 
 // The size in the message is computed from its parts.
 val request : uint64 ⇒ uint64 ⇒ list⟨part⟩ ⇒ str = fun code detail l {
@@ -52,7 +55,10 @@ type symbols = { first : uint64 ; each : uint64 ; table : str }
 // The clipboard: the names of X11 for what we use, the text that we have given, and the pieces of a large text that comes, the last one first.
 // [place] is the property of our window where the other programs write.
 type x11_clipboard = { clipboard : uint64 ; utf8 : uint64 ; targets : uint64 ; large : uint64 ; place : uint64 ; copied : str ; is_large : bool ; pieces : list⟨str⟩ }
-type x11_window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 ; clipboard : x11_clipboard }
+// The pictures of the mouse: [render] is the number of the extension that makes them, or 0, [format] the one of our pictures, and [made] what was already made.
+type x11_pointers = { theme : pointer_theme ; render : uint64 ; format : uint64 ; made : list⟨{ pointer : pointer ; id : uint64 }⟩ }
+// [next] is a number for the next object.
+type x11_window = { next : uint64 ; pointers : x11_pointers ; link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 ; clipboard : x11_clipboard }
 type x11_opened = { input : input ; window : x11_window }
 // The events that come before the answer of a request are forgotten: there is no window yet.
 val rec answer : ∀o, sized64⟨o⟩ ⇒ input → connection → fails⟨task_error⟩ →ꜝ read = fun k i c fail {
@@ -61,6 +67,33 @@ val rec answer : ∀o, sized64⟨o⟩ ⇒ input → connection → fails⟨task_
     case k { 0u64 → wrong r.input.out fail | k + 1u64 → if kind =? 0u64 { wrong r.input.out fail } else { answer k r.input c fail } } } }
 val atom : input → connection → str → fails⟨task_error⟩ →ꜝ read = fun i c name fail {
   let i = send i c (request 16u64 0u64 (H[length name] :: H[0u64] :: S[name] :: [])) fail; answer (sized 1000u64) i c fail }
+
+// An answer with what follows it.
+val long_answer : input → connection → str → fails⟨task_error⟩ →ꜝ read = fun i c s fail {
+  let i = send i c s fail; let r = answer (sized 1000u64) i c fail; read_bytes r.input c (4u64 * get32 r.bytes 4u64) fail }
+
+// What the user has chosen for the mouse is in a text of the first window, with a line for each name.
+val resource : str ⇒ str ⇒ str = fun t name {
+  let n = length t; let i = find t 0u64 name; if n ≤ i { "" } else {
+    let is_space = fun c { c =?₈ ' ' || c =?₈ '\t' || c =?₈ ':' }; let i = skip is_space t (i + length name);
+    part_of t i (skip (fun c { not (c =?₈ '\n') }) t i) } }
+// The format with 32 bits for each point, among the [n] ones from [i].
+val rec #loop find_format : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ uint64 = fun n t i {
+  case n { 0u64 → 0u64 | n + 1u64 →
+    let good = get8 t (i + 4u64) =? 1u64 && get8 t (i + 5u64) =? 32u64 && get16 t (i + 8u64) =? 16u64 && get16 t (i + 12u64) =? 8u64
+      && get16 t (i + 16u64) =? 0u64 && get16 t (i + 20u64) =? 24u64 && get16 t (i + 22u64) =? 255u64;
+    if good { get32 t i } else { find_format n t (i + 28u64) } } }
+val find_pointers : input → connection → uint64 → fails⟨task_error⟩ →ꜝ { input : input ; pointers : x11_pointers } = fun i c root fail {
+  let r = long_answer i c (request 20u64 0u64 (W[root] :: W[23u64] :: W[31u64] :: W[0u64] :: W[16384u64] :: [])) fail; let t = r.bytes;
+  let name = resource t "Xcursor.theme"; let size = read_number 10u64 (resource t "Xcursor.size") 0u64;
+  let theme = chosen_theme { name = if length name =? 0u64 { default_theme.name } else { name }, size = if size =? 0u64 { default_theme.size } else { size } };
+  let i = send r.input c (request 98u64 0u64 (H[6u64] :: H[0u64] :: S["RENDER"] :: S[padding 6u64] :: [])) fail;
+  let r = answer (sized 1000u64) i c fail; let render = if get8 r.bytes 8u64 =? 0u64 { 0u64 } else { get8 r.bytes 9u64 };
+  if render =? 0u64 { { input = r.input, pointers = { theme = theme, render = 0u64, format = 0u64, made = [] } } } else {
+    let i = send r.input c (request render 0u64 (W[0u64] :: W[11u64] :: [])) fail; let r = answer (sized 1000u64) i c fail;
+    let i = send r.input c (request render 1u64 []) fail; let r = answer (sized 1000u64) i c fail; let n = get32 r.bytes 8u64;
+    let r = read_bytes r.input c (4u64 * get32 r.bytes 4u64) fail; let format = find_format (sized n) r.bytes 0u64;
+    { input = r.input, pointers = { theme = theme, render = if format =? 0u64 { 0u64 } else { render }, format = format, made = [] } } } }
 
 // Connect to the display ":[number]", and open a window.
 val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨task_error⟩ →ꜝ x11_opened = fun out p number title w h fail {
@@ -92,6 +125,7 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let key = get8 t 26u64; let i = send r.input c (request 101u64 0u64 (B[key] :: B[get8 t 27u64 - key + 1u64] :: H[0u64] :: [])) fail;
         let r = answer (sized 1000u64) i c fail; let each = get8 r.bytes 1u64;
         let r = read_bytes r.input c (4u64 * get32 r.bytes 4u64) fail; let symbols = { first = key, each = each, table = r.bytes };
+        let r = find_pointers r.input c root fail; let pointers = r.pointers;
         // events: keys, mouse, exposure, and changes of the window and of its properties
         let create = request 1u64 depth (W[id] :: W[root] :: H[0u64] :: H[0u64] :: H[w] :: H[h] :: H[0u64] :: H[1u64] :: W[visual]
                                          :: W[2048u64] :: W[4358221u64] :: []);
@@ -99,7 +133,7 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
         let i = send r.input c (concat (create :: named :: asked :: pen :: map :: [])) fail;
-        { input = i, window = { link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64, clipboard = clipboard } }
+        { input = i, window = { next = first + 2u64, pointers = pointers, link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64, clipboard = clipboard } }
       } else { wrong r.input.out fail } } }
 
 // Send the lines from [y], as many as possible in each message. A pixel has 4 bytes: blue, green, red and nothing.
@@ -115,6 +149,34 @@ val rec show_from : ∀o, sized64⟨o⟩ ⇒ input → x11_window → picture �
           let i = send i x.link (request 72u64 2u64 (W[x.id] :: W[x.gc] :: H[p.width] :: H[n] :: H[0u64] :: H[y] :: B[0u64] :: B[x.depth] :: H[0u64] :: S[data] :: [])) fail;
           show_from k i x p (y + n) fail } } } }
 val x11_show : input → x11_window → picture → fails⟨task_error⟩ →ꜝ input = fun i x p fail { show_from (sized p.height) i x p 0u64 fail }
+
+//// The mouse ///////////////////////////////////////////////////////////////
+
+// The pictures of the server, if there is no other one: the number of each one in the font "cursor".
+val glyph_of : pointer ⇒ uint64 = fun k { case k { Arrow → 68u64 | Hand → 60u64 | Beam → 152u64 | Grab → 52u64 | Sideways → 108u64 | Upright → 116u64 } }
+val rec made_pointer : list⟨{ pointer : pointer ; id : uint64 }⟩ ⇒ pointer ⇒ uint64 = fun l k {
+  case l { [] → 0u64 | m :: l → if pointer_number m.pointer =? pointer_number k { m.id } else { made_pointer l k } } }
+// The messages that make the object [id] for the mouse. The numbers after it are for what is only used here.
+val make_pointer : x11_window ⇒ pointer ⇒ uint64 ⇒ꜝ str = fun x k id {
+  let p = x.pointers; let a = id + 1u64; let b = id + 2u64; let c = id + 3u64;
+  let usual = fun _ {
+    let n = glyph_of k; let white = 65535u64;
+    concat (request 45u64 0u64 (W[a] :: H[6u64] :: H[0u64] :: S["cursor"] :: S[padding 6u64] :: [])
+      :: request 94u64 0u64 (W[id] :: W[a] :: W[a] :: H[n] :: H[n + 1u64] :: H[0u64] :: H[0u64] :: H[0u64] :: H[white] :: H[white] :: H[white] :: [])
+      :: request 46u64 0u64 (W[a] :: []) :: []) };
+  if p.render =? 0u64 { usual {} } else {
+    case pointer_picture_for p.theme k { None → usual {} | Some[q] →
+      concat (request 53u64 32u64 (W[a] :: W[x.id] :: H[q.width] :: H[q.height] :: []) :: request 55u64 0u64 (W[b] :: W[a] :: W[0u64] :: [])
+        :: request 72u64 2u64 (W[a] :: W[b] :: H[q.width] :: H[q.height] :: H[0u64] :: H[0u64] :: B[0u64] :: B[32u64] :: H[0u64] :: S[q.bytes] :: [])
+        :: request p.render 4u64 (W[c] :: W[a] :: W[p.format] :: W[0u64] :: []) :: request p.render 27u64 (W[id] :: W[c] :: H[q.x] :: H[q.y] :: [])
+        :: request p.render 7u64 (W[c] :: []) :: request 60u64 0u64 (W[b] :: []) :: request 54u64 0u64 (W[a] :: []) :: []) } } }
+val x11_point : input → x11_window → pointer → fails⟨task_error⟩ →ꜝ x11_opened = fun i x k fail {
+  let old = made_pointer x.pointers.made k; let id = if old =? 0u64 { x.next } else { old };
+  let make = if old =? 0u64 { make_pointer x k id } else { "" };
+  let i = send i x.link (concat (make :: request 2u64 0u64 (W[x.id] :: W[16384u64] :: W[id] :: []) :: [])) fail;
+  if old =? 0u64 {
+    let p : x11_pointers = { (x.pointers : x11_pointers) with made = { pointer = k, id = id } :: x.pointers.made };
+    { input = i, window = { (x : x11_window) with next = id + 4u64, pointers = p } } } else { { input = i, window = x } } }
 
 //// The clipboard ///////////////////////////////////////////////////////////
 

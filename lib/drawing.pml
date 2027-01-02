@@ -14,6 +14,7 @@ include lib.string
 include lib.chars
 include lib.shader
 include lib.picture
+include lib.pointer
 include lib.scene
 include lib.font
 include lib.utf8
@@ -91,11 +92,12 @@ val paint_same : box ⇒ (uint64 ⇒ point_color) ⇒ picture ⇒ picture = fun 
 
 // The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. The pictures, also the ones of
 // the scenes, have one point for each square of [grain] pixels. If the card draws a scene and it is [smooth], each pixel is the mean of
-// several points. Nothing is drawn out of [clip].
+// several points. Nothing is drawn out of [clip]. [Pointer] draws nothing: it gives the form of the mouse in [clip], unless a later one does.
 type plate = { box : box ; high : color ; low : color ; border : color ; round : float32 }
 type form = [ Plate of plate ; Text of { left : uint64 ; top : uint64 ; face : face ; text : str ; color : color }
             ; Picture of { box : box ; grain : pos64 ; picture : picture }
-            ; Scene of { box : box ; grain : pos64 ; smooth : bool ; scene : scene⟨{}⟩ } ]
+            ; Scene of { box : box ; grain : pos64 ; smooth : bool ; scene : scene⟨{}⟩ }
+            ; Pointer of pointer ]
 type drawing = { clip : box ; form : form }
 
 // The distance to the border, positive outside.
@@ -154,7 +156,8 @@ val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
     Picture[q]  → put_picture d.clip q.box q.grain q.picture p
     Scene[s]    →
       let b = s.box; let q = draw_points s.grain (fun x y { scene_point black s.scene x y }) b.width b.height;
-      put_picture d.clip b s.grain q p } }
+      put_picture d.clip b s.grain q p
+    Pointer[_]  → p } }
 val blank : uint64 ⇒ uint64 ⇒ picture = fun w h {
   let n = 4u64 * w * h; { width = w, height = h, bytes = array_make 0u64 (if n =? 0u64 { 0u64 } else { n - 1u64 }) 255u8 } }
 val draw_all : list⟨drawing⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun l w h { fold_left draw_form (blank w h) l }

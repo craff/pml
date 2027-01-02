@@ -12,6 +12,7 @@ include lib.utf8
 include lib.text
 include lib.event
 include lib.edit
+include lib.pointer
 include lib.drawing
 include lib.control
 
@@ -58,7 +59,7 @@ val field : ∀m, uint64 ⇒ str ⇒ (str ⇒ m) ⇒ control⟨writing,m⟩ = fu
       let l : list⟨drawing⟩ = if x.active { l @ (drawn in Plate[{ box = bar, high = t.ink, low = t.ink, border = t.ink, round = 0f32 }] :: []) } else { l };
       let l : list⟨drawing⟩ = if no_selection c { l } else {
         drawn in Plate[{ box = chosen, high = t.chosen, low = t.chosen, border = t.chosen, round = 0f32 }] :: l };
-      drawn clip Plate[{ box = b, high = t.paper, low = t.paper, border = if x.active { t.accent } else { t.border }, round = 4f32 }] :: l }
+      drawn clip Plate[{ box = b, high = t.paper, low = t.paper, border = if x.active { t.accent } else { t.border }, round = 4f32 }] :: pointed b clip Beam :: l }
   , react = fun t b e x {
       let i = inner_box b; let c = keep_cursor s x.cursor;
       let go = fun (c:cursor) active held s l past {

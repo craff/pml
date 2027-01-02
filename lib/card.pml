@@ -73,6 +73,6 @@ val drawing_on : card ⇒ drawing ⇒ꜝ drawing = fun c d {
         let r = card_scene c s.smooth s.scene s.box.width s.box.height;
         if r.good { { clip = d.clip, form = Picture[{ box = s.box, grain = 1u64, picture = r.picture }] } } else { d }
       } else { d }
-    Plate[_] → d | Text[_] → d | Picture[_] → d } }
+    Plate[_] → d | Text[_] → d | Picture[_] → d | Pointer[_] → d } }
 val rec all_on : card ⇒ list⟨drawing⟩ ⇒ꜝ list⟨drawing⟩ = fun c l {
   case l { [] → [] | d :: l → let d = drawing_on c d; d :: all_on c l } }

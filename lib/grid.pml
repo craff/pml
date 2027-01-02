@@ -9,6 +9,7 @@ include lib.float32
 include lib.string
 include lib.chars
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 include lib.scroll
@@ -44,6 +45,8 @@ val rec column_at_place : list⟨uint64⟩ ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ 
 
 //// Titles //////////////////////////////////////////////////////////////////
 
+// Where the border on the right of a title can be taken.
+val border_zone : box ⇒ box = fun b { { left = b.left + b.width - smallest 4u64 b.width, top = b.top, width = 4u64, height = b.height } }
 val title_width : title ⇒ uint64 = fun t { t.width }
 val total_width : list⟨uint64⟩ ⇒ uint64 = fun l { fold_left (fun n w { n + w }) 0u64 l }
 val rec draw_titles : theme ⇒ box ⇒ box ⇒ sorted_by ⇒ list⟨title⟩ ⇒ list⟨uint64⟩ ⇒ uint64 ⇒ uint64 ⇒ list⟨drawing⟩ = fun t b clip o l widths i left {
@@ -52,7 +55,7 @@ val rec draw_titles : theme ⇒ box ⇒ box ⇒ sorted_by ⇒ list⟨title⟩ �
       let r : box = { left = left, top = b.top, width = w, height = b.height }; let c = common clip r;
       let text = if i =? o.column { concat (x.text :: (if o.down { " ▼" } else { " ▲" }) :: []) } else { x.text };
       drawn c Plate[{ box = r, high = t.up, low = t.down, border = t.border, round = 2f32 }]
-      :: draw_piece t r clip { left = 6u64, width = if 12u64 < w { w - 12u64 } else { 0u64 }, text = text, ends = x.is_number }
+      :: pointed r clip Hand :: pointed (border_zone r) clip Sideways :: draw_piece t r clip { left = 6u64, width = if 12u64 < w { w - 12u64 } else { 0u64 }, text = text, ends = x.is_number }
       :: draw_titles t b clip o l widths (i + 1u64) (left + w) } } }
 // A click on a title sends the number of its column.
 val title_bar : ∀m, list⟨title⟩ ⇒ sorted_by ⇒ (uint64 ⇒ m) ⇒ control⟨columns,m⟩ = fun l o sent {

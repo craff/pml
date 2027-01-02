@@ -43,7 +43,7 @@ val rec aux : ∀se so, neg⟨c⟨se,even⟩⟩ ⇒ neg⟨c⟨so,odd⟩⟩ ⇒ n
     }
   }
 
-val itl : stream⟨nat⟩ ⇒ either⟨stream⟨even⟩, stream⟨odd⟩⟩ =
+val itl : stream⟨nat⟩ → either⟨stream⟨even⟩, stream⟨odd⟩⟩ =
   fun s {
     save a {
       InL[fun _ {

@@ -7,7 +7,12 @@
     construction, the times of these two instructions have a first difference: a variable
     that contains the record has two uses, one that leads to the construction, and one that
     leads to the projection. So we only have to compare the uses of a variable in the
-    execution of a function, and to propagate this information along the flow. *)
+    execution of a function, and to propagate this information along the flow.
+
+    TEMPORAL.md explains this analysis, and compares it to other works. These times are the
+    computation addresses of Wand and Clinger, "Set constraints for destructive array update
+    optimization" (JFP 2001). The closest analysis is in Dimoulas and Wand, "The higher-order
+    aggregate update problem" (VMCAI 2009). *)
 
 open Ast
 open Ir

@@ -169,7 +169,7 @@ val within_begin : ∀a, ∀t∈array⟨uint64,a⟩, ∀p∈uint64, ∀n m∈nat
 
 val within_move : ∀a, ∀t∈array⟨uint64,a⟩, ∀p∈uint64, ∀n m∈nat, within⟨p,n +ₙ S[m],t⟩ ⇒
     within⟨p,S[n] +ₙ m,t⟩ =
-  fun t p n m w i h { use add_n_succ n m; let k = n +ₙ m; w i {} }
+  fun t p n m w i h { use add_n_succ n m; w i {} }
 val within_insert : ∀a, ∀o∈total_preorder⟨a⟩, ∀t∈array⟨uint64,a⟩, ∀e∈a, ∀p∈uint64, ∀n∈nat,
     ∀x∈uint64, ∀hn∈(n ≡ to_nat x), ∀w∈within⟨p,n +ₙ 1,t⟩, ∀q∈uint64, ∀k∈nat,
     within⟨q,k,t⟩ ⇒ within⟨q,k,insert_in o t e p n x hn w⟩ =
@@ -236,7 +236,7 @@ val rec insert_all_other : ∀a, ∀o∈total_preorder⟨a⟩, ∀d∈a, ∀t∈
           let c = insert_in o t e p n x {} w;
           use count_next n m' x y len {} {} {}; use add_n_succ n m';
           use nat_add_assoc n 1 m'; use mem_add p (n +ₙ 1) m' q;
-          use plus_one n; let k = n +ₙ m';
+          use plus_one n;
           if mem p (n +ₙ 1) q { use mem_left p S[n] m' q {}; ✂ } else {
           use insert_other o d t e p n x {} w q {};
           use insert_all_other o d c (s + 1u64) p S[n] m' (x + 1u64) y' len {} {} {}

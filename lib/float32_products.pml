@@ -93,7 +93,7 @@ type product_errors⟨l:τ,p:τ⟩ = ∃r, { r : r∈nat ; dist : abs (l.total *
 val one_product : ∀x y∈float32, f32_finite (x *ᶠ₃₂ y) ⇒
     product_errors⟨one_term (f32_value (x *ᶠ₃₂ y)),one_term (f32_value x * f32_value y)⟩ = fun x y h {
   let u = unit32 {}; let v = f32_value (x *ᶠ₃₂ y); let t = f32_value x * f32_value y; let r = abs (v * u - t);
-  let a = abs v; let q = abs t; let l = 1 *ₙ (bits32 {} *ₙ u);
+  let q = abs t; let l = 1 *ₙ (bits32 {} *ₙ u);
   f32_mul_error x y {}; mul_one_n (bits32 {} *ₙ u); leq_refl r;
   triangle (v * u) t Zero; sub_zero_right (v * u); sub_zero_right t; abs_mul v u; abs_nat u; add_comm r q;
   { r = r, dist = {}, size = {}, bound = {} }
@@ -103,7 +103,7 @@ val more_products : ∀l1 p1 l2 p2∈sums, product_errors⟨l1,p1⟩ ⇒ product
   let u = unit32 {}; let n = bits32 {}; let l = n *ₙ u; let r1 = e.r; let r2 = f.r; let r = r1 +ₙ r2;
   let m1 = p1.count; let v1 = l1.total; let a1 = l1.size; let t1 = p1.total; let q1 = p1.size;
   let m2 = p2.count; let v2 = l2.total; let a2 = l2.size; let t2 = p2.total; let q2 = p2.size;
-  let l1b = m1 *ₙ l; let l2b = m2 *ₙ l; let m = m1 +ₙ m2; let lb = m *ₙ l; let q = q1 +ₙ q2;
+  let m = m1 +ₙ m2;
   use e.dist; use e.size; use e.bound; use f.dist; use f.size; use f.bound;
   mul_dist_right v1 v2 u; let x1 = v1 * u; let x2 = v2 * u; sub_sum x1 x2 t1 t2;
   abs_add (x1 - t1) (x2 - t2); leq_add (abs (x1 - t1)) (abs (x2 - t2)) r1 r2 {} {};
@@ -126,8 +126,8 @@ val rec dot_errors : ∀n∈uint64, ∀x y∈family32⟨n⟩, ∀o, ∀k∈sized
       use pred_leq i n {} {}; use dec64 i {}; let f = dot_errors n x y l {} s {};
       let l1 = sums_from n p l {}; let p1 = products_from n x y l {};
       let r = more_products (one_term w) (one_term t) l1 p1 e f;
-      let v1 = values n p l {}; let a1 = sizes n p l {}; let v2 = w + v1; let a2 = aw +ₙ a1;
-      let t1 = products n x y l {}; let q1 = product_sizes n x y l {}; let t2 = t + t1; let q2 = at +ₙ q1;
+      let v1 = values n p l {}; let a1 = sizes n p l {};
+      let t1 = products n x y l {}; let q1 = product_sizes n x y l {};
       show sums_from n p k {} ≡ add_sums (one_term w) l1; show products_from n x y k {} ≡ add_sums (one_term t) p1; r
   }
 }

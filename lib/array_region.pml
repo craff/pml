@@ -79,8 +79,7 @@ val rec slice_add : ∀a, ∀d∈a, ∀t∈array⟨uint64,a⟩, ∀p∈uint64, �
       Zero → qed
       S[m] → use slice_add d t (p + 1u64) m n;
              let c = cell d t p; let k = m +ₙ n;
-             let l1 = slice d t (p + 1u64) m; let l2 = slice d t (after (p + 1u64) m) n;
-             let l = slice d t (p + 1u64) k; qed }
+             qed }
   }
 val rec simple_left : ∀p∈uint64, ∀m n∈nat, simple p (m +ₙ n) ⇒ simple p m =
   fun p m n h {

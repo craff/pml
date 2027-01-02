@@ -47,7 +47,7 @@ val with_dialog : ∀s t m, bool ⇒ control⟨t,m⟩ ⇒ control⟨s,m⟩ ⇒ c
 // What is behind an open dialog sends nothing.
 val dialog_law : ∀s t m, ∀d∈control⟨t,m⟩, ∀c∈control⟨s,m⟩, ∀h∈theme, ∀b∈box, ∀e∈event, ∀x∈both⟨s,t⟩,
     ((with_dialog true d c).react h b e x).messages ≡ (d.react h (dialog_box h b d x.two) e x.two).messages = fun d c h b e x {
-  let p = dialog_box h b d x.two; let r = d.react h p e x.two; let q = behind c h b e x.one; qed }
+  let p = dialog_box h b d x.two; let q = behind c h b e x.one; qed }
 
 // A question with two answers: Enter is for the first one, and Escape for the second one.
 type asked = both⟨{},both⟨{},both⟨held,held⟩⟩⟩

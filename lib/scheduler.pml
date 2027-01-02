@@ -157,10 +157,10 @@ val wait_other : ∀r∈{ number : uint64 ; waiter : waiter }, ∀w∈state, ∀
   let u = insert w.waiting 0u64 r.number r.waiter; use insert_other w.waiting 0u64 r.number m r.waiter {}; qed }
 val wake_waiters : ∀e∈signal, ∀n∈uint64, ∀w∈state,
     (wake e n w).ready ≡ resume e (waiters w n) w.ready = fun e n w {
-  let u = remove w.waiting 0u64 n; let l = resume e (waiters w n) w.ready; qed }
+  let l = resume e (waiters w n) w.ready; qed }
 val wake_other : ∀e∈signal, ∀n m∈uint64, ∀w∈state, ¬ n =? m ⇒
     waiters (wake e n w) m ≡ waiters w m = fun e n m w h {
-  let u = remove w.waiting 0u64 n; let l = resume e (waiters w n) w.ready; use remove_other w.waiting 0u64 n m {}; qed }
+  use remove_other w.waiting 0u64 n m {}; qed }
 
 //// Progress /////////////////////////////////////////////////////////////////
 
@@ -185,7 +185,7 @@ val rec wake_all_some : ∀e∈signal, ∀l∈list⟨uint64⟩, ∀w∈state, ¬
 
 val rec empty_wake : ∀e∈signal, ∀n∈uint64, ∀w∈state, ∀l∈list⟨uint64⟩, waiters w n ≡ [] ⇒
     is_awaited l (wake e n w) ≡ is_awaited l w = fun e n w l h {
-  let v = wake e n w; use remove_find w.waiting 0u64 n;
+  use remove_find w.waiting 0u64 n;
   case l {
     []     → qed
     m :: l →

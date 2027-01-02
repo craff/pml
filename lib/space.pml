@@ -68,7 +68,7 @@ val rec quadrics_law : ∀v, ∀o∈v, ∀s∈list⟨quadric⟨v⟩⟩, ∀l∈l
   case s { [] → qed | x :: s → use quadrics_law o s l; qed } }
 val rec solids_law : ∀v, ∀o∈v, ∀s∈list⟨solid⟨v⟩⟩, read_solids (map form_of s) o (write_solids s) ≡ s = fun o s {
   case s { [] → qed | x :: s →
-    use solids_law o s; use quadrics_law o x.inside (write_material x.material (write_solids s)); qed } }
+    set auto 1 1; use solids_law o s; use quadrics_law o x.inside (write_material x.material (write_solids s)); qed } }
 // The shader receives the scene of the program.
 val space_law : ∀v, ∀o∈v, ∀s∈space⟨v⟩, read_space (map form_of s.solids) o (write_space s) ≡ s = fun o s { use solids_law o s.solids; qed }
 

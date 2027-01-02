@@ -66,7 +66,7 @@ val editor_key : face ⇒ uint64 ⇒ edit ⇒ key ⇒ edit = fun f page e k {
 // These keys never change the text.
 val move_law : ∀f∈face, ∀page∈uint64, ∀e∈edit, ∀k∈key, ∀x∈special, k.key ≡ Special[x] ⇒ is_move x ≡ true ⇒ (editor_key f page e k).text ≡ e.text =
   fun f page e k x _ _ { let s = e.text; let c = e.cursor.at; let far = k.command; let i = moved f page s c x far;
-    let r = go_to e k.shift i; if k.shift { qed } else { qed } }
+    if k.shift { qed } else { qed } }
 
 //// The object //////////////////////////////////////////////////////////////
 

@@ -4,6 +4,7 @@
     which has node [g]. *)
 
 open Pacomb
+module Eff = Effect
 open Effect
 open Output
 
@@ -25,6 +26,7 @@ type t =
   | Var of loc * string (** variable bound by a function or a case *)
   | Ann of loc (** arrow, product or sum written in a type *)
   | Non        (** empty record, or value which is not followed *)
+  | Pure       (** functions linked to this node have no effect, except [print] *)
 
 (** Without position, we always get a new node. *)
 let loc : Pos.pos -> loc =
@@ -47,6 +49,11 @@ let cons p c = Con(loc p, c)
 let case p = Cas(loc p)
 let ann p = Ann(loc p)
 
+(** Constructors of the numbers given by the clock, which are shared by all the uses of
+    the axiom of choice, and their type. *)
+let clock c = Con(("", -1, 0), c)
+let clock_type = Ann("", -1, 0)
+
 (** Variable bound by a λ-abstraction, or by a case for a given constructor. *)
 let var f c = match f with
   | Lam l | Cas l -> Var(l, c)
@@ -62,6 +69,18 @@ let sub : t -> t -> unit = fun f g ->
   if f <> g && f <> Non && g <> Non then UTimed.(edges := (f,g) :: !edges)
 
 let eq : t -> t -> unit = fun f g -> sub f g; sub g f
+
+(** Functions with their effects, which are only known at the end of the definition. *)
+let effects : (t * Eff.t) list ref = ref []
+
+let add_effects : t -> Eff.t -> unit = fun f e ->
+  UTimed.(effects := (f,e) :: !effects)
+
+let end_effects : unit -> unit = fun () ->
+  let impure e = has Loop e || has CallCC e in
+  let bad = List.filter_map (fun (f,e) -> if impure e then Some f else None) !effects in
+  List.iter (fun (f,_) -> if not (List.mem f bad) then sub f Pure) !effects;
+  effects := []
 
 (** Type variables are identified by the position of their quantifier. When two
     quantified types are equal, their variables are linked. *)
@@ -82,6 +101,7 @@ let print : Format.formatter -> t -> unit = fun ch f ->
     | Var (l,c) -> ("var " ^ c, l)
     | Ann l     -> ("type ", l)
     | Non       -> ("_", ("",0,0))
+    | Pure      -> ("pure", ("",0,0))
   in
   if n = "" then Format.fprintf ch "%s?%d" k s
   else Format.fprintf ch "%s%s:%d-%d" k n s e
@@ -165,7 +185,7 @@ let check_uses : (t -> t list) -> (t -> bool) -> (t * string -> t list) -> unit 
   List.iter (fun (f,a) -> wrn_msg "flow: %a used by %a" print f print a) bad;
   let missing (f,v) () l =
     let us = v :: users v in
-    if List.exists (fun s -> List.mem s us) (sons f) then l else (f,v) :: l
+    if not (live (fst f)) || List.exists (fun s -> List.mem s us) (sons f) then l else (f,v) :: l
   in
   let bad' = List.sort compare (Hashtbl.fold missing found []) in
   let fn ((f,l),v) = wrn_msg "flow: %a found in %a (%s)" print v print f l in

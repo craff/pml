@@ -45,6 +45,7 @@ let defs : edges ref = ref []
 
 (** To call after the typing of a definition. *)
 let end_def : def -> unit = fun d ->
+  Flow.end_effects ();
   if !Flow.edges <> [] then
     defs := (d, List.sort_uniq compare !Flow.edges) :: !defs;
   Flow.edges := []

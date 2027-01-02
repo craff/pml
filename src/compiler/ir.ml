@@ -47,6 +47,7 @@ and term =
   | Proj  of Flow.t * valu * string
   | Case  of Flow.t * valu * (string * var * term) list
   | Prnt  of string
+  | Clock of valu * valu (** zero, and its successor *)
   | Fail  of string
 
 and glob =
@@ -73,6 +74,7 @@ let lam fun_name node arg body =
 type info =
   { live   : Live.t
   ; layout : Layout.t
+  ; single : Flow.t -> bool (** records with one live field, replaced by this field *)
   ; users  : Flow.t -> Flow.t list
   ; terms  : value -> e_term
   ; globs  : (string * Flow.loc, glob) Hashtbl.t
@@ -121,6 +123,7 @@ let rec valu info env v : valu = match v with
      in
      match A.fold fn m [] with
      | [] -> Unit
+     | [(_,v)] when info.single k -> v
      | fs -> Rec(k,fs)
 
 and add_lam info l = Hashtbl.add info.lams l.node l; Lam l
@@ -140,7 +143,7 @@ and term info env t : term = match t with
      let y = new_var (name_of x) in
      let v = valu info ((uid_of x, y) :: env) v in
      (match v with Lam l -> l.fun_name <- y.name | _ -> ());
-     Fix(y, v)
+     (match v with Var x when x == y -> Valu Unit | _ -> Fix(y, v))
   | TMAbs(b)      ->
      let (x, t) = unbind b in
      let y = new_var (name_of x) in
@@ -152,32 +155,37 @@ and term info env t : term = match t with
        | _        -> assert false
      end
   | TDelm(t)      -> Delm(lam "delim" Flow.Non (new_var "_") (term info env t))
-  | TProj(k,v,l)  -> Proj(k, valu info env v, l)
-  | TCase(k,v,m)  ->
+  | TProj(k,v,l)  ->
      let v = valu info env v in
-     let fn c b l =
-       if alive info k c then
-         let (x, t) = unbind b in
-         let y = new_var (name_of x) in
-         (c, y, term info ((uid_of x, y) :: env) t) :: l
-       else l
+     if info.single k then Valu v else Proj(k, v, l)
+  | TCase(k,v,m)  ->
+     let fn (c,b) =
+       let (x, t) = unbind b in
+       let y = new_var (name_of x) in
+       (c, y, term info ((uid_of x, y) :: env) t)
      in
-     Case(k, v, A.fold fn m [])
+     let bs = List.map fn (List.filter (fun (c,_) -> alive info k c) (Live.branches m)) in
+     begin
+       match bs with
+       | [(_,y,t)] when not (alive info k "test") -> Let(y, Valu Unit, t)
+       | _                                        -> Case(k, valu info env v, bs)
+     end
   | TPrnt(s)      -> Prnt s
-  | TClck(_)      -> Fail "the clock is not implemented"
+  | TClck(_)      -> Clock(valu info env zero, valu info env (succ zero))
 
 (* The arguments are evaluated from right to left, then the function. *)
 and appl info env args t = match t with
-  | TAppl(k,t,u) -> appl info env ((k, term info env u) :: args) t
+  | TAppl(k,t,u) ->
+     let u = if alive info k "arg" then term info env u else Valu Unit in
+     appl info env ((k, u) :: args) t
   | TFrce(k,t)   -> appl info env ((k, Valu Unit) :: args) t
   | _            ->
      (* the last argument is evaluated first *)
      let close lets t =
        List.fold_left (fun t (y,u) -> Let(y,u,t)) t (List.rev lets)
      in
-     let is_update b = name_of (fst (unbind b)) = Flow.update in
      let rec redex env lets args t = match (t, args) with
-       | (TValu(VLAbs(_,b)), (_,u)::args) when is_update b ->
+       | (TValu(VLAbs(_,b)), (_,u)::args) when Live.is_update b ->
           let (x, t) = unbind b in
           let (y, lets) = match u with
             | Valu(Var y) -> (y, lets)
@@ -270,6 +278,7 @@ and fvs_term t acc = match t with
      let fn acc (_,x,t) = under [x] (fvs_term t) acc in
      List.fold_left fn (fvs_valu v acc) bs
   | Prnt _
+  | Clock _
   | Fail _        -> acc
 
 let closed l = fvs_lam l [] = []
@@ -313,6 +322,7 @@ let rec find_const : term -> const option = fun t -> match t with
      find_const_valu v;
      List.iter (fun (_,_,t) -> ignore (find_const t)) l; None
   | Prnt _
+  | Clock _
   | Fail _      -> None
 
 and find_const_valu v = match v with
@@ -348,6 +358,21 @@ let components : (Flow.t * Flow.t) list -> Flow.t -> Flow.t = fun links ->
     if p <> q then Hashtbl.replace parent p q
   in
   List.iter fn links; repr
+
+(** The records that are used by the same projections must all have the same field, and no
+    other one. *)
+let single : Live.t -> (Flow.t * Flow.t) list -> Flow.t -> bool = fun live links ->
+  let links = List.filter (function (Flow.Rec _, Flow.Prj _) -> true | _ -> false) links in
+  let repr = components links in
+  let fields = Hashtbl.create 101 in
+  let add k l =
+    let ls = try Hashtbl.find fields (repr k) with Not_found -> [] in
+    if not (List.mem l ls) then Hashtbl.replace fields (repr k) (l::ls)
+  in
+  let fn (k,l) live = match k with Flow.Rec _ when live -> add k l | _ -> () in
+  Hashtbl.iter fn live.parts;
+  List.iter (function (k, Flow.Prj(_,l)) -> add k l | _ -> ()) links;
+  fun k -> match Hashtbl.find_opt fields (repr k) with Some [_] -> true | _ -> false
 
 let nodes tbl = List.sort_uniq compare (List.of_seq (Hashtbl.to_seq_keys tbl))
 

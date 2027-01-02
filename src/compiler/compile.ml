@@ -140,6 +140,7 @@ let used_vars : (string * glob list) list -> var -> bool = fun files ->
     | Rest(x,t)       -> valu (Var x); term t
     | Case(_,v,l)     -> valu v; List.iter (fun (_,_,t) -> term t) l
     | Prnt _
+    | Clock _
     | Fail _          -> ()
   in
   List.iter (fun (_,defs) -> List.iter (fun g -> term g.gterm) defs) files;
@@ -182,6 +183,8 @@ type instr =
   | Value of string * op                       (** get the value of a lazy block *)
   | Start of string                            (** computation of a lazy block *)
   | Spawn of string                            (** another thread may compute it *)
+  | Tick of string * op * op * int
+  (** number of the clock, zero, block of the next number and position of its field *)
   | Write of string * op * (int * op) list
   (** the block of an old record, with some new fields *)
 
@@ -291,6 +294,7 @@ let uses : string -> code -> bool = fun x c ->
     | Store(y,_,o) | Lazy(y,o) -> y = x || op o
     | Call(_,c)               -> call c
     | Print _                 -> false
+    | Tick(_,o,p,_)           -> op o || op p
     | Start y | Spawn y       -> y = x
   in
   code c
@@ -298,7 +302,7 @@ let uses : string -> code -> bool = fun x c ->
 (** Number of words allocated without any call. *)
 let rec run c = match c with
   | Seq(Alloc(_,n,_,_),c)                 -> n + 1 + run c
-  | Seq((Call _ | Lazy _ | Print _ | Write _),_) -> 0
+  | Seq((Call _ | Lazy _ | Print _ | Tick _ | Write _),_) -> 0
   | Seq(_,c)                              -> run c
   | _                                     -> 0
 
@@ -353,6 +357,7 @@ declare ptr @llvm.frameaddress.p0(i32)
 declare ptr @pml_collect(ptr, i64)
 declare i32 @pml_full(ptr, i64)
 declare void @pml_print(ptr)
+declare ptr @pml_tick(ptr, ptr, i64)
 declare void @pml_abort(ptr)
 declare void @pml_restore(ptr, ptr, ptr)
 declare i32 @pml_is_done(ptr)
@@ -718,6 +723,12 @@ let print_llvm :
           pr "  store %s %s, %s %s\n" gc v gc p; next env
        | Print s      ->
           pr "  call void @pml_print(ptr %s) #1\n" (str s); next ~reserved:false env
+       | Tick(x,z,s,i) ->
+          let z = raw (value env z) in
+          let v =
+            set "call ptr @pml_tick(ptr %s, ptr %s, i64 %d) #1" z (raw (value env s)) i
+          in
+          bind ~reserved:false x (of_raw v)
        | Lazy(x,o)    ->
           let r = raw (value env o) in
           pr "  call void @pml_set_lazy(ptr %s, ptr %s) #1\n"
@@ -1066,6 +1077,12 @@ let print : info -> out_channel -> unit = fun info ch ->
          | None          -> Abort "unknown record")
     | Case(c,v,bs) -> valu v (fun o -> case k c o bs)
     | Prnt s       -> Seq(Print s, return k (Cst CUnit))
+    | Clock(z,s)   ->
+       let i = match s with Con(c,_,_) when constrs.tagged c -> 1 | _ -> 0 in
+       let x = name k in
+       values [z; s] (function
+         | [z; s] -> Seq(Tick(x, z, s, i), return k (Loc x))
+         | _      -> assert false)
     | Fail s       -> Abort s
 
   and call k fn l o =
@@ -1337,19 +1354,27 @@ let compile : Flow_data.edges -> unit = fun edges ->
   let root d = TValu(VVdef(d)) in
   let roots_t = List.rev_map root !roots in
   (* we only use the edges of accessible definitions *)
-  let rec fixpoint ids =
+  let edges ids =
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
-    let users = Flow.users (List.concat_map snd (List.filter fn edges)) in
-    let live = Live.compute users def roots_t in
-    if Hashtbl.length live.defs > Hashtbl.length ids then fixpoint live.defs
-    else (users, live)
+    List.concat_map snd (List.filter fn edges)
+  in
+  let pure = Live.pure_calls edges def roots_t in
+  let rec fixpoint ids =
+    let edges = edges ids in
+    let users = Flow.users edges in
+    let live = Live.compute pure users def roots_t in
+    let news = List.filter (fun id -> not (Hashtbl.mem ids id))
+                 (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
+    List.iter (fun id -> Hashtbl.add ids id ()) news;
+    if news <> [] then fixpoint ids else (users, live)
   in
   let (users, live) = fixpoint (Hashtbl.create 11) in
-  let layout = Layout.compute (Live.links users live) in
+  let links = Live.links users live in
+  let layout = Layout.compute links in
   Layout.log layout;
   let users k = List.filter (Hashtbl.mem live.nodes) (users k) in
   let tbl () = Hashtbl.create 1001 in
-  let info = { live; layout; users; terms = def; globs = tbl (); defs = ref []
+  let info = { live; layout; single = single live links; users; terms = def; globs = tbl (); defs = ref []
              ; file = ref ""; name = ref ""; deps = tbl ()
              ; lams = tbl (); apps = tbl (); cons = tbl (); updates = ref [] } in
   List.iter (fun d -> ignore (glob info d)) (List.rev !roots);

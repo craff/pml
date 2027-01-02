@@ -1895,6 +1895,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
            (* learn equivalences both for subtyping below and typing *)
            let (c, ctx) = learn_neg_equivalences ctx v (Some wit) c in
            let k = Flow.lam (fst f) v.pos in
+           Flow.add_effects k tot;
            if l = NoLz then flow_var ctx a (Flow.var k "");
            let c' = Pos.none (Func(tot,a,b,l,k)) in
            (* check subtyping *)
@@ -2443,6 +2444,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = type_term ctx u c in
        Typ_Delm(p)
     | Clck(v) ->
+       List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
        let a = new_uvar ctx P in
        let p = subtype ctx t (ac_right a v) c in
        let q = type_valu ctx v a in

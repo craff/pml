@@ -680,11 +680,11 @@ let x_proj : pos -> t ex loc -> strloc -> t ex loc = fun p t l ->
   | _      -> unbox (t_proj p (box t) [p,l])
 
 (** Syntactic sugar to build redexes *)
-let rec redexes : pos -> (vvar * tbox) list -> tbox -> tbox =
-  fun pos l t -> match l with
+let rec redexes : (pos * vvar * tbox) list -> tbox -> tbox =
+  fun l t -> match l with
   | [] -> t
-  | (v,t0)::l ->
-     redexes pos l
+  | (pos,v,t0)::l ->
+     redexes l
        (appl pos NoLz (valu pos (lvabs pos NoLz None v t)) t0)
 
 (** Syntactic sugar for strict product type. *)
@@ -729,12 +729,13 @@ let eq_true : pos -> tbox -> pbox =
 
 (** {5 Useful types} *)
 
-let nat : pbox =
+(** Type of the numbers given by the clock. *)
+let clock_nat : pbox =
   fixm no_pos P (conv no_pos) (Pos.none "nat") (fun r ->
       let m = A.add "Zero" (no_pos, strict_unit)
                 (A.add "S" (no_pos, vari no_pos r) A.empty)
       in
-      dsum no_pos (Flow.ann no_pos) m) (box Nil)
+      dsum no_pos Flow.clock_type m) (box Nil)
 
 let pair a b : pbox =
   let m = A.add "1" (no_pos, a) (A.add "2" (no_pos, b) A.empty) in
@@ -744,7 +745,7 @@ let ac_right a v =
   unbox (exis no_pos (Pos.none "n") V (fun n ->
              let n = vari no_pos n in
              let psi_n = valu no_pos (happ no_pos V (cpsi no_pos) n) in
-             rest no_pos (memb no_pos (valu no_pos n) nat)
+             rest no_pos (memb no_pos (valu no_pos n) clock_nat)
                (equiv psi_n true (valu no_pos (box v)))))
 
 (** {5 useful functions} *)
@@ -753,6 +754,7 @@ let ac_right a v =
 let fun_name : t ex loc -> string = fun t ->
   match t.elt with
   | Valu({elt = VDef(d); _}) -> d.value_name.elt
+  | Valu({elt = LAbs _; _})  -> "λ"
   | _                        -> ""
 
 let rec is_scis : type a. a ex loc -> bool =

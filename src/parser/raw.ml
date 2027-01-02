@@ -57,7 +57,7 @@ and raw_sort' =
   | ST | SS | SP | SO
   (* The argument to SV is used to store terms for the syntactic
      sugar allowing terms in place where value are expected *)
-  | SV of (vvar * tbox) list ref option
+  | SV of (pos * vvar * tbox) list ref option
   | SFun of raw_sort * raw_sort
   | SVar of string
   | SUni of suvar
@@ -748,11 +748,11 @@ let to_v_or_t : type a. a v_or_t -> boxed -> a ebox =
     | VoT_V -> to_valu b
     | VoT_T -> to_term b
 
-let add_store : (vvar * tbox) list ref option -> vvar -> tbox -> unit =
-  fun store v t ->
+let add_store : (pos * vvar * tbox) list ref option -> pos -> vvar -> tbox -> unit =
+  fun store p v t ->
     match store with
     | None -> assert false
-    | Some ptr -> ptr := (v,t) :: !ptr
+    | Some ptr -> ptr := (p,v,t) :: !ptr
 
 let rec end_by_prop : raw_sort -> unit = fun s ->
   match (sort_repr s).elt with
@@ -808,7 +808,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
                | (T, _       , V) -> Box(T, valu e.pos ex)
                | (V, SV store, T) ->
                   let v = Bindlib.new_var (mk_free V) "x" in
-                  add_store store v ex;
+                  add_store store e.pos v ex;
                   Box(V,vari e.pos v)
                | (_, _       , _) -> assert false
              end
@@ -984,7 +984,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (EReco(_)     , ST       ) ->
         let l = ref [] in
         let v = to_valu (unsugar env vars e (_sv_store l)) in
-        Box(T, redexes e.pos !l (valu e.pos v))
+        Box(T, redexes !l (valu e.pos v))
     | (ELAbs(_,_,_) , ST       )
     | (EScis        , ST       ) ->
         begin
@@ -1057,7 +1057,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
                   Box(T, case e.pos v m)
           | `T -> let l = ref [] in
                   let v = to_valu (unsugar env vars v (_sv_store l)) in
-                  Box(T, redexes e.pos !l (case e.pos v m))
+                  Box(T, redexes !l (case e.pos v m))
         end
     | (EFixY(a,v)   , ST       ) ->
         let fn x =
@@ -1181,7 +1181,7 @@ let unsugar_expr : raw_ex -> raw_sort -> boxed = fun e s ->
     | (_, SV store) when store <> None ->
        let v = Bindlib.new_var (mk_free V) "x" in
        let t = to_term (unsugar env vars e (in_pos s.pos ST)) in
-       add_store store v t;
+       add_store store e.pos v t;
        Box(V,vari e.pos v)
     | (_            , _        ) -> assert false
   in

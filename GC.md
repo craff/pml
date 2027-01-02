@@ -367,6 +367,10 @@ writes in the copy. If the block is in the major heap, and the new field in a mi
   visited by the next collection;
 - with several threads, the new field is promoted, as the results of the tasks.
 
+This is the same for `update t (array_set t i x)`: all the elements are considered as one
+field, and the bounds do not change. If the representation of the array does not accept the
+new element, the result is a new array.
+
 **Lazy values** are the only blocks that change while several threads can reach them. A
 block and its copy must have the same result, even if a thread writes while another one
 copies:

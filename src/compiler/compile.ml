@@ -1389,7 +1389,7 @@ let llvm_program allocates has_hp is_used parallel index_bits nums funs main ch 
 (** {5 Records written in the block of an old one} *)
 
 let position_of k =
-  let (fn, p) = position (match k with Flow.Rec l -> l | _ -> ("",0,0)) in
+  let (fn, p) = position (match k with Flow.Rec l | Flow.App(l,_) -> l | _ -> ("",0,0)) in
   Printf.sprintf "%s:%s" fn p
 
 (** Number of bits for the index of a constructor. *)
@@ -1442,22 +1442,28 @@ let analyse ~all info =
 
 let reason : string * Temporal.why option -> string = fun (s, w) -> match w with
   | None       -> s
-  | Some (_,q) ->
+  | Some (u,q) ->
      let p = position_of (Flow.Rec q) in
+     let from = if q = ("",0,0) then "" else ", from " ^ p in
      if s = Temporal.thread then "another thread may see it"
      else if s = Temporal.write then "it is written again at " ^ p
-     else Printf.sprintf "%s is read after, from %s" s p
+     else if s = Temporal.elements then
+       Printf.sprintf "the array given at %s is read after%s" (position_of (Flow.Rec u)) from
+     else Printf.sprintf "%s is read after%s" s from
 
 (** The old variable and the positions which change, for the accepted records. *)
 let reuses results =
   let tbl = Hashtbl.create 101 in
+  let arrays = ref [] in
   let fn ((c : Temporal.construction), r) = match r with
+    | Temporal.Reuse r when c.block = Temporal.array -> arrays := (c.value, r) :: !arrays
     | Temporal.Reuse r -> Hashtbl.add tbl c.node (c.value, r)
     | _                -> ()
   in
   List.iter fn results;
   function
   | Rec(k,_) as v -> List.assq_opt v (Hashtbl.find_all tbl k)
+  | Var _ as v    -> List.assq_opt v !arrays
   | _             -> None
 
 (** The program is refused if an update is not possible. *)
@@ -1887,7 +1893,11 @@ let print : info -> out_channel -> unit = fun info ch ->
            position_of_index a t (List.hd l) (fun j ->
              give (elem_kind a) v (fun l ->
                let set t l =
-                 Seq(Copy_array(x, t), Seq(Put_elem(Loc x, a, j, l), return ())) in
+                 let copy = match update (List.hd vs) with
+                   | None   -> Copy_array(x, t)
+                   | Some _ -> Write(x, t, [])
+                 in
+                 Seq(copy, Seq(Put_elem(Loc x, a, j, l), return ())) in
                match l with
                | [p; r] ->
                   let (y, z) = (temp (), temp ()) in

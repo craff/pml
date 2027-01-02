@@ -155,3 +155,5 @@
 288 | ok | F12 : carte, système, vitesse ; horloge à 60
 289 | look | lib/card.h : le dessin par carreaux
 290 | ok | peinture par lignes, mêmes pixels
+291 | ok | arguments et options
+292 | ok | either, variables par 4

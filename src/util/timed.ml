@@ -45,17 +45,18 @@ module Make(T:Time) = struct
       let save : unit -> t = fun () ->
         (!current, T.save ())
 
+      type bu = R : ('a ref * 'a) -> bu
+
       (** rollback to the given time *)
       let rollback : t -> unit = fun (t,ut) ->
-        (** undo all time in the futur of t, and make t the current time. *)
-        let rec fn = function
+        (** undo all time in the futur of t, and make t the current time. The last change is the
+            first of the list: the same ref may be updated twice. *)
+        let rec fn changes = function
           | Undone  -> assert false
-          | Present -> ()
+          | Present -> List.iter (fun (R(r,old)) -> r := old) changes
           | Futur ({ next; r; old } as t) ->
              t.next <- Undone;
-             fn next; (* tail rec call would be incorrect if the
-                         same ref was updated twice *)
-             r:= old
+             fn (R(r,old) :: changes) next
         in
         T.rollback ut;
         current := t;
@@ -63,9 +64,8 @@ module Make(T:Time) = struct
         | Undone
         | Present -> assert false
         | Futur ({ next; _ } as t) ->
-           t.next <- Present; fn next
+           t.next <- Present; fn [] next
 
-      type bu = R : ('a ref * 'a) -> bu
       type futur = t * bu list * T.futur
 
       (** [save_futur t] save the change between the time [t] and the

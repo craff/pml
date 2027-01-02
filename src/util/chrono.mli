@@ -35,3 +35,9 @@ val get_count : t -> int
        [name], [time], [cumul] and [count]
     of all the timers on the system. *)
 val iter : (string -> float -> float -> int -> unit) -> unit
+
+(** [save file] writes the times in a file. *)
+val save : string -> unit
+
+(** [add file] adds the times of a file written by [save] to the ones of this process. *)
+val add : string -> unit

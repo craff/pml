@@ -25,9 +25,11 @@ check:
 # Lib target (PML handles the dependencies).
 LIB_FILES = $(shell find lib -name "*.pml")
 LIB_PMI   = $(LIB_FILES:.pml=.pmi)
+# Number of files compiled at the same time.
+JOBS = $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 .PHONY: lib
 lib: $(LIB_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(LIB_FILES)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(LIB_FILES)
 
 
 # Book test target, testing pml code in the book
@@ -38,13 +40,15 @@ TEXPML= book/part1_doc/basics.pml \
         book/part1_doc/advanced.pml \
         book/part1_doc/solutions.pml
 book_tests: lib $(TEXPML)
-	dune exec -- pml $(PML_OPTIONS) $(TEXPML)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEXPML)
 
 # Test target.
 .PHONY: tests
-TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*")
+TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -path "tests/refused/*")
 tests: lib $(TEST_FILES)
-	dune exec -- pml $(PML_OPTIONS) $(TEST_FILES)
+	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEST_FILES)
+	tests/refused.sh
+	tests/interrupt.sh
 
 # Compile programs and run them (needs LLVM).
 .PHONY: compile_tests
@@ -81,15 +85,25 @@ distclean: clean clean_mem
 	@find . -type f -name .\#\* -exec rm {} \;
 	@cd book && rubber --clean --module xelatex pml_book.tex
 
-# Install.
+# Install, after "make" or "make bin lib". It only copies files, with their dates: what is compiled stays valid.
+PREFIX = /usr/local
+BINDIR = $(DESTDIR)$(PREFIX)/bin
+LIBDIR = $(DESTDIR)$(PREFIX)/lib/pml
+PML_EXE = _build/default/src/pml.exe
+
 .PHONY: install
-install: bin
-	@dune install
-	cp -r ./lib $(shell opam var lib)/pml
+install:
+	@test -f $(PML_EXE) && test -f lib/bool.pmi || { echo 'Run "make bin lib" before.'; exit 1; }
+	mkdir -p $(BINDIR) $(LIBDIR)/lib
+	cp $(PML_EXE) $(BINDIR)/pml
+	chmod 755 $(BINDIR)/pml
+	(cd lib && tar cf - `find . -name '*.pml' -o -name '*.pmi' -o -name '*.h'`) | (cd $(LIBDIR)/lib && tar xpof -)
+	chmod -R u=rwX,go=rX $(LIBDIR)/lib
 
 .PHONY: uninstall
 uninstall:
-	@dune uninstall
+	rm -rf $(BINDIR)/pml $(LIBDIR)/lib
+	-rmdir $(LIBDIR)
 
 # Release.
 .PHONY: release

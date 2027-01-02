@@ -1930,10 +1930,17 @@ let link src exe =
   List.iter (fun s -> Sys.remove (file s))
     [""; ".c"; "0.ll"; ".ll"; "1.bc"; "2.ll"; "3.ll"; "4.bc"; ".o"]
 
-let compile : Flow_abs.edges -> unit = fun edges ->
+let compile : Flow_data.edges -> unit = fun edges ->
   match !output with
   | None    -> ()
   | Some fn ->
+  let lost = Flow_data.(all (fun d -> d.lost)) in
+  if lost <> [] then
+    begin
+      let fn (f,s,e) = Output.err_msg "The flow of the values is unknown at %s:%d-%d: \
+                                       this program can not be compiled." f s e in
+      List.iter fn lost; exit 1
+    end;
   let terms = Hashtbl.create 101 in
   let def d =
     let id = Live.value_id d in
@@ -1944,11 +1951,15 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   let root d = TValu(VVdef(d)) in
   let roots_t = List.rev_map root !roots in
   (* we only use the edges of accessible definitions *)
-  let rec fixpoint ids =
+  let edges ids =
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
-    let edges = List.concat_map snd (List.filter fn edges) in
+    List.concat_map snd (List.filter fn edges)
+  in
+  let pure = Live.pure_calls edges def roots_t in
+  let rec fixpoint ids =
+    let edges = edges ids in
     let users = Flow.users edges in
-    let live = Live.compute edges users def roots_t in
+    let live = Live.compute pure users def roots_t in
     let news = List.filter (fun id -> not (Hashtbl.mem ids id))
                  (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
     List.iter (fun id -> Hashtbl.add ids id ()) news;

@@ -47,6 +47,11 @@ let cons p c = Con(loc p, c)
 let case p = Cas(loc p)
 let ann p = Ann(loc p)
 
+(** Constructors of the numbers given by the clock, which are shared by all the uses of
+    the axiom of choice, and their type. *)
+let clock c = Con(("", -1, 0), c)
+let clock_type = Ann("", -1, 0)
+
 (** Variable bound by a λ-abstraction, or by a case for a given constructor. *)
 let var f c = match f with
   | Lam l | Cas l -> Var(l, c)

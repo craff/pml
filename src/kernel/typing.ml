@@ -2365,6 +2365,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = type_term ctx u c in
        Typ_Delm(p)
     | Clck(v) ->
+       List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
        let a = new_uvar ctx P in
        let p = subtype ctx t (ac_right a v) c in
        let q = type_valu ctx v a in

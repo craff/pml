@@ -276,7 +276,7 @@ let remove_structures : string list -> string list = fun lines ->
   in
   let type_name tys = "{ " ^ String.concat ", " tys ^ " }" in
   (* the values without a name must keep their number *)
-  let removed x l = if x.[1] >= '0' && x.[1] <= '9' then [x ^ " = add i64 0, 0"] @ l else l in
+  let removed ?(by="add i64 0, 0") x l = if x.[1] >= '0' && x.[1] <= '9' then [x ^ " = " ^ by] @ l else l in
   let line l0 =
     let l = String.trim l0 in
     match operand "ret " l with
@@ -299,7 +299,8 @@ let remove_structures : string list -> string list = fun lines ->
             Printf.sprintf "  %s = phi %s %s" (name x i) ty
               (String.concat ", " (List.map case l))
           in
-          removed x (List.mapi part tys)
+          let zero (_,b) = Printf.sprintf "[ 0, %s ]" b in
+          removed ~by:("phi i64 " ^ String.concat ", " (List.map zero l)) x (List.mapi part tys)
        | (Some (tys, Choice (c,a,b)), _) ->
           let part i ty =
             Printf.sprintf "  %s = select %s, %s %s, %s %s" (name x i) c ty (field tys a i)

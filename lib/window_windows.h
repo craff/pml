@@ -17,6 +17,7 @@ struct pml_window {
   int across, down;
   size_t size;
   int high;                             /* the first half of a letter in UTF-16 */
+  char *pasted;                         /* the text of the clipboard */
 };
 
 /* If the socket is full, the event is lost. */
@@ -148,3 +149,39 @@ static int pml_window_show(struct pml_window *w, const char *pixels, uint64_t si
   LeaveCriticalSection(&w->lock);
   return InvalidateRect(w->window, 0, 0) ? 0 : (int)GetLastError();
 }
+
+/* The text of the clipboard. Windows wants "\r\n" at the end of the lines, and UTF-16. */
+static int pml_window_copy(struct pml_window *w, const char *s, uint64_t n) {
+  size_t more = 0, j = 0;
+  for (uint64_t i = 0; i < n; i++) more += s[i] == '\n';
+  char *t = (char *)malloc(n + more + 1);
+  if (!t) return ERROR_OUTOFMEMORY;
+  for (uint64_t i = 0; i < n; i++) { if (s[i] == '\n') t[j++] = '\r'; t[j++] = s[i]; }
+  int k = MultiByteToWideChar(CP_UTF8, 0, t, (int)j, 0, 0), e = 0;
+  HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, ((size_t)k + 1) * sizeof(WCHAR));
+  WCHAR *u = g ? (WCHAR *)GlobalLock(g) : 0;
+  if (u) { MultiByteToWideChar(CP_UTF8, 0, t, (int)j, u, k); u[k] = 0; GlobalUnlock(g); }
+  free(t);
+  if (!u || !OpenClipboard(w->window)) { e = (int)GetLastError(); if (g) GlobalFree(g); return e; }
+  EmptyClipboard();
+  if (!SetClipboardData(CF_UNICODETEXT, g)) { e = (int)GetLastError(); GlobalFree(g); }
+  CloseClipboard();
+  return e;
+}
+/* The number of bytes of the text, which is kept for [pml_window_take]. */
+static uint64_t pml_window_ask(struct pml_window *w) {
+  int n = 0;
+  free(w->pasted); w->pasted = 0;
+  if (!OpenClipboard(w->window)) return 0;
+  HANDLE g = GetClipboardData(CF_UNICODETEXT);
+  const WCHAR *u = g ? (const WCHAR *)GlobalLock(g) : 0;
+  if (u) {
+    n = WideCharToMultiByte(CP_UTF8, 0, u, -1, 0, 0, 0, 0);
+    w->pasted = (char *)malloc((size_t)n + 1);
+    if (w->pasted) n = WideCharToMultiByte(CP_UTF8, 0, u, -1, w->pasted, n, 0, 0);
+    GlobalUnlock(g);
+  }
+  CloseClipboard();
+  return w->pasted && n > 0 ? (uint64_t)n - 1 : 0;
+}
+static void pml_window_take(struct pml_window *w, char *t, uint64_t n) { if (w->pasted) memcpy(t, w->pasted, n); free(w->pasted); w->pasted = 0; }

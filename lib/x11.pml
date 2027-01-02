@@ -49,7 +49,10 @@ val key_of : str ⇒ꜝ str = fun number {
 
 // The symbols of all the keys from the number [first], [each] numbers of 4 bytes for each key.
 type symbols = { first : uint64 ; each : uint64 ; table : str }
-type x11_window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 }
+// The clipboard: the names of X11 for what we use, the text that we have given, and the pieces of a large text that comes, the last one first.
+// [place] is the property of our window where the other programs write.
+type x11_clipboard = { clipboard : uint64 ; utf8 : uint64 ; targets : uint64 ; large : uint64 ; place : uint64 ; copied : str ; is_large : bool ; pieces : list⟨str⟩ }
+type x11_window = { link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 ; clipboard : x11_clipboard }
 type x11_opened = { input : input ; window : x11_window }
 // The events that come before the answer of a request are forgotten: there is no window yet.
 val rec answer : ∀o, sized64⟨o⟩ ⇒ input → connection → fails⟨task_error⟩ →ꜝ read = fun k i c fail {
@@ -81,17 +84,22 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let id = first; let gc = first + 1u64;
         let r = atom r.input c "WM_PROTOCOLS" fail; let protocols = get32 r.bytes 8u64;
         let r = atom r.input c "WM_DELETE_WINDOW" fail; let close = get32 r.bytes 8u64;
+        let r = atom r.input c "CLIPBOARD" fail; let clipboard = get32 r.bytes 8u64; let r = atom r.input c "UTF8_STRING" fail; let utf8 = get32 r.bytes 8u64;
+        let r = atom r.input c "TARGETS" fail; let targets = get32 r.bytes 8u64; let r = atom r.input c "INCR" fail; let large = get32 r.bytes 8u64;
+        let r = atom r.input c "PML_PASTE" fail; let place = get32 r.bytes 8u64;
+        let clipboard : x11_clipboard =
+          { clipboard = clipboard, utf8 = utf8, targets = targets, large = large, place = place, copied = "", is_large = false, pieces = [] };
         let key = get8 t 26u64; let i = send r.input c (request 101u64 0u64 (B[key] :: B[get8 t 27u64 - key + 1u64] :: H[0u64] :: [])) fail;
         let r = answer (sized 1000u64) i c fail; let each = get8 r.bytes 1u64;
         let r = read_bytes r.input c (4u64 * get32 r.bytes 4u64) fail; let symbols = { first = key, each = each, table = r.bytes };
-        // events: keys, mouse, exposure, and changes of the window
+        // events: keys, mouse, exposure, and changes of the window and of its properties
         let create = request 1u64 depth (W[id] :: W[root] :: H[0u64] :: H[0u64] :: H[w] :: H[h] :: H[0u64] :: H[1u64] :: W[visual]
-                                         :: W[2048u64] :: W[163917u64] :: []);
+                                         :: W[2048u64] :: W[4358221u64] :: []);
         let named = request 18u64 0u64 (W[id] :: W[39u64] :: W[31u64] :: B[8u64] :: B[0u64] :: H[0u64] :: W[length title] :: S[title] :: []);
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
         let i = send r.input c (concat (create :: named :: asked :: pen :: map :: [])) fail;
-        { input = i, window = { link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64 } }
+        { input = i, window = { link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64, clipboard = clipboard } }
       } else { wrong r.input.out fail } } }
 
 // Send the lines from [y], as many as possible in each message. A pixel has 4 bytes: blue, green, red and nothing.
@@ -108,13 +116,50 @@ val rec show_from : ∀o, sized64⟨o⟩ ⇒ input → x11_window → picture �
           show_from k i x p (y + n) fail } } } }
 val x11_show : input → x11_window → picture → fails⟨task_error⟩ →ꜝ input = fun i x p fail { show_from (sized p.height) i x p 0u64 fail }
 
+//// The clipboard ///////////////////////////////////////////////////////////
+
+// Our text is the one of the clipboard, until another program has one.
+val x11_copy : input → x11_window → str → fails⟨task_error⟩ →ꜝ x11_opened = fun i x s fail {
+  let i = send i x.link (request 22u64 0u64 (W[x.id] :: W[x.clipboard.clipboard] :: W[0u64] :: [])) fail;
+  let k : x11_clipboard = { (x.clipboard : x11_clipboard) with copied = s }; { input = i, window = { (x : x11_window) with clipboard = k } } }
+// Ask the text of the clipboard: it comes later, in an event.
+val x11_ask : input → x11_window → fails⟨task_error⟩ →ꜝ input = fun i x fail {
+  let k = x.clipboard; send i x.link (request 24u64 0u64 (W[x.id] :: W[k.clipboard] :: W[k.utf8] :: W[k.place] :: W[0u64] :: [])) fail }
+// Write a text in the property [place] of the window [other], in several messages: the size of one is limited.
+val rec put_text : ∀o, sized64⟨o⟩ ⇒ input → x11_window → uint64 → uint64 → str → uint64 → fails⟨task_error⟩ →ꜝ input = fun n i x other place s p fail {
+  let size = min64 16000u64 (length s - p); let part = slice s p size;
+  let i = send i x.link (request 18u64 (if p =? 0u64 { 0u64 } else { 2u64 })
+    (W[other] :: W[place] :: W[x.clipboard.utf8] :: B[8u64] :: B[0u64] :: H[0u64] :: W[size] :: S[part] :: [])) fail;
+  if length s ≤ p + size { i } else { case n { 0u64 → i | n + 1u64 → put_text n i x other place s (p + size) fail } } }
+// Another program asks our text, or the kinds of text that we have. [t] is its message.
+val give_text : input → x11_window → str → fails⟨task_error⟩ →ꜝ input = fun i x t fail {
+  let k = x.clipboard; let other = get32 t 12u64; let target = get32 t 20u64; let place = get32 t 24u64; let s = k.copied;
+  let i =
+    if target =? k.utf8 { put_text (sized (length s)) i x other place s 0u64 fail } else {
+    if target =? k.targets {
+      send i x.link (request 18u64 0u64 (W[other] :: W[place] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[2u64] :: W[k.targets] :: W[k.utf8] :: [])) fail
+    } else { i } };
+  let given = if target =? k.utf8 || target =? k.targets { place } else { 0u64 };
+  let done = B[31u64] :: B[0u64] :: H[0u64] :: W[get32 t 4u64] :: W[other] :: W[get32 t 16u64] :: W[target] :: W[given] :: W[0u64] :: W[0u64] :: [];
+  send i x.link (request 25u64 0u64 (W[other] :: W[0u64] :: S[pack done] :: [])) fail }
+val read_place : input → x11_window → fails⟨task_error⟩ →ꜝ input = fun i x fail {
+  send i x.link (request 20u64 1u64 (W[x.id] :: W[x.clipboard.place] :: W[0u64] :: W[0u64] :: W[67108864u64] :: [])) fail }
+
 type x11_next_event = { event : event ; input : input ; window : x11_window }
+// The only answer that is awaited after the opening is the text of [place]. A large one comes in pieces, and the last one is empty.
+val take_text : input → x11_window → str → fails⟨task_error⟩ →ꜝ x11_next_event = fun i x t fail {
+  let r = read_bytes i x.link (4u64 * get32 t 4u64) fail; let s = slice r.bytes 0u64 (min64 (get32 t 16u64) (length r.bytes)); let k = x.clipboard;
+  let set = fun is_large pieces { let k : x11_clipboard = { (k : x11_clipboard) with is_large = is_large, pieces = pieces }; { (x : x11_window) with clipboard = k } };
+  if get32 t 8u64 =? k.large { { event = Other, input = r.input, window = set true [] } } else {
+  if k.is_large {
+    if length s =? 0u64 { { event = Paste[concat (rev k.pieces)], input = r.input, window = set false [] } }
+    else { { event = Other, input = r.input, window = set true (s :: k.pieces) } } } else {
+  { event = Paste[s], input = r.input, window = x } } } }
 // The symbols of a key: two for each of two keyboards, then the two other ones of each.
 val symbols_of_key : symbols ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun s n group k {
   let i = k % 2u64 + 2u64 * group + (if 2u64 ≤ k { 4u64 } else { 0u64 });
   if i < s.each { get32 s.table (4u64 * ((n - s.first) * s.each + i)) } else { 0u64 } }
-val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_event = fun i x fail {
-  let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64; let n = get8 t 1u64;
+val other_event : input → x11_window → str ⇒ x11_next_event = fun i x t { let kind = get8 t 0u64 % 128u64; let n = get8 t 1u64;
   let place : place = { x = signed 16u64 (get16 t 24u64), y = signed 16u64 (get16 t 26u64) };
   let state = get16 t 28u64; let group = if u64_shr state 13u64 % 4u64 =? 1u64 { 1u64 } else { 0u64 };
   let p : pressed =
@@ -126,4 +171,12 @@ val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_ev
     if kind =? 22u64 { Size[{ width = get16 t 20u64, height = get16 t 22u64 }] } else {
     if kind =? 33u64 && get32 t 12u64 =? x.close { Close } else { Other } } } } } } };
   let x : x11_window = { (x : x11_window) with dead = p.dead };
-  { event = event, input = r.input, window = x } }
+  { event = event, input = i, window = x } }
+val x11_next : input → x11_window → fails⟨task_error⟩ →ꜝ x11_next_event = fun i x fail {
+  let r = read_bytes i x.link 32u64 fail; let t = r.bytes; let kind = get8 t 0u64 % 128u64; let k = x.clipboard; let i = r.input;
+  let went = fun i { { event = Other, input = i, window = x } };
+  if kind =? 1u64 { take_text i x t fail } else {
+  if kind =? 30u64 { went (give_text i x t fail) } else {
+  if kind =? 31u64 && 0u64 < get32 t 20u64 { went (read_place i x fail) } else {
+  // another piece of a large text
+  if kind =? 28u64 && k.is_large && get32 t 8u64 =? k.place && get8 t 16u64 =? 0u64 { went (read_place i x fail) } else { other_event i x t } } } } }

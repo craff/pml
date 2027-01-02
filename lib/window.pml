@@ -34,6 +34,9 @@ val open_window : out → poll ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨task_er
 val show_picture : input → window → picture → fails⟨task_error⟩ →ꜝ opened = fun i x p fail { { input = native_show i x p fail, window = x } }
 val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
   let r = native_next i x fail; { event = r.event, input = r.input, window = x } }
+// Put a text in the clipboard, or ask the one that is there: it comes now or later, in an event [Paste].
+val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail { native_copy x s; { input = i, window = x } }
+val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail { { event = native_ask x, input = i, window = x } }
 val link_of : window ⇒ connection = fun x { x.link }
 #else
 type window = [ X11 of x11_window ; Wayland of wayland_window ]
@@ -58,6 +61,14 @@ val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i 
   case x {
     X11[x]     → let r = x11_next i x fail; { event = r.event, input = r.input, window = X11[r.window] }
     Wayland[x] → let r = wayland_next i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
+val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail {
+  case x {
+    X11[x]     → let r = x11_copy i x s fail; { input = r.input, window = X11[r.window] }
+    Wayland[x] → let r = wayland_copy i x s fail; { input = r.input, window = Wayland[r.window] } } }
+val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
+  case x {
+    X11[x]     → { event = Other, input = x11_ask i x fail, window = X11[x] }
+    Wayland[x] → let r = wayland_ask i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
 val link_of : window ⇒ connection = fun x { case x { X11[x] → x.link | Wayland[x] → x.link } }
 #endif
 // Wait for the next event, but not after the time [until].

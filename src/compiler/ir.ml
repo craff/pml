@@ -10,7 +10,6 @@ open Eval
 type const =
   | CUnit                  (** also for dead values *)
   | CAtom of int
-  | CHead of int * int     (** header: index of the constructor, size *)
   | CClos of string        (** constant closure of a function *)
   | CCode of string        (** address of a function *)
   | CGlob of string * string (** file and name of a global variable *)

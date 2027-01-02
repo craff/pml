@@ -27,13 +27,19 @@ typedef uintptr_t word;
 #define MARK 2                /* visited by the minor GC, in the active heap */
 #define COLOR 4               /* see [major.color] */
 #define KIND(w) ((w) & 56)
-#define VALUES 0              /* all the fields are values */
-#define SKIP 8                /* the first field is not a value */
+#define VALUES 0              /* the values, and then the raw words */
+#define SKIP 8                /* closure: address of the code, and values */
 #define CONT 16               /* continuation */
 #define STATIC 24             /* constant closure */
 #define LAZY 32               /* code, state, result, and values used by the code */
-#define WORD(size, kind) ((val)((word)(size) << 6 | (kind) | 1))
-#define WSIZE(w) ((w) >> 6)
+/* Then: 10 bits for the number of values, 6 bits for the number of raw words, and 40
+   bits for the program, with the index of the constructor. A continuation only has a
+   size. */
+#define NB_VALUES(w) ((w) >> 8 & 1023)
+#define NB_RAWS(w) ((w) >> 18 & 63)
+#define WSIZE(w) (KIND(w) == CONT ? (w) >> 8 : NB_VALUES(w) + NB_RAWS(w))
+#define FIRST(w) (KIND(w) != VALUES)        /* position of the first value */
+#define LAST(w) (FIRST(w) + NB_VALUES(w))   /* position after the last one */
 #define W(v) (((word *)(v))[-1])
 
 /* tests/gc/pause.h changes these definitions. */
@@ -758,14 +764,13 @@ static void visit_blocks(thread *t, int deep) {
     val v = (val)self.todo.data[--self.todo.nb];
     word w = LOAD(&W(v));
     if (!(w & 1)) w = LOAD(&W(w)); /* another thread has copied it */
-    size_t n = WSIZE(w);
     int minor = in_minor(v);
-    self.seen += n + 1;
+    self.seen += WSIZE(w) + 1;
     if (KIND(w) == CONT) {
       visit_cont(t, v, !minor);
       continue;
     }
-    for (size_t i = KIND(w) != VALUES; i < n; i++) {
+    for (size_t i = FIRST(w); i < LAST(w); i++) {
       int result = KIND(w) == LAZY && i == 2;
       val x = LOAD(F(v) + i);
       val y = visit(t, x, deep || !(minor || result));
@@ -788,7 +793,7 @@ static void mark_all(void) {
       word w = LOAD(&W(v));
       if (KIND(w) == CONT) mark_cont(v);
       else
-        for (size_t i = KIND(w) != VALUES; i < WSIZE(w); i++) mark(LOAD(F(v) + i));
+        for (size_t i = FIRST(w); i < LAST(w); i++) mark(LOAD(F(v) + i));
     }
     pthread_mutex_lock(&major.mutex);
     stack s = major.shaded;
@@ -1209,22 +1214,22 @@ static NOINLINE void pml_gc(size_t need) {
   __builtin_expect(self.hp + (n) * sizeof(val)                                      \
                    > __atomic_load_n(&self.limit, __ATOMIC_RELAXED), 0)
 
-static inline val alloc(size_t size, int kind) {
+static inline val alloc_cont(size_t size) {
   val *p = (val *)self.hp;
   self.hp += (size + 1) * sizeof(val);
-  p[0] = WORD(size, kind);
+  p[0] = (val)((word)size << 8 | CONT | 1);
   return p + 1;
 }
 
-/* The values used by a lazy block are not kept alive any more. Only the size in [W]
-   changes. */
+/* The values used by a lazy block are not kept alive any more, only its state and its
+   result. */
 static inline void forget(val v) {
   word w = LOAD(&W(v));
   if (!(w & 1) || KIND(w) != LAZY || WSIZE(w) <= 3) return;
   int minor = in_minor(v);
   if (!minor) for (size_t i = 3; i < WSIZE(w); i++) shade(F(v)[i]);
   while ((w & 1) && WSIZE(w) > 3) {
-    word new = (w & 63) | 3 << 6;
+    word new = (w & ~((word)1023 << 8)) | 2 << 8;
     if (world.nb == 1 && minor) { W(v) = new; return; }
     if (CAS(&W(v), &w, new)) return;
   }
@@ -1363,7 +1368,7 @@ static NOINLINE cont *new_cont(void) {
   size_t n = (self.run->base - top + sizeof(val) - 1) & ~(sizeof(val) - 1);
   size_t size = (sizeof(cont) + n) / sizeof(val) + 1;
   if (FULL(size + 1)) pml_gc((size + 1) * sizeof(val));
-  cont *k = alloc(size, CONT);
+  cont *k = alloc_cont(size);
   k->top = top;
   k->base = self.run->base;
   k->last_frame = self.run->last_frame;
@@ -1765,13 +1770,13 @@ void pml_add_static(val *p) { add_static(p, sizeof(val)); }
 /* The next number of the clock, or null at the beginning. */
 static val the_clock;
 
-/* The result is the number of the clock, which is put in the field [i] of its successor
+/* The result is the number of the clock, which is put in its successor
    [s]. This is atomic, because two threads must have different numbers. */
-val pml_tick(val zero, val s, long i) {
+val pml_tick(val zero, val s) {
   if (world.nb > 1 && !IS_ATOMIC(s)) s = promote(s);
   for (;;) {
     val c = LOAD(&the_clock), n = c ? c : zero;
-    if (!IS_ATOMIC(s)) SET(F(s) + i, n);
+    if (!IS_ATOMIC(s)) SET(F(s), n);
     if (CAS(&the_clock, &c, s)) return n;
   }
 }

@@ -10,6 +10,7 @@ include lib.float32
 include lib.string
 include lib.chars
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 
@@ -96,7 +97,7 @@ val rec draw_words : ∀m, theme ⇒ box ⇒ box ⇒ laid⟨m⟩ ⇒ list⟨plac
         Mono  → drawn clip Plate[{ box = r, high = t.paper, low = t.paper, border = t.paper, round = 2f32 }] :: text t.ink :: rest
         Link[_] →
           let line : box = { left = r.left, top = r.top + base + 4u64, width = r.width, height = 1u64 };
-          drawn clip Plate[{ box = line, high = t.accent, low = t.accent, border = t.accent, round = 0f32 }] :: text t.accent :: rest } } } }
+          pointed r clip Hand :: drawn clip Plate[{ box = line, high = t.accent, low = t.accent, border = t.accent, round = 0f32 }] :: text t.accent :: rest } } } }
 val rec draw_blocks : ∀m, theme ⇒ box ⇒ box ⇒ list⟨laid⟨m⟩⟩ ⇒ list⟨drawing⟩ = fun t b clip l {
   case l { [] → [] | x :: l →
     let rest = draw_blocks t b clip l; let rest = draw_words t b clip x x.words rest;

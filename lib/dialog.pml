@@ -6,6 +6,7 @@ include lib.uint64_proofs
 include lib.float32
 include lib.string
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 
@@ -36,7 +37,7 @@ val with_dialog : ∀s t m, bool ⇒ control⟨t,m⟩ ⇒ control⟨s,m⟩ ⇒ c
   , draw = fun t b clip s {
       if is_open {
         let p = dialog_box t b d s.two;
-        app (c.draw t b clip s.one) (drawn clip Plate[{ box = p, high = t.paper, low = t.back, border = t.border, round = 8f32 }] :: d.draw t p clip s.two)
+        app (c.draw t b clip s.one) (pointed b clip Arrow :: drawn clip Plate[{ box = p, high = t.paper, low = t.back, border = t.border, round = 8f32 }] :: d.draw t p clip s.two)
       } else { c.draw t b clip s.one } }
   , react = fun t b e s {
       if is_open {

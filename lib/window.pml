@@ -19,6 +19,7 @@ include lib.tasks
 include lib.event
 include lib.wire
 include lib.picture
+include lib.pointer
 include lib.x11
 include lib.wayland
 include lib.native_window
@@ -34,6 +35,7 @@ val open_window : out → poll ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨task_er
 val show_picture : input → window → picture → fails⟨task_error⟩ →ꜝ opened = fun i x p fail { { input = native_show i x p fail, window = x } }
 val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail {
   let r = native_next i x fail; { event = r.event, input = r.input, window = x } }
+val show_pointer : input → window → pointer → fails⟨task_error⟩ →ꜝ opened = fun i x k fail { native_point x k; { input = i, window = x } }
 // Put a text in the clipboard, or ask the one that is there: it comes now or later, in an event [Paste].
 val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail { native_copy x s; { input = i, window = x } }
 val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail { { event = native_ask x, input = i, window = x } }
@@ -66,6 +68,10 @@ val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i 
   case x {
     X11[x]     → let r = x11_next i x fail; { event = r.event, input = r.input, window = X11[r.window] }
     Wayland[x] → let r = wayland_next i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
+val show_pointer : input → window → pointer → fails⟨task_error⟩ →ꜝ opened = fun i x k fail {
+  case x {
+    X11[x]     → let r = x11_point i x k fail; { input = r.input, window = X11[r.window] }
+    Wayland[x] → let r = wayland_point i x k fail; { input = r.input, window = Wayland[r.window] } } }
 val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail {
   case x {
     X11[x]     → let r = x11_copy i x s fail; { input = r.input, window = X11[r.window] }

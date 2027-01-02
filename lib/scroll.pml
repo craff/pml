@@ -8,6 +8,7 @@ include lib.uint64_order
 include lib.float32
 include lib.string
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 
@@ -40,7 +41,7 @@ val slider : ∀m, uint64 ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨gripped,m�
   , draw = fun t b clip s {
       let line : box = { left = b.left, top = middle_of b.top b.height 4u64, width = b.width, height = 4u64 }; let knob = knob_of b n k;
       let full : box = { left = b.left, top = line.top, width = knob.left - b.left + 8u64, height = 4u64 }; let c = if s.gripped { t.down } else { t.up };
-      drawn clip Plate[{ box = line, high = t.down, low = t.down, border = t.border, round = 2f32 }]
+      pointed b clip Hand :: drawn clip Plate[{ box = line, high = t.down, low = t.down, border = t.border, round = 2f32 }]
       :: drawn clip Plate[{ box = full, high = t.accent, low = t.accent, border = t.accent, round = 2f32 }]
       :: drawn clip Plate[{ box = knob, high = c, low = t.down, border = t.border, round = 8f32 }] :: [] }
   , react = fun _ b e s { follow b e s (fun p { sent (slider_value b n p) }) } } }

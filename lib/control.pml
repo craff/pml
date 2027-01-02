@@ -11,6 +11,7 @@ include lib.string
 include lib.chars
 include lib.picture
 include lib.font
+include lib.pointer
 include lib.drawing
 include lib.scene
 include lib.event
@@ -44,6 +45,7 @@ type control⟨s,m⟩ =
 val nothing : ∀s m, s ⇒ answer⟨s,m⟩ = fun s { { state = s, messages = [], changed = false } }
 val is_in : box ⇒ place ⇒ bool = fun b p { in_box b p.x p.y }
 val drawn : box ⇒ form ⇒ drawing = fun clip f { { clip = clip, form = f } }
+val pointed : box ⇒ box ⇒ pointer ⇒ drawing = fun b clip k { drawn (common clip b) Pointer[k] }
 val same_bool : bool ⇒ bool ⇒ bool = fun a b { if a { b } else { not b } }
 val middle_of : uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 = fun from size n { from + (if n < size { (size - n) / 2u64 } else { 0u64 }) }
 // A text in the middle of the height of a box.
@@ -83,7 +85,7 @@ val button : ∀m, str ⇒ m ⇒ control⟨held,m⟩ = fun text sent {
       let down = is_down s; let high = if down { t.down } else { if s.above { t.hover } else { t.up } };
       let low = if down { t.up } else { t.down }; let shift = if down { 1u64 } else { 0u64 };
       let inner : box = { left = b.left, top = b.top + shift, width = b.width, height = b.height };
-      drawn clip Plate[{ box = b, high = high, low = low, border = t.border, round = 5f32 }]
+      pointed b clip Hand :: drawn clip Plate[{ box = b, high = high, low = low, border = t.border, round = 5f32 }]
       :: text_in t inner clip (shift + middle_of b.left b.width (text_width t.face text)) text t.ink :: [] }
   , react = fun _ b e s { hold b e s sent } } }
 
@@ -102,7 +104,7 @@ val marked : ∀m, bool ⇒ str ⇒ bool ⇒ m ⇒ control⟨held,m⟩ = fun is_
         else { text_in t c clip (c.left + 2u64) "✓" (if is_down s { t.ink } else { t.paper }) };
       let l : list⟨drawing⟩ = text_in t b clip (b.left + 24u64) text t.ink :: [];
       let l : list⟨drawing⟩ = if on { mark :: l } else { l };
-      drawn clip Plate[{ box = c, high = in, low = in, border = t.border, round = if is_round { 8f32 } else { 3f32 } }] :: l }
+      pointed b clip Hand :: drawn clip Plate[{ box = c, high = in, low = in, border = t.border, round = if is_round { 8f32 } else { 3f32 } }] :: l }
   , react = fun _ b e s { hold b e s sent } } }
 val check_box : ∀m, str ⇒ bool ⇒ m ⇒ control⟨held,m⟩ = fun text on sent { marked false text on sent }
 // One value among several ones.
@@ -221,7 +223,7 @@ type grip = { held : bool ; x : uint64 ; y : uint64 }
 val dragged : ∀s m, (box ⇒ place ⇒ place ⇒ m) ⇒ m ⇒ control⟨s,m⟩ ⇒ control⟨both⟨grip,s⟩,m⟩ = fun send stop c {
   let free : grip = { held = false, x = 0u64, y = 0u64 };
   { start = { one = free, two = c.start }, writes = second_writes c.writes, width = fun t s { c.width t s.two }, height = fun t s n { c.height t s.two n }
-  , draw = fun t b clip s { c.draw t b clip s.two }
+  , draw = fun t b clip s { pointed b clip Grab :: c.draw t b clip s.two }
   , react = fun t b e s {
       let g = s.one; let r = c.react t b e s.two;
       let go = fun (g:grip) l { { state = { one = g, two = r.state }, messages = app r.messages l, changed = r.changed } };

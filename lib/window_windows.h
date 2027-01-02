@@ -17,6 +17,7 @@ struct pml_window {
   int across, down;
   size_t size;
   int high;                             /* the first half of a letter in UTF-16 */
+  HCURSOR cursor;                       /* the form of the mouse */
   char *pasted;                         /* the text of the clipboard */
 };
 
@@ -86,6 +87,9 @@ static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
     ScreenToClient(h, &p); pml_window_event(w, 2, (int)p.x, (int)p.y, (short)HIWORD(a) > 0 ? 4 : 5);
     return 0;
   }
+  case WM_SETCURSOR:
+    if (!w || LOWORD(b) != HTCLIENT) break;
+    SetCursor(w->cursor); return 1;
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: {
     PAINTSTRUCT p;
@@ -114,6 +118,7 @@ static DWORD WINAPI pml_window_thread(void *arg) {
   SetProcessDPIAware();
   c.lpfnWndProc = pml_window_message; c.hInstance = GetModuleHandleW(0); c.lpszClassName = L"pml";
   c.hCursor = LoadCursorW(0, (LPCWSTR)IDC_ARROW);
+  w->cursor = c.hCursor;
   RegisterClassW(&c);                   /* fails if it is not the first window: the class is already there */
   RECT r = { 0, 0, w->width, w->height };
   AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, 0);
@@ -148,6 +153,15 @@ static int pml_window_show(struct pml_window *w, const char *pixels, uint64_t si
   if (w->pixels) { memcpy(w->pixels, pixels, size); w->across = (int)across; w->down = (int)down; }
   LeaveCriticalSection(&w->lock);
   return InvalidateRect(w->window, 0, 0) ? 0 : (int)GetLastError();
+}
+
+/* The form [k] of lib/pointer.pml. The thread of the window changes it, if the mouse is there. */
+static int pml_window_point(struct pml_window *w, uint64_t k) {
+  static const int forms[] = { 32512, 32649, 32513, 32646, 32644, 32645 };
+  w->cursor = LoadCursorW(0, (LPCWSTR)(uintptr_t)forms[k < 6 ? k : 0]);
+  POINT p;
+  if (GetCursorPos(&p) && WindowFromPoint(p) == w->window) SetCursorPos(p.x, p.y);
+  return 0;
 }
 
 /* The text of the clipboard. Windows wants "\r\n" at the end of the lines, and UTF-16. */

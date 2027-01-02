@@ -18,6 +18,7 @@ struct pml_window {
   int server, client, error, ready, width, height, last_width, last_height;
   char *title;
   pml_id window, view, layer;
+  const char *cursor;                   /* the form of the mouse */
   char *pasted;                         /* the text of the clipboard */
 };
 struct pml_picture { struct pml_window *w; char *pixels; size_t size, across, down; };
@@ -62,7 +63,9 @@ static void pml_mouse(pml_id view, pml_id event, int kind, int button) {
   double k = pml_scale(w), h = pml_bounds(view).height;
   pml_window_event(w, kind, (int)(p.x * k), (int)((h - p.y) * k), button);
 }
-static void pml_moved(pml_id v, pml_id s, pml_id e)  { (void)s; pml_mouse(v, e, 1, 0); }
+static void pml_point_now(void *arg) { pml_get(pml_get(pml_mac.get_class("NSCursor"), ((struct pml_window *)arg)->cursor), "set"); }
+/* The system puts its arrow again when the mouse comes back in the window. */
+static void pml_moved(pml_id v, pml_id s, pml_id e)  { (void)s; pml_mouse(v, e, 1, 0); pml_point_now(pml_window_of(v)); }
 static void pml_down1(pml_id v, pml_id s, pml_id e)  { (void)s; pml_mouse(v, e, 2, 1); }
 static void pml_up1(pml_id v, pml_id s, pml_id e)    { (void)s; pml_mouse(v, e, 3, 1); }
 static void pml_down2(pml_id v, pml_id s, pml_id e)  { (void)s; pml_mouse(v, e, 2, 2); }
@@ -156,7 +159,7 @@ static void pml_put(void *arg) {
 static struct pml_window *pml_window_open(const char *title, uint64_t n, uint64_t width, uint64_t height) {
   struct pml_window *w = (struct pml_window *)calloc(1, sizeof *w);
   int s[2], yes = 1;
-  w->width = (int)width; w->height = (int)height; w->title = (char *)calloc(n + 1, 1); memcpy(w->title, title, n);
+  w->width = (int)width; w->height = (int)height; w->cursor = "arrowCursor"; w->title = (char *)calloc(n + 1, 1); memcpy(w->title, title, n);
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, s)) { w->error = errno; return w; }
   w->server = s[0]; w->client = s[1];
   for (int i = 0; i < 2; i++) { fcntl(s[i], F_SETFL, O_NONBLOCK); fcntl(s[i], F_SETFD, FD_CLOEXEC); }
@@ -180,6 +183,14 @@ static int pml_window_show(struct pml_window *w, const char *pixels, uint64_t si
   memcpy(copy, pixels, size);
   p->w = w; p->pixels = copy; p->size = size; p->across = across; p->down = down;
   pml_mac.later(pml_mac.first_thread, p, pml_put);
+  return 0;
+}
+
+/* The form [k] of lib/pointer.pml. */
+static int pml_window_point(struct pml_window *w, uint64_t k) {
+  static const char *const forms[] = { "arrowCursor", "pointingHandCursor", "IBeamCursor", "openHandCursor", "resizeLeftRightCursor", "resizeUpDownCursor" };
+  w->cursor = forms[k < 6 ? k : 0];
+  pml_mac.later(pml_mac.first_thread, w, pml_point_now);
   return 0;
 }
 

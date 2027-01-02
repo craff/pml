@@ -22,7 +22,7 @@ val set_a : str ⇒ message = fun s { Set_a[s] }
 val set_b : str ⇒ message = fun s { Set_b[s] }
 val clear : control⟨held,message⟩ = button "Clear" Clear
 val program : app⟨texts,message⟩ =
-  { start = { a = "3", b = "" }, step = step, finished = fun _ { false }, clock = no_clock, effects = no_effects
+  { start = { a = "3", b = "" }, step = step, ending = when_closed, clock = no_clock, effects = no_effects
   , view = fun d {
       margin 12u64 (above (beside (label "a =") (field 20u64 d.a set_a))
         (above (beside (label "b =") (field 20u64 d.b set_b))

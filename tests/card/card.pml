@@ -47,7 +47,7 @@ val compare_smooth : ∀m, card ⇒ str ⇒ scene⟨m⟩ ⇒ꜝ {} = fun c name 
   let n = far_means (sized (4u64 * w * h)) r.picture.bytes q.picture.bytes w 0u64;
   if r.good && q.good && n =? 0u64 { print "ok " } else { print "WRONG " }; print "smooth "; print_str name; print " "; print_str (decimal n); print "\n" }
 val alone : ∀u:ο→ο, layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ scene⟨message⟩ = fun l s u {
-  { shape = s, layout = l, values = u, clear = 0u64, click = None } :: [] }
+  { brush = new_brush s l 0u64, values = u, click = None } :: [] }
 // Two balls that are transparent and cross each other, in front of a wall: four layers, and the wall.
 val glass : shader⟨ball_of⟩ = fun o u x y {
   let one = o.num 1f32; let zero = o.num 0f32;
@@ -60,9 +60,9 @@ val glass : shader⟨ball_of⟩ = fun o u x y {
   o.clear (o.num 0.4f32) (o.place inside d (o.rgb u.red (o.mul u.green (o.choose is_back (o.num 0.5f32) one)) u.blue)) }) }) }) }) }) }) }
 val glasses : bool ⇒ scene⟨message⟩ = fun has_wall {
   let ball : float32 ⇒ float32 ⇒ float32 ⇒ float32 ⇒ object⟨message⟩ = fun x far red blue {
-    { shape = glass, layout = ball_layout, clear = 2u64, click = None, values = { cx = x, cy = 0f32, far = far, size = 0.3f32, red = red, green = 0.8f32, blue = blue } } };
+    { brush = new_brush glass ball_layout 2u64, click = None, values = { cx = x, cy = 0f32, far = far, size = 0.3f32, red = red, green = 0.8f32, blue = blue } } };
   let l : scene⟨message⟩ = ball -0.1f32 0.5f32 1f32 0f32 :: ball 0.1f32 0.55f32 0f32 1f32 :: [];
-  if has_wall { { shape = wall, layout = no_layout, values = {}, clear = 0u64, click = None } :: l } else { l } }
+  if has_wall { { brush = wall_brush, values = {}, click = None } :: l } else { l } }
 val main : {} =
   let c = open_card {};
   if card_works c {

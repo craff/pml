@@ -35,7 +35,7 @@ val rec draw_cells : theme ⇒ box ⇒ (uint64 ⇒ option⟨both⟨color,color�
 
 // The names of some pages, and the number of the one that is seen: another one is chosen with a click.
 val tab_bar : ∀m, list⟨str⟩ ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨{},m⟩ = fun l chosen sent {
-  { start = {}
+  { start = {}, writes = no_writes
   , width = fun t _ { rigid (cells_width t l) }
   , height = fun t _ _ { rigid (bar_height t) }
   , draw = fun t b clip _ {
@@ -47,10 +47,10 @@ val tab_bar : ∀m, list⟨str⟩ ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨{}
         Press[p] →
           if p.button =? 1u64 {
             case cell_at (cells t b l) p.place { None → nothing s | Some[c] → { state = s, messages = sent c.number :: [], changed = false } } } else { nothing s }
-        Move[_] → nothing s | Release[_] → nothing s | Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Other → nothing s } } } }
+        Move[_] → nothing s | Release[_] → nothing s | Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Paste[_] → nothing s | Other → nothing s } } } }
 // One of two objects at the same place. The other one keeps what it remembers. Several pages are several [either].
 val either : ∀s t m, bool ⇒ control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control⟨both⟨s,t⟩,m⟩ = fun is_first c d {
-  { start = { one = c.start, two = d.start }
+  { start = { one = c.start, two = d.start }, writes = if is_first { first_writes c.writes } else { second_writes d.writes }
   , width = fun t s { largest_glue (c.width t s.one) (d.width t s.two) }
   , height = fun t s n { largest_glue (c.height t s.one n) (d.height t s.two n) }
   , draw = fun t b clip s { if is_first { c.draw t b clip s.one } else { d.draw t b clip s.two } }
@@ -106,12 +106,12 @@ val react_menu : ∀m, list⟨menu⟨m⟩⟩ ⇒ theme ⇒ box ⇒ event ⇒ men
           Right  → at (if s.opened < last { s.opened + 1u64 } else { 1u64 }) 0u64
           Left   → at (if 1u64 < s.opened { s.opened - 1u64 } else { last }) 0u64
           _      → stay } }
-    Release[_] → stay | Draw → stay | Size[_] → stay | Close → stay | Other → stay } }
+    Release[_] → stay | Draw → stay | Size[_] → stay | Close → stay | Paste[_] → stay | Other → stay } }
 
 // A bar of menus above [c]. While a menu is open, [c] does nothing.
 val with_menus : ∀s m, list⟨menu⟨m⟩⟩ ⇒ control⟨s,m⟩ ⇒ control⟨both⟨menu_state,s⟩,m⟩ = fun l c {
   let u, m such that c : control⟨u,m⟩;
-  { start = { one = no_menu, two = c.start }
+  { start = { one = no_menu, two = c.start }, writes = second_writes c.writes
   , width = fun t s { largest_glue (rigid (cells_width t (map title_of l))) (c.width t s.two) }
   , height = fun t s n { sum_glue 0u64 (rigid (bar_height t)) (c.height t s.two n) }
   , draw = fun t b clip s {
@@ -132,7 +132,7 @@ val with_menus : ∀s m, list⟨menu⟨m⟩⟩ ⇒ control⟨s,m⟩ ⇒ control�
               case cell_at (cells t (bar_of_menus t b) (map title_of l)) p.place { None → pass no_menu false | Some[x] → pass { opened = x.number + 1u64, line = 0u64 } true } }
             else { pass no_menu false }
           Move[_] → pass no_menu false | Release[_] → pass no_menu false | Key[_] → pass no_menu false | Draw → pass no_menu false
-          Size[_] → pass no_menu false | Close → pass no_menu false | Other → pass no_menu false }
+          Size[_] → pass no_menu false | Close → pass no_menu false | Paste[_] → pass no_menu false | Other → pass no_menu false }
       } else {
         let r = react_menu l t b e s.one; let same = r.state.opened =? s.one.opened && r.state.line =? s.one.line;
         { state = { one = r.state, two = behind c t below e s.two }, messages = r.messages, changed = not same } } } } }

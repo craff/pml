@@ -54,7 +54,7 @@ val react_split : ∀s t m, cut ⇒ (place ⇒ uint64) ⇒ control⟨s,m⟩ ⇒ 
 // The first one on the left of the second one.
 val split_beside : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control⟨split_state⟨s,t⟩,m⟩ = fun c d {
   let both_cut = fun t b (k:border) x y { cut_beside b k.part (c.width t x) (d.width t y) };
-  { start = { one = first_border, two = { one = c.start, two = d.start } }
+  { start = { one = first_border, two = { one = c.start, two = d.start } }, writes = second_writes (both_writes c.writes d.writes)
   , width = fun t s { sum_glue split_gap (c.width t s.two.one) (d.width t s.two.two) }
   , height = fun t s n {
       let n = without_gap n; let k = first_size s.one.part n (c.width t s.two.one) (d.width t s.two.two);
@@ -67,7 +67,7 @@ val split_beside : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control�
 // The first one above the second one.
 val split_above : ∀s t m, control⟨s,m⟩ ⇒ control⟨t,m⟩ ⇒ control⟨split_state⟨s,t⟩,m⟩ = fun c d {
   let both_cut = fun t (b:box) (k:border) x y { cut_above b k.part (c.height t x b.width) (d.height t y b.width) };
-  { start = { one = first_border, two = { one = c.start, two = d.start } }
+  { start = { one = first_border, two = { one = c.start, two = d.start } }, writes = second_writes (both_writes c.writes d.writes)
   , width = fun t s { largest_glue (c.width t s.two.one) (d.width t s.two.two) }
   , height = fun t s n { sum_glue split_gap (c.height t s.two.one n) (d.height t s.two.two n) }
   , draw = fun t b clip s {

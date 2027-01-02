@@ -25,13 +25,16 @@ include lib.keyboard
 include lib.picture
 
 // The number of bytes that are sent or received, or the opposite of the number of an error. [c_send_with_file] also sends a file with
-// [m] bytes of [t]: the server reads the picture there. [c_keymap] puts in [t] the last file that was received.
+// [m] bytes of [t]: the server reads the picture there. [c_keymap] puts in [t] the last file that was received, and [c_give] writes in it.
+// [c_ask] sends a file where another program writes, and gives the socket where we read it.
 #if windows
 extern "winsock2.h" val c_send_with_file : ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "-WSAEAFNOSUPPORT"
 extern "winsock2.h" val c_receive_with_file :
   ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
 extern "winsock2.h" val c_keymap :
   ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
+extern "winsock2.h" val c_ask : ∀c∈socket, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ socket = "INVALID_SOCKET"
+extern "winsock2.h" val c_give : ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ int32 = "-WSAEAFNOSUPPORT"
 #else
 extern "lib/wayland.h" val c_send_with_file :
   ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "pml_wayland_send(c, s, t, n, m)"
@@ -39,6 +42,8 @@ extern "lib/wayland.h" val c_receive_with_file :
   ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "pml_wayland_receive(c, t, n)"
 extern "lib/wayland.h" val c_keymap :
   ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "pml_wayland_keymap(t, n)"
+extern "lib/wayland.h" val c_ask : ∀c∈socket, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ socket = "pml_wayland_ask(c, s, n)"
+extern "lib/wayland.h" val c_give : ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ int32 = "pml_wayland_give(t, n)"
 #endif
 
 // The size in the message is computed from its parts.
@@ -66,7 +71,7 @@ val receive_message : input → connection → fails⟨task_error⟩ →ꜝ rece
 
 // The numbers that we give to the objects. The server wants them in the order of their creation: the ones from 11 are for the
 // mouse, the keyboard and the pictures.
-type globals = { compositor : uint64 ; memory : uint64 ; shell : uint64 ; seat : uint64 }
+type globals = { compositor : uint64 ; memory : uint64 ; shell : uint64 ; seat : uint64 ; clipboard : uint64 }
 val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals → fails⟨task_error⟩ →ꜝ { input : input ; globals : globals } =
   fun k i c g fail {
     let r = receive_message i c fail;
@@ -79,17 +84,23 @@ val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals
             let g : globals =
               if r.object =? 2u64 && r.code =? 0u64 {
                 if str_equal name "wl_compositor" { { g with compositor = n } } else { if str_equal name "wl_shm" { { g with memory = n } } else {
-                if str_equal name "xdg_wm_base" { { g with shell = n } } else { if str_equal name "wl_seat" { { g with seat = n } } else { g } } } }
+                if str_equal name "xdg_wm_base" { { g with shell = n } } else { if str_equal name "wl_seat" { { g with seat = n } } else {
+                if str_equal name "wl_data_device_manager" { { g with clipboard = n } } else { g } } } } }
               } else { g };
             read_globals k r.input c g fail } } } }
 
 // The text that describes the keyboard, the keys that are held, the number of the keyboard in the text, and the accent that waits.
 type wayland_keyboard = { text : str ; bits : uint64 ; group : uint64 ; dead : uint64 }
+// The clipboard. [device] is the object that describes it, or 0, [serial] the number of the last key or click, which the server wants, and [source]
+// our object if the text is [copied], or 0. [offer] is the last text that is offered, with the name of its format or "", and [chosen] the one of the
+// clipboard.
+type offer = { id : uint64 ; format : str }
+type wayland_clipboard = { device : uint64 ; serial : uint64 ; source : uint64 ; copied : str ; offer : offer ; chosen : offer }
 // [next] is the number of the next picture. [width] and [height] are the last size that the server asked, [place] is the one of the
 // mouse, and [mouse] and [keys] are the numbers of the mouse and of the keyboard, or 0.
 type wayland_window =
   { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; place : place ; mouse : uint64 ; keys : uint64
-  ; keyboard : wayland_keyboard }
+  ; keyboard : wayland_keyboard ; clipboard : wayland_clipboard }
 type wayland_opened = { input : input ; window : wayland_window }
 
 // The name of the socket of the server, if there is one.
@@ -107,7 +118,7 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
     Some[c] →
       let i : input = { out = out, rest = "" };
       let i = send i c (concat (message 1u64 1u64 (W[2u64] :: []) :: message 1u64 0u64 (W[3u64] :: []) :: [])) fail;
-      let r = read_globals (sized 1000u64) i c { compositor = 0u64, memory = 0u64, shell = 0u64, seat = 0u64 } fail; let g = r.globals;
+      let r = read_globals (sized 1000u64) i c { compositor = 0u64, memory = 0u64, shell = 0u64, seat = 0u64, clipboard = 0u64 } fail; let g = r.globals;
       if g.compositor =? 0u64 || g.memory =? 0u64 || g.shell =? 0u64 { wrong r.input.out fail } else {
         let bind = fun n name id { message 2u64 0u64 (W[n] :: text name @ (W[1u64] :: W[id] :: [])) };
         let seat : list⟨str⟩ = if g.seat =? 0u64 { [] } else { bind g.seat "wl_seat" 7u64 :: [] };
@@ -115,9 +126,13 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
           bind g.compositor "wl_compositor" 4u64 :: bind g.memory "wl_shm" 5u64 :: bind g.shell "xdg_wm_base" 6u64 :: seat
           @ (message 4u64 0u64 (W[8u64] :: []) :: message 6u64 2u64 (W[9u64] :: W[8u64] :: []) :: message 9u64 1u64 (W[10u64] :: [])
              :: message 10u64 2u64 (text title) :: message 10u64 3u64 (text title) :: message 8u64 6u64 [] :: []);
-        let i = send r.input c (concat surface) fail;
-        { input = i, window = { link = c, next = 11u64, width = w, height = h, place = { x = 0u64, y = 0u64 }, mouse = 0u64, keys = 0u64
-                                , keyboard = { text = "", bits = 0u64, group = 0u64, dead = 0u64 } } } } } }
+        // 11 is the one that makes the objects of the clipboard, and 12 the one of our seat
+        let has_clipboard = 0u64 < g.clipboard && 0u64 < g.seat;
+        let clipboard : str = if has_clipboard { concat (bind g.clipboard "wl_data_device_manager" 11u64 :: message 11u64 1u64 (W[12u64] :: W[7u64] :: []) :: []) } else { "" };
+        let i = send r.input c (concat (surface @ (clipboard :: []))) fail; let no_offer : offer = { id = 0u64, format = "" };
+        { input = i, window = { link = c, next = if has_clipboard { 13u64 } else { 11u64 }, width = w, height = h, place = { x = 0u64, y = 0u64 }, mouse = 0u64, keys = 0u64
+                                , keyboard = { text = "", bits = 0u64, group = 0u64, dead = 0u64 }
+                                , clipboard = { device = if has_clipboard { 12u64 } else { 0u64 }, serial = 0u64, source = 0u64, copied = "", offer = no_offer, chosen = no_offer } } } } } }
 
 val rec send_with : ∀o, sized64⟨o⟩ ⇒ input → connection → str → str → fails⟨task_error⟩ →ꜝ input = fun k i c s t fail {
   let n = length s; let m = length t; use leq_refl64 n; use leq_refl64 m; let r = c_send_with_file c.socket s t n m {} {};
@@ -136,6 +151,67 @@ val wayland_show : input → wayland_window → picture → fails⟨task_error�
   { input = i, window = { (x : wayland_window) with next = buffer + 1u64 } } }
 
 type wayland_event = { event : event ; input : input ; window : wayland_window }
+
+//// The clipboard ///////////////////////////////////////////////////////////
+
+val with_clipboard : wayland_window ⇒ wayland_clipboard ⇒ wayland_window = fun x k { { (x : wayland_window) with clipboard = k } }
+val utf8_format : str = "text/plain;charset=utf-8"
+// Our text is the one of the clipboard, until another program has one.
+val wayland_copy : input → wayland_window → str → fails⟨task_error⟩ →ꜝ wayland_opened = fun i x s fail {
+  let k = x.clipboard; let id = x.next;
+  if k.device =? 0u64 { { input = i, window = x } } else {
+    let offers = fun name { message id 0u64 (text name) };
+    let i = send i x.link (concat (message 11u64 0u64 (W[id] :: []) :: offers utf8_format :: offers "UTF8_STRING" :: offers "text/plain"
+      :: message k.device 1u64 (W[id] :: W[k.serial] :: []) :: [])) fail;
+    { input = i, window = with_clipboard { (x : wayland_window) with next = id + 1u64 }
+        { device = k.device, serial = k.serial, source = id, copied = s, offer = k.offer, chosen = k.chosen } } } }
+// All that comes until the other program has finished.
+type text_read = { text : str ; out : out }
+val rec read_all : ∀o, sized64⟨o⟩ ⇒ out → connection → list⟨str⟩ → fails⟨task_error⟩ →ꜝ text_read = fun n out c l fail {
+  let r = read_some out c 65536u64 fail;
+  if r.count =? 0u64 { { text = concat (rev l), out = r.out } } else {
+    let l : list⟨str⟩ = slice r.bytes 0u64 r.count :: l; case n { 0u64 → { text = concat (rev l), out = r.out } | n + 1u64 → read_all n r.out c l fail } } }
+// The result of [f], or the one of [g] for an error.
+val or_text : out → (out → fails⟨task_error⟩ →ꜝ text_read) → (task_error →ꜝ text_read) →ꜝ text_read = fun out f g {
+  save k { f out (fun e { restore k (g e) }) } }
+// The text of the clipboard, or "". The other program has two seconds to give it: our window does nothing else.
+val wayland_ask : input → wayland_window → fails⟨task_error⟩ →ꜝ wayland_event = fun i x fail {
+  let k = x.clipboard; let went = fun i s { { event = Paste[s], input = i, window = x } };
+  if 0u64 < k.source { went i k.copied } else {
+  if k.chosen.id =? 0u64 || length k.chosen.format =? 0u64 { { event = Other, input = i, window = x } } else {
+    let m = message k.chosen.id 1u64 (text k.chosen.format); let n = length m; use leq_refl64 n; let s = c_ask x.link.socket m n {};
+    let r = or_text i.out (fun out fail {
+      let stop : fails⟨io_error⟩ = fun e { fail { error = e, out = out } };
+      let s = made s stop; let c = new_connection x.link.poll s 2u64 stop; let c : connection = hurry { (c : connection) with patience = 2000u64 };
+      let r = or_text out (fun out fail { read_all (sized 1000000u64) out c [] fail }) (fun e { { text = "", out = e.out } });
+      { text = r.text, out = close_connection r.out c } }) (fun e { { text = "", out = e.out } });
+    went { out = r.out, rest = i.rest } r.text } } }
+// What another program offers, and the one that is in the clipboard. [o] is the object and [code] the event.
+val offer_event : input → wayland_window → uint64 → uint64 → str → fails⟨task_error⟩ →ꜝ wayland_event = fun i x o code t fail {
+  let k = x.clipboard; let set = fun i offer chosen {
+    { event = Other, input = i
+    , window = with_clipboard x { device = k.device, serial = k.serial, source = k.source, copied = k.copied, offer = offer, chosen = chosen } } };
+  if o =? k.device {
+    let id = get32 t 0u64;
+    if code =? 0u64 { set i { id = id, format = "" } k.chosen } else {
+    if code =? 5u64 {
+      let i = if 0u64 < k.chosen.id { send i x.link (message k.chosen.id 2u64 []) fail } else { i };
+      set i k.offer (if id =? k.offer.id { k.offer } else { { id = id, format = "" } }) } else { { event = Other, input = i, window = x } } }
+  } else {
+    let size = get32 t 0u64; let name = slice t 4u64 (if size =? 0u64 { 0u64 } else { size - 1u64 });
+    let good = o =? k.offer.id && code =? 0u64 && (str_equal name utf8_format || (length k.offer.format =? 0u64 && str_equal name "UTF8_STRING"));
+    if good { set i { id = o, format = name } k.chosen } else { { event = Other, input = i, window = x } } } }
+// Another program wants our text, or there is another text in the clipboard.
+val source_event : input → wayland_window → uint64 → fails⟨task_error⟩ →ꜝ wayland_event = fun i x code fail {
+  let k = x.clipboard;
+  if code =? 1u64 { let s = k.copied; let n = length s; use leq_refl64 n; let _ = c_give s n {}; { event = Other, input = i, window = x } } else {
+  if code =? 2u64 {
+    { event = Other, input = send i x.link (message k.source 1u64 []) fail
+    , window = with_clipboard x { device = k.device, serial = k.serial, source = 0u64, copied = "", offer = k.offer, chosen = k.chosen } }
+  } else { { event = Other, input = i, window = x } } } }
+// The server wants the number of the key or of the click that asks to copy.
+val with_serial : wayland_window ⇒ str ⇒ wayland_window = fun x t {
+  let k = x.clipboard; with_clipboard x { device = k.device, serial = get32 t 0u64, source = k.source, copied = k.copied, offer = k.offer, chosen = k.chosen } }
 // The place of the mouse has 8 bits after the point.
 val moved : input ⇒ wayland_window ⇒ str ⇒ uint64 ⇒ wayland_event = fun i x t k {
   let p : place = { x = signed 24u64 (get32 t k / 256u64), y = signed 24u64 (get32 t (k + 4u64) / 256u64) };
@@ -185,13 +261,15 @@ val wayland_next : input → wayland_window → fails⟨task_error⟩ →ꜝ way
   let reply = fun i m fail { { event = Other, input = send i x.link m fail, window = x } };
   if o =? 1u64 && code =? 0u64 { wrong i.out fail } else {
   if o =? 6u64 { reply i (message 6u64 3u64 (W[get32 t 0u64] :: [])) fail } else {
-  if 0u64 < o && o =? x.mouse { mouse_event i x code t } else {
-  if 0u64 < o && o =? x.keys { keyboard_event i x code t } else {
+  if 0u64 < o && o =? x.mouse { mouse_event i (if code =? 3u64 { with_serial x t } else { x }) code t } else {
+  if 0u64 < o && o =? x.keys { keyboard_event i (if code =? 3u64 { with_serial x t } else { x }) code t } else {
   if o =? 7u64 && code =? 0u64 { take_devices i x (get32 t 0u64) fail } else {
   if o =? 9u64 {
     let i = send i x.link (message 9u64 4u64 (W[get32 t 0u64] :: [])) fail;
     { event = Size[{ width = x.width, height = x.height }], input = i, window = x } } else {
   if o =? 10u64 && code =? 1u64 { { event = Close, input = i, window = x } } else {
   if o =? 10u64 && code =? 0u64 { { event = Other, input = i, window = asked_size x t } } else {
+  if 0u64 < o && (o =? x.clipboard.device || 4278190080u64 ≤ o) { offer_event i x o code t fail } else {
+  if 0u64 < o && o =? x.clipboard.source { source_event i x code fail } else {
   // the server has finished with this picture
-  if 10u64 < o && code =? 0u64 { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } } }
+  if 10u64 < o && code =? 0u64 { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } } } } }

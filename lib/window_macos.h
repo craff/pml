@@ -18,6 +18,7 @@ struct pml_window {
   int server, client, error, ready, width, height, last_width, last_height;
   char *title;
   pml_id window, view, layer;
+  char *pasted;                         /* the text of the clipboard */
 };
 struct pml_picture { struct pml_window *w; char *pixels; size_t size, across, down; };
 
@@ -181,6 +182,42 @@ static int pml_window_show(struct pml_window *w, const char *pixels, uint64_t si
   pml_mac.later(pml_mac.first_thread, p, pml_put);
   return 0;
 }
+
+/* The text of the clipboard: the first thread uses it. */
+struct pml_text { struct pml_window *w; char *text; size_t size; };
+static const char *pml_text_type = "public.utf8-plain-text";
+static pml_id pml_string(const char *s) {
+  return PML_SEND(pml_id, const char *)(pml_mac.get_class("NSString"), PML_NAME("stringWithUTF8String:"), s);
+}
+static void pml_copy(void *arg) {
+  struct pml_text *t = (struct pml_text *)arg;
+  pml_id board = pml_get(pml_mac.get_class("NSPasteboard"), "generalPasteboard"), s = pml_string(t->text);
+  PML_SEND(long)(board, PML_NAME("clearContents"));
+  if (s) PML_SEND(signed char, pml_id, pml_id)(board, PML_NAME("setString:forType:"), s, pml_string(pml_text_type));
+}
+static void pml_paste(void *arg) {
+  struct pml_text *t = (struct pml_text *)arg;
+  pml_id board = pml_get(pml_mac.get_class("NSPasteboard"), "generalPasteboard");
+  pml_id s = PML_SEND(pml_id, pml_id)(board, PML_NAME("stringForType:"), pml_string(pml_text_type));
+  const char *u = s ? PML_SEND(const char *)(s, PML_NAME("UTF8String")) : 0;
+  if (u) { t->text = strdup(u); t->size = t->text ? strlen(u) : 0; }
+}
+static void pml_now(void *arg, void (*f)(void *)) {
+  PML_FIND(void (*)(void *, void *, void (*)(void *)), "dispatch_sync_f")(pml_mac.first_thread, arg, f);
+}
+static int pml_window_copy(struct pml_window *w, const char *s, uint64_t n) {
+  struct pml_text t = { w, (char *)calloc(n + 1, 1), n };
+  if (!t.text) return ENOMEM;
+  memcpy(t.text, s, n); pml_now(&t, pml_copy); free(t.text);
+  return 0;
+}
+/* The number of bytes of the text, which is kept for [pml_window_take]. */
+static uint64_t pml_window_ask(struct pml_window *w) {
+  struct pml_text t = { w, 0, 0 };
+  pml_now(&t, pml_paste); free(w->pasted); w->pasted = t.text;
+  return t.size;
+}
+static void pml_window_take(struct pml_window *w, char *t, uint64_t n) { if (w->pasted) memcpy(t, w->pasted, n); free(w->pasted); w->pasted = 0; }
 
 #ifndef __cplusplus
 /* The system accepts windows only in the first thread: the program goes to another one. */

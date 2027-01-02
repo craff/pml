@@ -25,6 +25,9 @@ extern "lib/window_windows.h" val c_open_window : ∀s∈str, ∀n w h∈uint64,
 extern "lib/window_windows.h" val c_window_error : ∀x∈native, {} ⇒ꜝ int32 = "x->error"
 extern "lib/window_windows.h" val c_window_socket : ∀x∈native, {} ⇒ꜝ socket = "x->client"
 extern "lib/window_windows.h" val c_show : ∀x∈native, ∀s∈str, ∀n w h∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_show(x, s, n, w, h)"
+extern "lib/window_windows.h" val c_copy : ∀x∈native, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_copy(x, s, n)"
+extern "lib/window_windows.h" val c_ask : ∀x∈native, {} ⇒ꜝ uint64 = "pml_window_ask(x)"
+extern "lib/window_windows.h" val c_take : ∀x∈native, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "pml_window_take(x, t, n)"
 // The special keys of this system.
 val special_key : uint64 ⇒ option⟨special⟩ = fun n {
   let f = fun (x:special) { some x };
@@ -40,6 +43,9 @@ extern "lib/window_macos.h" val c_open_window : ∀s∈str, ∀n w h∈uint64, n
 extern "lib/window_macos.h" val c_window_error : ∀x∈native, {} ⇒ꜝ int32 = "x->error"
 extern "lib/window_macos.h" val c_window_socket : ∀x∈native, {} ⇒ꜝ socket = "x->client"
 extern "lib/window_macos.h" val c_show : ∀x∈native, ∀s∈str, ∀n w h∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_show(x, s, n, w, h)"
+extern "lib/window_macos.h" val c_copy : ∀x∈native, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_copy(x, s, n)"
+extern "lib/window_macos.h" val c_ask : ∀x∈native, {} ⇒ꜝ uint64 = "pml_window_ask(x)"
+extern "lib/window_macos.h" val c_take : ∀x∈native, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "pml_window_take(x, t, n)"
 // The special keys of this system.
 val special_key : uint64 ⇒ option⟨special⟩ = fun n {
   let f = fun (x:special) { some x };
@@ -68,6 +74,12 @@ val native_open : out → poll ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨task_er
 val native_show : input → native_window → picture → fails⟨task_error⟩ →ꜝ input = fun i x p fail {
   let n = length p.bytes; use leq_refl64 n; let e = c_show x.native p.bytes n p.width p.height {};
   if e =?ᵢ₃₂ 0i32 { i } else { fail { error = { code = e }, out = i.out } } }
+
+// Another program may use the clipboard at this time: then nothing is copied.
+val native_copy : native_window → str →ꜝ {} = fun x s { let n = length s; use leq_refl64 n; let _ = c_copy x.native s n {}; {} }
+val native_ask : native_window →ꜝ event = fun x {
+  let n = c_ask x.native {};
+  if n =? 0u64 { Other } else { let t = array_make 0u64 (n - 1u64) 0u8; let m = length t; use leq_refl64 m; if m =? n { let r = c_take x.native t m {}; Paste[r.t] } else { Other } } }
 
 val held_key : sort_of_key ⇒ uint64 ⇒ event = fun k c {
   let bit = fun b { u64_shr c b % 2u64 =? 1u64 }; Key[{ key = k, shift = bit 0u64, command = bit 1u64, alt = bit 2u64 }] }

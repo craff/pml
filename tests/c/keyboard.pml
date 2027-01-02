@@ -30,7 +30,7 @@ val rec type_keys : list⟨press⟩ ⇒ uint64 ⇒ edit ⇒ edit = fun l dead e 
     []     → e
     p :: l →
       let r = press_key (symbols_of french p.number p.group) (modifiers_of p.bits) dead;
-      type_keys l r.dead (case r.event { Key[k] → edit_key e k | Other → e | Draw → e | Close → e | Move[_] → e | Press[_] → e | Release[_] → e | Size[_] → e }) } }
+      type_keys l r.dead (case r.event { Key[k] → edit_key e k | Other → e | Paste[_] → e | Draw → e | Close → e | Move[_] → e | Press[_] → e | Release[_] → e | Size[_] → e }) } }
 val hit : uint64 ⇒ uint64 ⇒ press = fun n bits { { number = n, group = 0u64, bits = bits } }
 val test : list⟨press⟩ ⇒ str ⇒ {} = fun l s {
   let r = type_keys l 0u64 { text = "", cursor = { at = 0u64, mark = 0u64 } };

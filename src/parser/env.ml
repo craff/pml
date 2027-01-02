@@ -12,6 +12,24 @@ let infix_tbl : (string, infix) Hashtbl.t = Hashtbl.create 101
 
 module SMap = Map.Make(String)
 
+(** Definitions, with their names and their positions. *)
+module DMap = Map.Make(struct type t = string * Flow.loc let compare = compare end)
+type defs = { values : value DMap.t ; exprs : any_expr DMap.t }
+
+let no_defs = { values = DMap.empty ; exprs = DMap.empty }
+let union d1 d2 =
+  let fn _ d _ = Some d in
+  { values = DMap.union fn d1.values d2.values ; exprs = DMap.union fn d1.exprs d2.exprs }
+
+(** What a ".pmi" contains. *)
+type contents =
+  { sorts  : any_sort SMap.t
+  ; named  : any_expr SMap.t
+  ; known  : value SMap.t
+  ; defs   : defs
+  ; others : defs   (** of the other files, without their contents *)
+  ; flow   : Flow_data.data }
+
 type env =
   { global_sorts  : any_sort SMap.t
   ; local_sorts   : any_sort SMap.t
@@ -19,7 +37,10 @@ type env =
   ; local_exprs   : any_expr SMap.t
   ; global_values : value SMap.t
   ; local_values  : value SMap.t
-  ; local_infix   : infix SMap.t }
+  ; local_infix   : infix SMap.t
+  ; local_defs    : defs   (** also the ones that are hidden by another one *)
+  ; other_defs    : defs   (** of all the files that are loaded *)
+  ; loaded        : contents SMap.t }
 
 let empty =
   { global_sorts  = SMap.empty
@@ -28,7 +49,10 @@ let empty =
   ; local_exprs   = SMap.empty
   ; global_values = SMap.empty
   ; local_values  = SMap.empty
-  ; local_infix  = SMap.empty }
+  ; local_infix  = SMap.empty
+  ; local_defs   = no_defs
+  ; other_defs   = no_defs
+  ; loaded       = SMap.empty }
 
 let env = ref empty
 
@@ -52,9 +76,12 @@ let add_expr : type a. strloc -> a sort -> a ebox -> unit =
     let expr_def = Bindlib.unbox expr_box in
     let expr_hash = Hash.hash_expr expr_def in
     let ex = Expr(s, {expr_name; expr_def; expr_hash}) in
+    let defs = !env.local_defs in
+    let local_defs = if not (has_pos expr_name.pos) then defs else
+      { defs with exprs = DMap.add (expr_name.elt, Flow.loc expr_name.pos) ex defs.exprs } in
     let global_exprs = SMap.add expr_name.elt ex !env.global_exprs in
     let local_exprs = SMap.add expr_name.elt ex !env.local_exprs in
-    env := {!env with global_exprs; local_exprs}
+    env := {!env with global_exprs; local_exprs; local_defs}
 
 let rec is_prop : p ex loc -> bool = fun a ->
   match (Norm.whnf a).elt with
@@ -85,8 +112,7 @@ let rec is_prop : p ex loc -> bool = fun a ->
   | _             -> .
 
 
-(* A value is computed only if it is needed. It is copied in all the files that
-   use it: this table ensures that the copies are not computed again. *)
+(* A value is computed only if it is needed, and only once for all the files that are checked. *)
 let computed : (string * Flow.loc, e_valu * v ex loc * int) Hashtbl.t =
   Hashtbl.create 101
 
@@ -115,7 +141,10 @@ let add_value : strloc -> bool option -> term -> prop -> e_valu Lazy.t -> bool =
     in
     let global_values = SMap.add value_name.elt nv !env.global_values in
     let local_values = SMap.add value_name.elt nv !env.local_values in
-    env := {!env with global_values; local_values};
+    let defs = !env.local_defs in
+    let local_defs = if not (has_pos value_name.pos) then defs else
+      { defs with values = DMap.add id nv defs.values } in
+    env := {!env with global_values; local_values; local_defs};
     closed
 
 let add_infix : string -> infix -> unit =
@@ -127,12 +156,45 @@ let parents = ref []
 
 exception Compile
 
+let same_contents : value -> value -> unit = fun v w ->
+  v.value_orig <- w.value_orig; v.value_type <- w.value_type; v.value_eval <- w.value_eval;
+  v.value_eras <- w.value_eras; v.value_hash <- w.value_hash; v.value_clos <- w.value_clos
+
 let output_value ch v = Marshal.(to_channel ch v [Closures])
 let input_value ch =
   try Marshal.from_channel ch
   (* NOTE End_of_file should happen only when pml is interrupted *)
   (* while saving. *)
   with Failure _ | End_of_file -> raise Compile
+
+(** Call [f] when the contents of these definitions are removed. *)
+let without_contents : defs -> (unit -> unit) -> unit = fun defs f ->
+  let scis = none (Scis : v ex) in
+  let term = none (Valu scis) and prop = none (Goal(P, "", NoCB)) in
+  let (eval, eras, hash) = (Lazy.from_val VScis, Lazy.from_val scis, Lazy.from_val 0) in
+  let clos = Timed.tref false in
+  let value _ v l =
+    let old = { v with value_orig = v.value_orig } in
+    v.value_orig <- term; v.value_type <- prop; v.value_eval <- eval; v.value_eras <- eras;
+    v.value_hash <- hash; v.value_clos <- clos;
+    (fun () -> same_contents v old) :: l
+  in
+  let expr _ (Expr(s,e)) l =
+    let old = e.expr_def in
+    e.expr_def <- none (Goal(s, "", NoCB));
+    (fun () -> e.expr_def <- old) :: l
+  in
+  let restore = DMap.fold value defs.values (DMap.fold expr defs.exprs []) in
+  Fun.protect ~finally:(fun () -> List.iter (fun f -> f ()) restore) f
+
+(** Put back the contents of the definitions of [defs] that come from other files. *)
+let with_contents : defs -> defs -> unit = fun others defs ->
+  DMap.iter (fun id v -> same_contents v (DMap.find id others.values)) defs.values;
+  DMap.iter (fun id (Expr(s,e)) ->
+    let Expr(s',e') = DMap.find id others.exprs in
+    match eq_sort s s' with
+    | Eq.Eq  -> e.expr_def <- e'.expr_def
+    | Eq.NEq -> assert false) defs.exprs
 
 let save_file : string -> unit = fun fn ->
   let cfn = Filename.chop_suffix fn ".pml" ^ ".pmi" in
@@ -148,8 +210,10 @@ let save_file : string -> unit = fun fn ->
   output_value ch (fun _ -> ());
   output_value ch (deps:string list);
   output_value ch !env.local_infix;
-  output_value ch ((!env.local_sorts, !env.local_exprs, !env.local_values)
-                  , Flow_abs.current ());
+  let e = !env in
+  without_contents e.other_defs (fun () ->
+    output_value ch { sorts = e.local_sorts; named = e.local_exprs; known = e.local_values
+                    ; defs = e.local_defs; others = e.other_defs; flow = Flow_data.current () });
   close_out ch
 
 (* Obtain the modification time of a file as a float (neg_infinity is return
@@ -203,18 +267,23 @@ let load_infix : string -> unit = fun fn ->
     SMap.iter (Hashtbl.replace infix_tbl) infix;
     close_in ch
 
-(* The flow of a file is needed even if it is not directly included. *)
-let load_flow : string -> unit = fun fn ->
-  if not (Flow_abs.loaded fn) then
-    begin
-      let ch = open_in (Filename.chop_suffix fn ".pml" ^ ".pmi") in
-      let _ = input_value ch in
-      let (_:string list) = input_value ch in
-      let _infix = input_value ch in
-      let (_, flow) = input_value ch in
-      close_in ch;
-      Flow_abs.load fn flow
-    end
+(** Read these files. The definitions that they take from other files are in the same list, or already
+    loaded. *)
+let read_files : string list -> unit = fun fns ->
+  let read fn =
+    let ch = open_in (Filename.chop_suffix fn ".pml" ^ ".pmi") in
+    let _ = input_value ch in
+    let (_:string list) = input_value ch in
+    let _infix = input_value ch in
+    let (c : contents) = input_value ch in
+    close_in ch;
+    Flow_data.load fn c.flow; (fn, c)
+  in
+  let files = List.map read (List.filter (fun fn -> not (SMap.mem fn !env.loaded)) fns) in
+  let other_defs = List.fold_left (fun ds (_,c) -> union c.defs ds) !env.other_defs files in
+  List.iter (fun (_,c) -> with_contents other_defs c.others) files;
+  let loaded = List.fold_left (fun m (fn,c) -> SMap.add fn c m) !env.loaded files in
+  env := { !env with other_defs; loaded }
 
 let load_file : string -> unit = fun fn ->
   let cfn = Filename.chop_suffix fn ".pml" ^ ".pmi" in
@@ -230,19 +299,15 @@ let load_file : string -> unit = fun fn ->
     let _ = input_value ch in
     let (deps:string list) = input_value ch in
     check_deps deps cfn ch;
-    let _infix = input_value ch in
+    close_in ch;
     begin
       match !parents with
       | [] -> ()
       | dep::_ -> dep := deps @ !dep
     end;
-    let ((local_sorts, local_exprs, local_values), flow) =
-      input_value ch
-    in
-    close_in ch;
-    List.iter load_flow deps;
-    Flow_abs.load fn flow;
-    let global_sorts  = SMap.fold SMap.add local_sorts !env.global_sorts  in
-    let global_exprs  = SMap.fold SMap.add local_exprs !env.global_exprs  in
-    let global_values = SMap.fold SMap.add local_values !env.global_values in
+    read_files (List.sort_uniq compare (fn :: deps));
+    let c = SMap.find fn !env.loaded in
+    let global_sorts  = SMap.fold SMap.add c.sorts !env.global_sorts  in
+    let global_exprs  = SMap.fold SMap.add c.named !env.global_exprs  in
+    let global_values = SMap.fold SMap.add c.known !env.global_values in
     env := { !env with global_sorts; global_exprs; global_values }

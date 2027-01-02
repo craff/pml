@@ -217,6 +217,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 209 | [#270](https://github.com/craff/pml/pull/270) | 👀 look first | L'analyse des mises à jour regarde seulement ce qui a changé | `lib/file-copies` (#269) | +14 −10 |
 | 210 | [#271](https://github.com/craff/pml/pull/271) | 👀 look first | Effets d'un programme à fenêtre, et un dialogue de fichier | `compiler/temporal-speed` (#270) | +238 −14 |
 | 211 | [#272](https://github.com/craff/pml/pull/272) | 👀 look first | compiler: the analyses are faster | `lib/effects` (#271) | +218 −129 |
+| 212 | [#273](https://github.com/craff/pml/pull/273) | ✅ merge | compiler: two structures that LLVM refused | `compiler/analysis-speed` (#272) | +11 −3 |
+| 213 | [#274](https://github.com/craff/pml/pull/274) | 👀 look first | lib: smooth scenes | `fix/freeze` (#273) | +64 −32 |
 
 ## Reviews
 
@@ -346,6 +348,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#270** 👀 look first: `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.
 - **#271** 👀 look first: `effects` in `lib/app.pml`, and `saved_law` in `examples/files.pml`.
 - **#272** 👀 look first: `useful` in `src/compiler/temporal.ml`: the points that are not analysed any more. The code of PMLSurf is the same before and after.
+- **#273** ✅ merge: Two cases in `remove_structures`.
+- **#274** 👀 look first: `put_picture` in `lib/drawing.pml`, and the second buffer in `lib/card.h`.
 
 ## Branches to delete
 

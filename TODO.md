@@ -216,7 +216,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Slider, scrolling, wheel and list (#267). A touchpad sends many small moves: each one counts as a step of the wheel, which is too fast.
 - [x] PMLSurf: the language of the scenes, its proof (`text_law`, `file_law`), curves, points, segments, axes, time, and the interface.
 - [x] PMLSurf: to read and write the scene, and to change the colors without the text; a perspective, and points and segments with a size in pixels (#271).
-- [ ] PMLSurf: sizes changed without the text, transparency, antialiasing of the thin lines, and a question before a file is overwritten.
+- [x] PMLSurf: sizes changed without the text, smooth lines (#274), and a question before a file is overwritten.
+- [ ] PMLSurf: transparency.
 - [x] The analyses of the compiler (#272): PML took 195 s for PMLSurf, and takes 49 s. The code is the same.
 - [ ] PMLSurf still takes about 90 s to compile, half of it for LLVM. What was measured: the copies of the recursive functions are 20 % of the code but only 6 s,
       and they make some programs twice as fast, so they stay. What remains: fewer mixed representations (a read of such a field is 90 lines of LLVM),

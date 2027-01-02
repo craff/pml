@@ -19,6 +19,7 @@ include lib.tasks
 include lib.event
 include lib.wire
 include lib.picture
+include lib.card
 include lib.pointer
 include lib.x11
 include lib.wayland
@@ -40,6 +41,13 @@ val show_pointer : input → window → pointer → fails⟨task_error⟩ →ꜝ
 val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail { native_copy x s; { input = i, window = x } }
 val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail { { event = native_ask x, input = i, window = x } }
 val link_of : window ⇒ connection = fun x { x.link }
+// Can the card draw in the window? Then it always does.
+#if windows
+val give_to_card : card ⇒ window ⇒ꜝ bool = fun c x {
+  let _ = c_by_card x.native 1i32 {}; if use_window c (c_handle x.native {}) 0u64 { true } else { let _ = c_by_card x.native 0i32 {}; false } }
+#else
+val give_to_card : card ⇒ window ⇒ꜝ bool = fun c x { false }
+#endif
 #if windows
 val system_of : window ⇒ str = fun _ { "Windows" }
 #else
@@ -81,6 +89,7 @@ val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x 
     X11[x]     → { event = Other, input = x11_ask i x fail, window = X11[x] }
     Wayland[x] → let r = wayland_ask i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
 val link_of : window ⇒ connection = fun x { case x { X11[x] → x.link | Wayland[x] → x.link } }
+val give_to_card : card ⇒ window ⇒ꜝ bool = fun c x { case x { X11[x] → use_window c x.id x.visual | Wayland[_] → false } }
 val system_of : window ⇒ str = fun x { case x { X11[_] → "X11" | Wayland[_] → "Wayland" } }
 #endif
 // Wait for the next event, but not after the time [until].

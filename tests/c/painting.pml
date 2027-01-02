@@ -19,9 +19,7 @@ val slow_form : picture ⇒ drawing ⇒ picture = fun p d {
   case d.form {
     Plate[q]   → paint (common d.clip q.box) (draw_plate q) p
     Picture[q] → put_picture d.clip q.box q.grain q.picture p
-    Text[_]    → p
-    Scene[_]   → p
-    Pointer[_] → p } }
+    _          → p } }
 val box_at : uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ box = fun x y w h { { left = x, top = y, width = w, height = h } }
 val plate_at : box ⇒ float32 ⇒ form = fun b r { Plate[{ box = b, high = colored 250u64 200u64 10u64, low = colored 20u64 30u64 90u64, border = colored 1u64 2u64 3u64, round = r }] }
 val all : box = box_at 0u64 0u64 90u64 60u64
@@ -43,7 +41,7 @@ val slow_picture : box ⇒ form ⇒ picture = fun clip x {
         let i = 4u64 * ((y - b.top) * t.width + (x - b.left)); let c = u8_to_u64 (at t.bytes (i + 3u64));
         let f = fun k { let v = u8_to_u64 (at t.bytes (i + k)); if 0u64 < c && c < 255u64 { let n = v * 255u64 / c; if n ≤ 255u64 { n } else { 255u64 } } else { v } };
         { color = colored (f 2u64) (f 1u64) (f 0u64), cover = c } }) p
-    Plate[_] → draw_with slow_form clip x | Text[_] → draw_with slow_form clip x | Scene[_] → draw_with slow_form clip x | Pointer[_] → draw_with slow_form clip x } }
+    _ → draw_with slow_form clip x } }
 val rec same_all : box ⇒ list⟨form⟩ ⇒ bool = fun clip l {
   case l { [] → true | x :: l → str_equal (draw_with draw_form clip x).bytes (slow_picture clip x).bytes && same_all clip l } }
 val main : {} = if same_all all forms && same_all near_all forms { print "ok\n" } else { print "wrong\n" }

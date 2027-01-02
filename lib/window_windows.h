@@ -13,6 +13,7 @@ struct pml_window {
   WCHAR title[256];
   int width, height, error;
   CRITICAL_SECTION lock;
+  int by_card;                          /* the card draws in the window, and there is no last picture */
   char *pixels;                         /* the last picture */
   int across, down;
   size_t size;
@@ -103,6 +104,7 @@ static LRESULT CALLBACK pml_window_message(HWND h, UINT m, WPARAM a, LPARAM b) {
     }
     LeaveCriticalSection(&w->lock);
     EndPaint(h, &p);
+    if (w->by_card) pml_window_event(w, 4, 0, 0, 0);
     return 0; }
   case WM_SIZE:
     if (a != SIZE_MINIMIZED) pml_window_event(w, 5, LOWORD(b), HIWORD(b), 0);
@@ -116,6 +118,7 @@ static DWORD WINAPI pml_window_thread(void *arg) {
   struct pml_window *w = (struct pml_window *)arg;
   WNDCLASSW c; memset(&c, 0, sizeof c);
   SetProcessDPIAware();
+  c.style = CS_OWNDC;
   c.lpfnWndProc = pml_window_message; c.hInstance = GetModuleHandleW(0); c.lpszClassName = L"pml";
   c.hCursor = LoadCursorW(0, (LPCWSTR)IDC_ARROW);
   w->cursor = c.hCursor;

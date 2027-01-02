@@ -57,8 +57,8 @@ type symbols = { first : uint64 ; each : uint64 ; table : str }
 type x11_clipboard = { clipboard : uint64 ; utf8 : uint64 ; targets : uint64 ; large : uint64 ; place : uint64 ; copied : str ; is_large : bool ; pieces : list⟨str⟩ }
 // The pictures of the mouse: [render] is the number of the extension that makes them, or 0, [format] the one of our pictures, and [made] what was already made.
 type x11_pointers = { theme : pointer_theme ; render : uint64 ; format : uint64 ; made : list⟨{ pointer : pointer ; id : uint64 }⟩ }
-// [next] is a number for the next object.
-type x11_window = { next : uint64 ; pointers : x11_pointers ; link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 ; clipboard : x11_clipboard }
+// [next] is a number for the next object, and [visual] the kind of the colors.
+type x11_window = { next : uint64 ; visual : uint64 ; pointers : x11_pointers ; link : connection ; id : uint64 ; gc : uint64 ; close : uint64 ; longest : uint64 ; depth : uint64 ; symbols : symbols ; dead : uint64 ; clipboard : x11_clipboard }
 type x11_opened = { input : input ; window : x11_window }
 // The events that come before the answer of a request are forgotten: there is no window yet.
 val rec answer : ∀o, sized64⟨o⟩ ⇒ input → connection → fails⟨task_error⟩ →ꜝ read = fun k i c fail {
@@ -133,7 +133,7 @@ val x11_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨ta
         let asked = request 18u64 0u64 (W[id] :: W[protocols] :: W[4u64] :: B[32u64] :: B[0u64] :: H[0u64] :: W[1u64] :: W[close] :: []);
         let pen = request 55u64 0u64 (W[gc] :: W[id] :: W[0u64] :: []); let map = request 8u64 0u64 (W[id] :: []);
         let i = send r.input c (concat (create :: named :: asked :: pen :: map :: [])) fail;
-        { input = i, window = { next = first + 2u64, pointers = pointers, link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64, clipboard = clipboard } }
+        { input = i, window = { next = first + 2u64, visual = visual, pointers = pointers, link = c, id = id, gc = gc, close = close, longest = longest, depth = depth, symbols = symbols, dead = 0u64, clipboard = clipboard } }
       } else { wrong r.input.out fail } } }
 
 // Send the lines from [y], as many as possible in each message. A pixel has 4 bytes: blue, green, red and nothing.

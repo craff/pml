@@ -21,7 +21,7 @@ val choose : uint64 ⇒ action = fun n { Choose[n] }
 val act : action ⇒ document ⇒ document = fun a d { case a { Choose[n] → { chosen = n, last = d.last, lines = d.lines } } }
 val lines_of : document ⇒ control⟨both⟨rail,{}⟩,action⟩ = fun d { scrollable 120u64 (list_box d.lines d.chosen choose) }
 val program : app⟨document,action⟩ =
-  { start = { chosen = 2u64, last = 39u64, lines = names 40 0u64 }, step = act, finished = fun _ { false }, clock = no_clock
+  { start = { chosen = 2u64, last = 39u64, lines = names 40 0u64 }, step = act, finished = fun _ { false }, clock = no_clock, effects = no_effects
   , view = fun d {
       margin 12u64 (above (lines_of d) (beside (slider d.last d.chosen choose) (label (concat ("Chosen: " :: decimal d.chosen :: []))))) } }
 val main : {} =

@@ -11,8 +11,10 @@ val rec takes : ∀a, nat ⇒ stream⟨a⟩ → list⟨a⟩ = fun n s {
   }
 }
 
-// The result has no continuation, so [delim] removes the effect.
-val run_ramsey : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒ stream⟨nat⟩
+type pure_stream⟨a⟩ = ν s, {} ⇒ { hd : a; tl : s }
+
+// The result and the arguments have no continuation, so [delim] removes the effect.
+val run_ramsey : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒ pure_stream⟨nat⟩
                    ⇒ either⟨list⟨nat⟩,list⟨nat⟩⟩ = fun f n s {
   delim {
     case ramsey2 f s {
@@ -22,7 +24,7 @@ val run_ramsey : (nat ⇒ nat ⇒ bool) ⇒ nat ⇒ stream⟨nat⟩
   }
 }
 
-val rec naturals_from : nat ⇒ stream⟨nat⟩ = fun n {
+val rec naturals_from : nat ⇒ pure_stream⟨nat⟩ = fun n {
   fun _ { { hd = n, tl = naturals_from S[n] } }
 }
 

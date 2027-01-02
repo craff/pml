@@ -60,3 +60,17 @@ let add_time chr f x =
 let iter fn =
   let gn st = fn st.name st.time st.cumul st.count in
   List.iter gn !all_chronos
+
+(** Write the times in a file, and add the ones of a file to those of this process. *)
+let save : string -> unit = fun file ->
+  let ch = open_out_bin file in
+  Marshal.to_channel ch (List.map (fun p -> (p.name, p.time, p.cumul, p.count)) !all_chronos) [];
+  close_out ch
+
+let add : string -> unit = fun file ->
+  let ch = open_in_bin file in
+  let l : (string * float * float * int) list = Marshal.from_channel ch in
+  close_in ch;
+  List.iter (fun (name, time, cumul, count) ->
+      let p = List.find (fun p -> p.name = name) !all_chronos in
+      p.time <- p.time +. time; p.cumul <- p.cumul +. cumul; p.count <- p.count + count) l

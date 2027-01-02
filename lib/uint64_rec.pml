@@ -17,7 +17,7 @@ val sized : ∀x∈uint64, sized64⟨∞⟩ = fun x { { int = x, nat = to_nat x,
 def case64⟨d:ι,z:τ,s:ι→τ⟩ =
   let x = d.int; let #erased n = d.nat; use d.same;
   if x =? 0u64 { z } else {
-    use dec64 x {}; let y = x - 1u64;
+    use dec64 x {}; let y = x - 1u64; let l = to_nat y;
     case #erased n { Zero → ✂ | S[m] → let p = { int = y, nat = m, same = {} }; s⟨p⟩ }
   }
 

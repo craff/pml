@@ -761,15 +761,15 @@ and normalise_t_node : ?old:TPtr.t -> t_node -> pool -> Ptr.t  * pool =
       | TN_Oper(k,o,l) ->
          begin
            let fn pv = match find_v_node (find_valu pv po) po with
-             | VN_Numb(_,n) -> n
-             | _            -> raise Not_found
+             | VN_Numb(k',n) when k = k' -> n
+             | _                         -> raise Not_found
            in
            match Prim.eval k o (List.map fn l) with
            | exception Not_found
            | None   -> insert node po
            | Some r ->
               let v = match r with
-                | Numb n -> none (Numb(k,n))
+                | Numb n -> none (Numb(Prim.result k o, n))
                 | Bool b ->
                    let c = if b then "true" else "false" in
                    none (Cons(none c, none (Reco A.empty)))

@@ -96,8 +96,8 @@ let run : info -> (valu -> Temporal.reuse option) -> stats = fun info reuse ->
          match I.find x.id env with VSav k -> k v | _ -> raise (Stop "bad restore"))
     | Prnt _       -> k VUnit
     | Clock _      -> let n = !clock in clock := VCon("S", n); k n
-    | Oper(o,vs,l) ->
-       let r = match Prim.eval Prim.U64 o (List.map (number env) vs) with
+    | Oper(kd,o,vs,l) ->
+       let r = match Prim.eval kd o (List.map (number env) vs) with
          | Some (Prim.Numb n) -> VNum n
          | Some (Prim.Bool b) ->
             let (t, f) = Option.get l in valu env (if b then t else f)

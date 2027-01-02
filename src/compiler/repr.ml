@@ -129,8 +129,8 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
          term p t
        in
        valu (fresh ()) v; List.iter branch bs
-    | Oper(_,_,None)       -> number p
-    | Oper(_,_,Some(t,f))  -> valu p t; valu p f
+    | Oper(_,_,_,None)      -> number p
+    | Oper(_,_,_,Some(t,f)) -> valu p t; valu p f
     | Clock(z,s)
     | Nat(_,z,s)           -> valu p z; valu p s
     | Prnt _ | Fail _      -> ()

@@ -32,7 +32,7 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
   | Reco(m)     -> vreco (if A.length m = 0 then Flow.Non else Flow.reco pos)
                     (A.map (fun (_,v) -> valu_erasure v) m)
   | Scis        -> vscis
-  | Numb(_,n)   -> vnumb n
+  | Numb(k,n)   -> vnumb k n
   | Goal(_,s,_) -> vscis
   | VDef(d)     -> vvdef d
   | Coer(_,v,_) -> valu_erasure v
@@ -160,7 +160,7 @@ let rec to_valu : vbox Memo.t -> e_valu -> vbox = fun memo v ->
   | VReco(_,m)   -> shared @@ fun () -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
   | VVdef(d)   -> box (Pos.none (VDef d))
   | VScis      -> scis no_pos
-  | VNumb n    -> numb no_pos Prim.U64 n
+  | VNumb(k,n) -> numb no_pos k n
 
 and to_term : vbox Memo.t -> e_term -> tbox = fun memo t ->
   let to_valu = to_valu memo and to_term = to_term memo and to_stac = to_stac memo in

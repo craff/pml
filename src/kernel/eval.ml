@@ -41,8 +41,8 @@ let vreco : Flow.t -> e_vbox A.t -> e_vbox =
 let vscis : e_vbox =
   box VScis
 
-let vnumb : int64 -> e_vbox =
-  fun n -> box (VNumb n)
+let vnumb : Prim.kind -> int64 -> e_vbox =
+  fun k n -> box (VNumb(k,n))
 
 let vvdef : value -> e_vbox =
   fun v -> box (VVdef v)
@@ -132,7 +132,7 @@ let rec node : e_valu -> Flow.t = function
 (* Operation on machine integers. *)
 let compute k o l p =
   let rec numb v = match v with
-    | VNumb n  -> n
+    | VNumb(_,n) -> n
     | VVdef(d) -> numb (Lazy.force d.value_eval)
     | _        -> runtime_error "not a machine integer"
   in
@@ -141,7 +141,7 @@ let compute k o l p =
   | (Prim.To_nat, [n]) -> unary n zero
   | (_          , l  ) ->
      match Prim.eval k o l with
-     | Some (Numb n) -> VNumb n
+     | Some (Numb n) -> VNumb(Prim.result k o, n)
      | Some (Bool b) ->
         let c = if b then "true" else "false" in
         VCons(Flow.Con(p,c), c, VReco(Flow.Non, A.empty))

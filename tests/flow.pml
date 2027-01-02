@@ -24,3 +24,23 @@ val t4 : nat = delim { pick (fun x { S[x] }) (fun y { y + 2 }) 0 }
 val swap : ∀f∈nat⇒nat, ∀g∈((nat ⇒ nat) | f ≡ g), nat ⇒ nat =
   fun f g { check f for g }
 val t5 : nat = swap (fun x { S[x] }) (fun y { S[y] }) 0
+
+// The recursive function is only evaluated, and it is used with two types.
+val t6 : {} =
+  check {} for ((fix k { fun n x { case n {
+    Zero → (fun z { {} }) (x.f 0)
+    S[m] → case m {
+      Zero → k Zero { h = 2, f = fun y { S[y] } }
+      S[_] → k S[Zero] 3
+    }
+  } } }) S[S[Zero]] {})
+
+// Nested recursive type.
+type rec tree⟨a⟩ = [ Leaf of a ; Node of tree⟨a × a⟩ ]
+val first : (nat ⇒ nat) ⇒ tree⟨nat ⇒ nat⟩ ⇒ nat ⇒ nat = fun d t {
+  case t { Leaf[f] → f | Node[t] → case t { Leaf[c] → c.1 | Node[_] → d } }
+}
+val same : ∀x∈tree⟨nat ⇒ nat⟩, ∀y∈(tree⟨nat ⇒ nat⟩ | x ≡ y), tree⟨nat ⇒ nat⟩ =
+  fun x y { check x for y }
+val leaf : tree⟨nat ⇒ nat⟩ = Node[Leaf[(fun x { S[x] }, fun x { x })]]
+val t7 : nat = first (fun x { x }) (same leaf leaf) 0

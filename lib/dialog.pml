@@ -11,12 +11,12 @@ include lib.control
 
 // The keys for which [f] gives messages are not for [c].
 val on_keys : ∀s m, (key ⇒ list⟨m⟩) ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun f c {
-  { start = c.start, width = c.width, height = c.height, draw = c.draw
+  { start = c.start, writes = c.writes, width = c.width, height = c.height, draw = c.draw
   , react = fun t b e s {
       case e {
         Key[k] → case f k { [] → c.react t b e s | x :: l → { state = s, messages = x :: l, changed = false } }
         Move[_] → c.react t b e s | Press[_] → c.react t b e s | Release[_] → c.react t b e s
-        Draw → c.react t b e s | Size[_] → c.react t b e s | Close → c.react t b e s | Other → c.react t b e s } } } }
+        Draw → c.react t b e s | Size[_] → c.react t b e s | Close → c.react t b e s | Paste[_] → c.react t b e s | Other → c.react t b e s } } } }
 // Is it the special key [Escape] or [Enter]?
 val is_escape : key ⇒ bool = fun k { case k.key { Special[Escape] → true | _ → false } }
 val is_enter : key ⇒ bool = fun k { case k.key { Special[Enter] → true | _ → false } }
@@ -29,10 +29,10 @@ val dialog_box : ∀s m, theme ⇒ box ⇒ control⟨s,m⟩ ⇒ s ⇒ box = fun 
 val behind : ∀s m, control⟨s,m⟩ ⇒ theme ⇒ box ⇒ event ⇒ s ⇒ s = fun c t b e s {
   case e {
     Release[_] → (c.react t b e s).state
-    Key[_] → s | Move[_] → s | Press[_] → s | Draw → s | Size[_] → s | Close → s | Other → s } }
+    Key[_] → s | Move[_] → s | Press[_] → s | Draw → s | Size[_] → s | Close → s | Paste[_] → s | Other → s } }
 // When [is_open], the dialog [d] is above [c]. It starts again each time.
 val with_dialog : ∀s t m, bool ⇒ control⟨t,m⟩ ⇒ control⟨s,m⟩ ⇒ control⟨both⟨s,t⟩,m⟩ = fun is_open d c {
-  { start = { one = c.start, two = d.start }, width = fun t s { c.width t s.one }, height = fun t s n { c.height t s.one n }
+  { start = { one = c.start, two = d.start }, writes = if is_open { second_writes d.writes } else { first_writes c.writes }, width = fun t s { c.width t s.one }, height = fun t s n { c.height t s.one n }
   , draw = fun t b clip s {
       if is_open {
         let p = dialog_box t b d s.two;

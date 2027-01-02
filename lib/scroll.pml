@@ -24,7 +24,7 @@ val follow : ∀m, box ⇒ event ⇒ gripped ⇒ (place ⇒ m) ⇒ answer⟨grip
     Press[p]   → if p.button =? 1u64 && is_in b p.place { { state = { gripped = true }, messages = f p.place :: [], changed = true } } else { stay {} }
     Move[p]    → if s.gripped { { state = s, messages = f p :: [], changed = false } } else { stay {} }
     Release[p] → if p.button =? 1u64 { { state = { gripped = false }, messages = [], changed = s.gripped } } else { stay {} }
-    Key[_] → stay {} | Draw → stay {} | Size[_] → stay {} | Close → stay {} | Other → stay {} } }
+    Key[_] → stay {} | Draw → stay {} | Size[_] → stay {} | Close → stay {} | Paste[_] → stay {} | Other → stay {} } }
 
 //// A slider ////////////////////////////////////////////////////////////////
 
@@ -34,7 +34,7 @@ val knob_of : box ⇒ uint64 ⇒ uint64 ⇒ box = fun b n k {
   { left = b.left + x, top = middle_of b.top b.height 16u64, width = 16u64, height = 16u64 } }
 val slider_value : box ⇒ uint64 ⇒ place ⇒ uint64 = fun b n p { value_on n b.left b.width p.x }
 val slider : ∀m, uint64 ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨gripped,m⟩ = fun n k sent {
-  { start = { gripped = false }
+  { start = { gripped = false }, writes = no_writes
   , width = fun _ _ { { least = 60u64, wish = 140u64, stretch = 1u64 } }, height = fun t _ _ { rigid (t.face.line + 6u64) }
   , draw = fun t b clip s {
       let line : box = { left = b.left, top = middle_of b.top b.height 4u64, width = b.width, height = 4u64 }; let knob = knob_of b n k;
@@ -60,7 +60,7 @@ val scrollable : ∀u m, uint64 ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u
   let rail_box : box ⇒ box = fun b { { left = b.left + inner_width b.width + 4u64, top = b.top, width = 10u64, height = b.height } };
   let inner : theme ⇒ box ⇒ both⟨rail,u⟩ ⇒ box = fun t b s {
     { left = b.left, top = b.top - at_most (hidden t s.two b) s.one.first, width = inner_width b.width, height = largest (total t s.two b) b.height } };
-  { start = { one = { first = 0u64, held = { gripped = false } }, two = c.start }
+  { start = { one = { first = 0u64, held = { gripped = false } }, two = c.start }, writes = second_writes c.writes
   , width = fun t s { let g = c.width t s.two; { least = g.least + 14u64, wish = g.wish + 14u64, stretch = g.stretch } }
   , height = fun _ _ _ { { least = h, wish = h, stretch = 1u64 } }
   , draw = fun t b clip s {
@@ -83,14 +83,14 @@ val scrollable : ∀u m, uint64 ⇒ control⟨u,m⟩ ⇒ control⟨both⟨rail,u
           Press[p]   → if inside p.place { e } else { Other }
           Release[p] → if inside p.place { e } else { Release[{ place = nowhere, button = p.button }] }
           Move[p]    → if inside p { e } else { Move[nowhere] }
-          Key[_] → e | Draw → e | Size[_] → e | Close → e | Other → e }) s.two;
+          Key[_] → e | Draw → e | Size[_] → e | Close → e | Paste[_] → e | Other → e }) s.two;
         let first = case q.messages { [] → first | n :: _ → n };
         { state = { one = { first = first, held = q.state }, two = r.state }, messages = r.messages, changed = r.changed || q.changed || not (first =? s.one.first) } };
       case e {
         Press[p] →
           if p.button =? 4u64 && inside p.place { go (if step < first { first - step } else { 0u64 }) } else {
           if p.button =? 5u64 && inside p.place { go (first + step) } else { pass e } }
-        Move[_] → pass e | Release[_] → pass e | Key[_] → pass e | Draw → pass e | Size[_] → pass e | Close → pass e | Other → pass e } } } }
+        Move[_] → pass e | Release[_] → pass e | Key[_] → pass e | Draw → pass e | Size[_] → pass e | Close → pass e | Paste[_] → pass e | Other → pass e } } } }
 
 //// A list //////////////////////////////////////////////////////////////////
 
@@ -107,10 +107,10 @@ val rec draw_rows : theme ⇒ box ⇒ box ⇒ list⟨str⟩ ⇒ uint64 ⇒ uint6
 val rec count_of : ∀a, list⟨a⟩ ⇒ uint64 = fun l { case l { [] → 0u64 | _ :: l → 1u64 + count_of l } }
 val list_box : ∀m, list⟨str⟩ ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ control⟨{},m⟩ = fun l chosen sent {
   let n = count_of l;
-  { start = {}, width = fun t _ { { least = 40u64, wish = widest t l + 12u64, stretch = 1u64 } }, height = fun t _ _ { rigid (n * row_of t) }
+  { start = {}, writes = no_writes, width = fun t _ { { least = 40u64, wish = widest t l + 12u64, stretch = 1u64 } }, height = fun t _ _ { rigid (n * row_of t) }
   , draw = fun t b clip _ { draw_rows t b clip l 0u64 chosen }
   , react = fun t b e s {
       case e {
         Press[p] → let h = row_of t; let i = if 0u64 < h { (p.place.y - b.top) / h } else { n };
           if p.button =? 1u64 && is_in b p.place && i < n { { state = s, messages = sent i :: [], changed = false } } else { nothing s }
-        Move[_] → nothing s | Release[_] → nothing s | Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Other → nothing s } } } }
+        Move[_] → nothing s | Release[_] → nothing s | Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Paste[_] → nothing s | Other → nothing s } } } }

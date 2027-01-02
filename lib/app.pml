@@ -14,6 +14,7 @@ include lib.poll
 include lib.scheduler
 include lib.tasks
 include lib.event
+include lib.unicode
 include lib.wire
 include lib.picture
 include lib.drawing
@@ -55,7 +56,7 @@ val react_to : ∀d s m, theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) 
   case e {
     Size[s] → resized x s.width s.height true
     Draw    → resized x x.width x.height true
-    Key[_] → act {} | Move[_] → act {} | Press[_] → act {} | Release[_] → act {} | Close → x | Other → x } }
+    Key[_] → act {} | Move[_] → act {} | Press[_] → act {} | Release[_] → act {} | Close → x | Paste[_] → act {} | Other → x } }
 
 // The document after these messages.
 val told : ∀d s m, (m ⇒ d ⇒ d) ⇒ list⟨m⟩ ⇒ shown⟨d,s⟩ ⇒ shown⟨d,s⟩ = fun step l x {
@@ -65,8 +66,33 @@ val after_effects : ∀d s m, effects⟨d,m⟩ ⇒ (m ⇒ d ⇒ d) ⇒ shown⟨d
     let l = e.perform x.document; told step l x
   } else { x } }
 
+// The shortcuts of the clipboard and Tab, before the objects of the window. Without a text that is selected, or that is being written, the keys are for them.
+type shortcut = [ Copy ; Cut ; Ask ; Next of bool ; No_shortcut ]
+val shortcut_of : event ⇒ shortcut = fun e {
+  case e {
+    Key[k] →
+      case k.key {
+        Letter[c]  → let c = small c; if not k.command { No_shortcut } else { if c =? 99u64 { Copy } else { if c =? 120u64 { Cut } else { if c =? 118u64 { Ask } else { No_shortcut } } } }
+        Special[s] → case s { Tab → if k.command || k.alt { No_shortcut } else { Next[k.shift] } | _ → No_shortcut } }
+    _ → No_shortcut } }
+// The keys are for the next text, and for the first one after the last one. Nothing changes if there is none.
+val next_text : ∀s, writes⟨s⟩ ⇒ bool ⇒ s ⇒ s = fun w back x {
+  let r = w.focus back false x; if r.leaves || not r.seen { let q = w.focus back true r.state; q.state } else { r.state } }
 val is_close : event ⇒ bool = fun e {
-  case e { Close → true | Size[_] → false | Draw → false | Key[_] → false | Move[_] → false | Press[_] → false | Release[_] → false | Other → false } }
+  case e { Close → true | Size[_] → false | Draw → false | Key[_] → false | Move[_] → false | Press[_] → false | Release[_] → false | Paste[_] → false | Other → false } }
+// What a shortcut does, and the event that is left for the objects: after a cut, an empty text replaces the one that is selected.
+type heard_event⟨d,s⟩ = { event : event ; input : input ; window : window ; shown : shown⟨d,s⟩ }
+val use_shortcut : ∀d s m, input → window → control⟨s,m⟩ → event → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ heard_event⟨d,s⟩ = fun i w c e x fail {
+  let same = fun _ { { event = e, input = i, window = w, shown = x } };
+  let copied = fun f fail { let s = c.writes.selection x.state; if length s =? 0u64 { same {} } else { let r = copy_text i w s fail; { event = f, input = r.input, window = r.window, shown = x } } };
+  case shortcut_of e {
+    Copy        → copied Other fail
+    Cut         → copied Paste[""] fail
+    Ask         → let r = ask_text i w fail; { event = r.event, input = r.input, window = r.window, shown = x }
+    Next[back]  →
+      let s = next_text c.writes back x.state;
+      { event = Other, input = i, window = w, shown = { document = x.document, state = s, width = x.width, height = x.height, late = true, date = x.date } }
+    No_shortcut → same {} } }
 val if_closed : ∀d m, event ⇒ (d ⇒ list⟨m⟩) ⇒ d ⇒ list⟨m⟩ = fun e f d { if is_close e { f d } else { [] } }
 val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
   fun k c t view step ending clock effects i w x fail {
@@ -91,10 +117,11 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
             let asked = if_closed r.event ending.asked x.document;
             if is_close r.event && not (some_message asked) { r.input.out }
             else {
-              let y = if some_message asked { told step asked x } else { react_to t view step r.event x }; let y = after_effects effects step y;
+              let heard = use_shortcut r.input r.window (view x.document) r.event x fail;
+              let y = if some_message asked { told step asked x } else { react_to t view step heard.event heard.shown }; let y = after_effects effects step y;
               // the clock starts when the document begins to run
               let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
-              events k c t view step ending clock effects r.input r.window y fail } } } } } }
+              events k c t view step ending clock effects heard.input heard.window y fail } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {

@@ -74,7 +74,7 @@ val move_law : ∀f∈face, ∀page∈uint64, ∀e∈edit, ∀k∈key, ∀x∈sp
 // A letter of several bytes has the color of the first one.
 type span = { size : uint64 ; color : color }
 // [top] is the number of the first line that is seen, and [start] the number of pixels that are hidden on the left.
-type editing = { cursor : cursor ; active : bool ; held : bool ; top : uint64 ; start : uint64 ; rail : gripped }
+type editing = { cursor : cursor ; active : bool ; held : bool ; top : uint64 ; start : uint64 ; rail : gripped ; past : past }
 
 // The colors of a small language: its comments go to the end of the line.
 type syntax = { comment : str ; keywords : list⟨str⟩ }
@@ -150,11 +150,18 @@ val knob_of_page : theme ⇒ box ⇒ box ⇒ uint64 ⇒ uint64 ⇒ gripped ⇒ l
     drawn clip Plate[{ box = { left = r.left, top = r.top + y, width = r.width, height = size }, high = c, low = c, border = c, round = 5f32 }] :: []
   } else { [] } }
 
+val editor_writes : str ⇒ writes⟨editing⟩ = fun s {
+  { selection = fun x { selected_text s x.cursor x.active }
+  , focus = fun _ enters x {
+      let with_active = fun (active:bool) { { cursor = x.cursor, active = active, held = false, top = x.top, start = x.start, rail = x.rail, past = x.past } };
+      if x.active { { state = with_active false, leaves = true, seen = true } } else {
+      if enters { { state = with_active true, leaves = false, seen = false } } else { { state = x, leaves = false, seen = false } } } } } }
+
 // The text is the one of the document: [send] gives the message for each new one. [colors] gives the colors of a text, and [lines] is the smallest
 // number of lines.
 val editor : ∀m, uint64 ⇒ (str ⇒ list⟨span⟩) ⇒ str ⇒ (str ⇒ m) ⇒ control⟨editing,m⟩ = fun lines colors s send {
   let last = line_number s (length s);
-  { start = { cursor = { at = 0u64, mark = 0u64 }, active = false, held = false, top = 0u64, start = 0u64, rail = { gripped = false } }
+  { start = { cursor = { at = 0u64, mark = 0u64 }, active = false, held = false, top = 0u64, start = 0u64, rail = { gripped = false }, past = no_past }, writes = editor_writes s
   , width = fun t _ { let n = text_width t.mono "n"; { least = 10u64 * n + 26u64, wish = 60u64 * n + 26u64, stretch = 1u64 } }
   , height = fun t _ _ { let n = lines * line_height t + 8u64; { least = n, wish = n, stretch = 1u64 } }
   , draw = fun t b clip x {
@@ -163,26 +170,32 @@ val editor : ∀m, uint64 ⇒ (str ⇒ list⟨span⟩) ⇒ str ⇒ (str ⇒ m) �
   , react = fun t b e x {
       let i = page_box b; let c = keep_cursor s x.cursor; let page = seen_lines t i; let h = line_height t; let most = highest page last; let top = at_most most x.top;
       // after a change, the cursor is seen
-      let go = fun (c:cursor) active held u l {
+      let go = fun (c:cursor) active held u l past {
         let p = line_of_place u c.at; let y = see_line top page p.number; let n = see_cursor t.mono (part_of u p.from p.last) (c.at - p.from) i.width x.start;
-        { state = { cursor = c, active = active, held = held, top = y, start = n, rail = x.rail }, messages = l
+        { state = { cursor = c, active = active, held = held, top = y, start = n, rail = x.rail, past = past }, messages = l
         , changed = not (same_cursor c x.cursor && same_bool active x.active && y =? x.top && n =? x.start) } };
       let point = fun (p:place) {
         let y = if i.top ≤ₛ p.y && 0u64 < h { top + (p.y - i.top) / h } else { if 0u64 < top { top - 1u64 } else { 0u64 } };
         let l = nth_text_line s (at_most last y); if i.left ≤ₛ p.x { place_in_line t.mono s l (p.x - i.left + x.start) } else { l.from } };
-      let view = fun top rail { { state = { cursor = x.cursor, active = x.active, held = x.held, top = top, start = x.start, rail = rail }, messages = [], changed = true } };
+      let view = fun top rail { { state = { cursor = x.cursor, active = x.active, held = x.held, top = top, start = x.start, rail = rail, past = x.past }, messages = [], changed = true } };
       let g = follow (rail_place b) e x.rail (fun p { value_on most (rail_place b).top (rail_place b).height p.y });
       if g.changed || x.rail.gripped { view (case g.messages { [] → top | n :: _ → n }) g.state } else {
         case e {
           Press[p]   →
-            if not (is_in b p.place) { go c false false s [] } else {
-            if p.button =? 1u64 { let k = point p.place; go { at = k, mark = k } true true s [] } else {
+            if not (is_in b p.place) { go c false false s [] x.past } else {
+            if p.button =? 1u64 { let k = point p.place; go { at = k, mark = k } true true s [] x.past } else {
             if p.button =? 4u64 { view (if 3u64 < top { top - 3u64 } else { 0u64 }) x.rail } else {
             if p.button =? 5u64 { view (at_most most (top + 3u64)) x.rail } else { nothing x } } } }
-          Move[p]    → if x.held { go { at = point p, mark = c.mark } true true s [] } else { nothing x }
-          Release[_] → if x.held { go c x.active false s [] } else { nothing x }
+          Move[p]    → if x.held { go { at = point p, mark = c.mark } true true s [] x.past } else { nothing x }
+          Release[_] → if x.held { go c x.active false s [] x.past } else { nothing x }
           Key[k]     →
             if x.active {
-              let r = editor_key t.mono page { text = s, cursor = c } k; go r.cursor true x.held r.text (if str_equal r.text s { [] } else { send r.text :: [] })
+              let q = history_key (editor_key t.mono page) x.past { text = s, cursor = c } k; let r = q.edit;
+              go r.cursor true x.held r.text (if str_equal r.text s { [] } else { send r.text :: [] }) q.past
+            } else { nothing x }
+          Paste[p]   →
+            if x.active {
+              let q = paste (fun s { without_returns s }) x.past { text = s, cursor = c } p; let r = q.edit;
+              go r.cursor true x.held r.text (if str_equal r.text s { [] } else { send r.text :: [] }) q.past
             } else { nothing x }
           Draw → nothing x | Size[_] → nothing x | Close → nothing x | Other → nothing x } } } } }

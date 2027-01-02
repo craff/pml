@@ -38,6 +38,11 @@ val next_event : input → window → fails⟨task_error⟩ →ꜝ next = fun i 
 val copy_text : input → window → str → fails⟨task_error⟩ →ꜝ opened = fun i x s fail { native_copy x s; { input = i, window = x } }
 val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x fail { { event = native_ask x, input = i, window = x } }
 val link_of : window ⇒ connection = fun x { x.link }
+#if windows
+val system_of : window ⇒ str = fun _ { "Windows" }
+#else
+val system_of : window ⇒ str = fun _ { "macOS" }
+#endif
 #else
 type window = [ X11 of x11_window ; Wayland of wayland_window ]
 type opened = { input : input ; window : window }
@@ -70,6 +75,7 @@ val ask_text : input → window → fails⟨task_error⟩ →ꜝ next = fun i x 
     X11[x]     → { event = Other, input = x11_ask i x fail, window = X11[x] }
     Wayland[x] → let r = wayland_ask i x fail; { event = r.event, input = r.input, window = Wayland[r.window] } } }
 val link_of : window ⇒ connection = fun x { case x { X11[x] → x.link | Wayland[x] → x.link } }
+val system_of : window ⇒ str = fun x { case x { X11[_] → "X11" | Wayland[_] → "Wayland" } }
 #endif
 // Wait for the next event, but not after the time [until].
 val wait_event : input → window → uint64 → fails⟨task_error⟩ →ꜝ heard = fun i x until fail {

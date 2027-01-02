@@ -8,8 +8,10 @@ include lib.uint64_order
 include lib.uint64_rec
 include lib.float32
 include lib.string
+include lib.chars
 include lib.error
 include lib.file
+include lib.environment
 include lib.poll
 include lib.scheduler
 include lib.tasks
@@ -24,7 +26,7 @@ include lib.time
 include lib.control
 include lib.theme
 
-// While [running], the document receives [tick] about 30 times each second, with the number of milliseconds since the last time, at most 100.
+// While [running], the document receives [tick] about 60 times each second, with the number of milliseconds since the last time, at most 100.
 type clock⟨d,m⟩ = { running : d ⇒ bool ; tick : uint64 ⇒ list⟨m⟩ }
 val no_clock : ∀d m, clock⟨d,m⟩ = { running = fun _ { false }, tick = fun _ { [] } }
 // What the program does outside of the window, for example writing a file. When the document is [wanted], [perform] does it once after an event,
@@ -35,6 +37,8 @@ val no_effects : ∀d m, effects⟨d,m⟩ = { wanted = fun _ { false }, perform 
 // document is not saved: the program only ends at once if there are none.
 type ending⟨d,m⟩ = { finished : d ⇒ bool ; asked : d ⇒ list⟨m⟩ }
 val when_closed : ∀d m, ending⟨d,m⟩ = { finished = fun _ { false }, asked = fun _ { [] } }
+// The drawings [m] are over the ones of [l].
+val drawn_over : list⟨drawing⟩ ⇒ list⟨drawing⟩ ⇒ list⟨drawing⟩ = fun l m { l @ m }
 // [s] is what the objects of the window remember. The view is computed from the document only.
 type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; ending : ending⟨d,m⟩ ; clock : clock⟨d,m⟩
                  ; effects : effects⟨d,m⟩ }
@@ -93,27 +97,57 @@ val use_shortcut : ∀d s m, input → window → control⟨s,m⟩ → event →
       let s = next_text c.writes back x.state;
       { event = Other, input = i, window = w, shown = { document = x.document, state = s, width = x.width, height = x.height, late = true, date = x.date } }
     No_shortcut → same {} } }
+
+//// What draws, and how fast ////////////////////////////////////////////////
+
+// The key F12 shows it in the window, and hides it. [text] says what the window and the card are, and it is "" before the first time. [count] pictures
+// were drawn since the time [since], [rate] in the second before, and the last one took [took] milliseconds.
+type watch = { shown : bool ; text : str ; since : uint64 ; count : uint64 ; rate : uint64 ; took : uint64 }
+val is_function_key : uint64 ⇒ event ⇒ bool = fun n e {
+  case e { Key[k] → case k.key { Special[s] → case s { Function[i] → i =? n | _ → false } | Letter[_] → false } | _ → false } }
+val card_text : card ⇒ window ⇒ꜝ str = fun c w {
+  let s = card_name c; if length s =? 0u64 { let why = card_message c; concat (system_of w :: ", no card (" :: why :: ")" :: []) } else { concat (system_of w :: ", " :: s :: []) } }
+val switch_watch : card ⇒ window ⇒ watch ⇒ꜝ watch = fun c w x {
+  { shown = not x.shown, text = if x.shown { x.text } else { card_text c w }, since = now {}, count = 0u64, rate = 0u64, took = 0u64 } }
+// A picture was drawn from the time [start] to [time].
+val after_picture : uint64 ⇒ uint64 ⇒ watch ⇒ watch = fun start time x {
+  let n = x.count + 1u64; let past = time - x.since; let took = time - start;
+  if past < 1000u64 { { shown = x.shown, text = x.text, since = x.since, count = n, rate = x.rate, took = took } }
+  else { { shown = x.shown, text = x.text, since = time, count = 0u64, rate = if 0u64 < past { n * 1000u64 / past } else { 0u64 }, took = took } } }
+val draw_watch : theme ⇒ uint64 ⇒ watch ⇒ list⟨drawing⟩ = fun t w x {
+  if x.shown {
+    let s = concat (x.text :: ", " :: decimal x.rate :: " pictures per second, the last one in " :: decimal x.took :: " ms" :: []);
+    let b : box = { left = 0u64, top = 0u64, width = smallest w (text_width t.face s + 12u64), height = t.face.line + 8u64 };
+    drawn b Plate[{ box = b, high = t.ink, low = t.ink, border = t.ink, round = 0f32 }] :: text_in t b b 6u64 s t.paper :: []
+  } else { [] } }
+
+//// The loop ////////////////////////////////////////////////////////////////
+
 val if_closed : ∀d m, event ⇒ (d ⇒ list⟨m⟩) ⇒ d ⇒ list⟨m⟩ = fun e f d { if is_close e { f d } else { [] } }
-val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun k c t view step ending clock effects i w x fail {
+val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ watch ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun k c t view step ending clock effects watch i w x fail {
     case k {
       0u64     → i.out
       k + 1u64 →
         // the other events that are there come before the next picture
         if ending.finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
-          let l = all_on c (drawings t (view x.document) x.state x.width x.height);
+          let start = if watch.shown { now {} } else { 0u64 };
+          let l = drawn_over (all_on c (drawings t (view x.document) x.state x.width x.height)) (draw_watch t x.width watch);
           let r = show_picture i w (draw_all l x.width x.height) fail;
-          events k c t view step ending clock effects r.input r.window (resized x x.width x.height false) fail
+          let watch = if watch.shown { after_picture start (now {}) watch } else { watch };
+          events k c t view step ending clock effects watch r.input r.window (resized x x.width x.height false) fail
         } else {
           let running = clock.running x.document; let time = now {};
-          let h = if running { wait_event i w (x.date + 33u64) fail } else { { input = i, late = false } };
+          let h = if running { wait_event i w (x.date + 16u64) fail } else { { input = i, late = false } };
           if h.late {
             let time = now {}; let past = smallest 100u64 (time - x.date);
             let document = fold_left (fun d m { step m d }) x.document (clock.tick past);
-            events k c t view step ending clock effects h.input w
+            events k c t view step ending clock effects watch h.input w
               { document = document, state = x.state, width = x.width, height = x.height, late = true, date = time } fail
           } else {
             let r = next_event h.input w fail;
+            if is_function_key 12u64 r.event {
+              events k c t view step ending clock effects (switch_watch c r.window watch) r.input r.window (resized x x.width x.height true) fail } else {
             let asked = if_closed r.event ending.asked x.document;
             if is_close r.event && not (some_message asked) { r.input.out }
             else {
@@ -121,7 +155,7 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
               let y = if some_message asked { told step asked x } else { react_to t view step heard.event heard.shown }; let y = after_effects effects step y;
               // the clock starts when the document begins to run
               let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
-              events k c t view step ending clock effects heard.input heard.window y fail } } } } } }
+              events k c t view step ending clock effects watch heard.input heard.window y fail } } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
@@ -129,7 +163,7 @@ val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
       let r = open_window out p title w h fail;
-      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects r.input r.window
+      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects { shown = false, text = "", since = 0u64, count = 0u64, rate = 0u64, took = 0u64 } r.input r.window
         (after_effects a.effects a.step { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false, date = now {} }) fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

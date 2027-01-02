@@ -27,7 +27,7 @@
   F(void, RenderbufferStorage, (unsigned, unsigned, int, int)) F(void, FramebufferRenderbuffer, (unsigned, unsigned, unsigned, unsigned)) \
   F(unsigned, CheckFramebufferStatus, (unsigned)) F(void, Viewport, (int, int, int, int)) F(void, Enable, (unsigned)) \
   F(void, Disable, (unsigned)) F(void, ClearColor, (float, float, float, float)) F(void, Clear, (unsigned)) F(void, DrawArrays, (unsigned, int, int)) \
-  F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) F(unsigned, GetError, (void)) \
+  F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) F(unsigned, GetError, (void)) F(const unsigned char *, GetString, (unsigned)) \
   F(void, BlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned)) \
   F(void, GenTextures, (int, unsigned *)) F(void, BindTexture, (unsigned, unsigned)) F(void, ActiveTexture, (unsigned)) \
   F(void, TexImage2D, (unsigned, int, int, int, int, int, unsigned, unsigned, const void *)) F(void, TexParameteri, (unsigned, unsigned, int)) \
@@ -50,6 +50,7 @@ struct pml_card {
   /* the last programs, with their texts: a picture that moves keeps them */
   struct { uint64_t hash, date; size_t size; char *text; unsigned program; } programs[PML_CARD_PROGRAMS];
   uint64_t date;
+  char name[200];                       /* the name of the card, given by OpenGL */
   char log[PML_CARD_LOG];
 };
 
@@ -109,6 +110,18 @@ static void pml_card_leave(struct pml_card *c) { ((int (*)(void *))c->use)(0); }
 #else
 static void *pml_card_egl, *(*pml_card_proc)(const char *);
 static void *pml_card_find(struct pml_card *c, const char *name) { (void)c; return pml_card_proc(name); }
+static int pml_card_enter(struct pml_card *c);
+static void pml_card_leave(struct pml_card *c);
+/* Does the processor draw, instead of a card? */
+static int pml_card_is_slow(struct pml_card *c) {
+  static const char *const slow[] = { "llvmpipe", "softpipe", "swrast", "SwiftShader", "Software" };
+  const char *(*get)(unsigned) = (const char *(*)(unsigned))pml_card_proc("glGetString"), *s = 0;
+  if (pml_card_enter(c) && get) s = get(0x1f01);
+  int found = !s;
+  for (size_t i = 0; s && i < sizeof slow / sizeof *slow; i++) if (strstr(s, slow[i])) found = 1;
+  pml_card_leave(c);
+  return found;
+}
 static int pml_card_start(struct pml_card *c) {
   void *l = pml_card_egl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
   if (!l) return 0;
@@ -121,15 +134,24 @@ static int pml_card_start(struct pml_card *c) {
   if (!eglGetDisplay || !eglInitialize || !eglBindAPI || !eglChooseConfig || !eglCreateContext || !c->use || !pml_card_proc) return 0;
   const int config[] = { 0x3033, 0, 0x3040, 0x40, 0x3038 };  /* any surface, for OpenGL ES 3 */
   const int version[] = { 0x3098, 3, 0x3038 };
-  void *f = 0; int n = 0;
-  /* without a server of windows first: a platform for the memory of the card alone */
+  enum { DEVICES = 8 };
+  void *devices[DEVICES], *slow_display = 0, *slow_context = 0; int count = 0;
   void *(*platform)(unsigned, void *, const int *) = (void *(*)(unsigned, void *, const int *))pml_card_proc("eglGetPlatformDisplayEXT");
-  for (int i = 0; i < 2 && !c->context; i++) {
-    c->display = i ? eglGetDisplay(0) : platform ? platform(0x31dd, 0, 0) : 0;
+  unsigned (*find)(int, void **, int *) = (unsigned (*)(int, void **, int *))pml_card_proc("eglQueryDevicesEXT");
+  if (!platform || !find || !find(DEVICES, devices, &count)) count = 0;
+  /* each card, then the memory alone, then the server of windows: the first one that is not the processor */
+  for (int i = 0; i < count + 2; i++) {
+    void *f = 0, *context; int n = 0;
+    c->display = i < count ? platform(0x313f, devices[i], 0) : i > count ? eglGetDisplay(0) : platform ? platform(0x31dd, 0, 0) : 0;
     if (!c->display || !eglInitialize(c->display, 0, 0) || !eglBindAPI(0x30a0)) continue;
     if (!eglChooseConfig(c->display, config, &f, 1, &n) || n < 1) f = 0;
-    c->context = eglCreateContext(c->display, f, 0, version);
+    context = c->context = eglCreateContext(c->display, f, 0, version);
+    if (!context) continue;
+    if (!pml_card_is_slow(c)) break;
+    if (!slow_context) { slow_display = c->display; slow_context = context; }
+    c->context = 0;
   }
+  if (!c->context) { c->display = slow_display; c->context = slow_context; }
   c->es = 1;
   return c->context != 0;
 }
@@ -156,6 +178,8 @@ static void pml_card_find_all(struct pml_card *c) {
       c->GenFramebuffers(1, &c->frame); c->GenRenderbuffers(1, &c->colors); c->GenRenderbuffers(1, &c->depths);
       c->GenFramebuffers(1, &c->small); c->GenRenderbuffers(1, &c->small_colors);
       c->GenFramebuffers(2, c->layers); c->GenTextures(2, c->layer_colors); c->GenTextures(2, c->layer_depths);
+      const unsigned char *name = c->GetString(0x1f01);
+      if (name) strncpy(c->name, (const char *)name, sizeof c->name - 1);
       c->ready = 1;
     }
   } else pml_card_error(c, "the context of OpenGL cannot be used");

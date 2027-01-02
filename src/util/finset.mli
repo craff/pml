@@ -38,6 +38,10 @@ module type FinSet = sig
   the function returns false *)
   val absent : elt -> t -> bool
 
+  (** is the element in the set, in the current knowledge ? When all the constraints are
+      known, this gives the smallest solution. No constraints are added. *)
+  val has : elt -> t -> bool
+
   (** [sub s1 s2] test or force the constraints s1 subset of s2.
       [sub ~except:s0 s1 s2] test for s1 < (s2 union s0) which is
       the same as (s1 inter s0) < s2 *)

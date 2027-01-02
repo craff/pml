@@ -37,6 +37,10 @@ module type FinSet = sig
   the function returns false *)
   val absent : elt -> t -> bool
 
+  (** is the element in the set, in the current knowledge ? When all the constraints are
+      known, this gives the smallest solution. No constraints are added. *)
+  val has : elt -> t -> bool
+
   (** [sub s1 s2] test or force the constraints s1 subset of s2.
       [sub ~except:s0 s1 s2] test for s1 < (s2 union s0) which is
       the same as (s1 inter s0) < s2 *)
@@ -211,6 +215,10 @@ module Make(T:Timed)(E:Elt) = struct
     match t1 with
     | Known l -> List.for_all (fun x -> List.mem x es) l
     | Unkno v -> List.for_all (fun x -> List.mem x !(v.absen)) (complement es)
+
+  let has v t = match t with
+    | Known l -> List.mem v l
+    | Unkno c -> List.mem v !(c.prese)
 
   (** Timed protected version *)
   let sub ?(except=[]) t1 t2 = T.pure_test (sub ~except t1) t2

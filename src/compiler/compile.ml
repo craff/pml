@@ -1347,10 +1347,15 @@ let compile : Flow_abs.edges -> unit = fun edges ->
   let root d = TValu(VVdef(d)) in
   let roots_t = List.rev_map root !roots in
   (* we only use the edges of accessible definitions *)
-  let rec fixpoint ids =
+  let edges ids =
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
-    let users = Flow.users (List.concat_map snd (List.filter fn edges)) in
-    let live = Live.compute users def roots_t in
+    List.concat_map snd (List.filter fn edges)
+  in
+  let pure = Live.pure_calls edges def roots_t in
+  let rec fixpoint ids =
+    let edges = edges ids in
+    let users = Flow.users edges in
+    let live = Live.compute pure users def roots_t in
     let news = List.filter (fun id -> not (Hashtbl.mem ids id))
                  (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
     List.iter (fun id -> Hashtbl.add ids id ()) news;

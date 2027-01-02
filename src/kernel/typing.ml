@@ -1812,6 +1812,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
            (* learn equivalences both for subtyping below and typing *)
            let (c, ctx) = learn_neg_equivalences ctx v (Some wit) c in
            let k = Flow.lam (fst f) v.pos in
+           Flow.add_effects k tot;
            if l = NoLz then flow_var ctx a (Flow.var k "");
            let c' = Pos.none (Func(tot,a,b,l,k)) in
            (* check subtyping *)

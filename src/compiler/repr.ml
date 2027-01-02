@@ -102,11 +102,15 @@ let conventions info calls kind =
 let width n =
   let rec fn b = if n lsr b = 0 then b else fn (2 * b) in fn 1
 
-(** [arrays] contains the links between the constructions and the uses of the arrays that
-    are already known. The ones of [bounds] are for the uses that do not read the elements. *)
-let rec compute info calls links arrays bounds =
+let compute info calls links =
+  (* the number of each place *)
+  let places = Hashtbl.create 1001 in
+  let place p = match Hashtbl.find_opt places p with
+    | Some i -> i
+    | None   -> let i = Hashtbl.length places in Hashtbl.add places p i; i
+  in
   let next = Hashtbl.create 1001 in
-  let flow p q = Hashtbl.add next p q in
+  let flow p q = Hashtbl.add next (place p) (place q) in
   (* the fields used by the same projection have the same representation *)
   let same p q = flow p q; flow q p in
   let numbers = ref [] and others = ref [] and atoms = ref [] in
@@ -120,8 +124,6 @@ let rec compute info calls links arrays bounds =
     | _                               -> ()
   in
   List.iter link links;
-  List.iter (fun (i,j) -> same (Elem i) (Elem j); same (Index i) (Index j)) arrays;
-  List.iter (fun (i,j) -> same (Index i) (Index j)) bounds;
   (* where each array is built and used *)
   let built = ref [] and used = ref [] and sized = ref [] in
   let firsts = ref [] and maps = ref [] and cuts = ref [] and writes = ref [] in
@@ -234,83 +236,97 @@ let rec compute info calls links arrays bounds =
     | Prnt _ | Fail _      -> ()
   in
   List.iter (fun g -> term (Glob_ g.gname) g.gterm) !(info.defs);
-  let reach ps =
-    let seen = Hashtbl.create 1001 in
-    let rec fn l = match l with
-      | []                            -> ()
-      | p::l when Hashtbl.mem seen p  -> fn l
-      | p::l                          ->
-         Hashtbl.add seen p ();
-         fn (List.rev_append (Hashtbl.find_all next p) l)
-    in
-    fn ps; Hashtbl.mem seen
-  in
-  (* the places reached by the numbers of each type, and by each constructor *)
-  let group l =
-    let keys = List.sort_uniq compare (List.map fst l) in
-    List.map (fun k ->
-      (k, reach (List.filter_map (fun (k',p) -> if k = k' then Some p else None) l))) keys
-  in
-  let (numbers, atoms, block) = (group !numbers, group !atoms, reach !others) in
-  let keys l p = List.filter_map (fun (k,f) -> if f p then Some k else None) l in
-  let other p = block p || List.exists (fun (_,f) -> f p) atoms in
-  let small k l =
-    let p = Field(k,l) in
-    if block p then None else
-      match (keys numbers p, keys atoms p) with
-      | ([k], [])     -> Some (Number k)
-      | ([] , n::ns)  -> Some (Atoms (width (List.fold_left max n ns)))
-      | _             -> None
-  in
-  let kind p = match (keys numbers p, other p) with
-    | ([k], false) -> Some (Raw k)
-    | ([] , true ) -> Some Word
-    | ([] , false) -> None
-    | _            -> Some Mixed
-  in
-  let built = group !built in
-  let news used known =
-    List.concat_map (fun (i,here) ->
-      List.filter_map (fun (j,q) ->
-        if i <> j && here q && not (List.mem (i,j) known) then Some (i,j) else None) used) built
-  in
-  let new_arrays = news !used arrays and new_bounds = news !sized (arrays @ bounds) in
-  if new_arrays <> [] || new_bounds <> [] then
-    compute info calls links (new_arrays @ arrays) (new_bounds @ bounds) else
-  let array =
-    let nonzero = reach !nonzero in
-    let index = components (!maps @ arrays) in
-    (* the arrays whose bounds are read in the same way *)
-    let layout = components (!maps @ arrays @ bounds) in
-    let cuts = List.map index !cuts and writes = List.map index !writes in
-    let first = List.filter_map (fun (i,q) -> if nonzero q then Some (layout i) else None)
-                  !firsts in
-    fun i ->
-      let cut = List.mem (index i) cuts in
-      let elements =
-        match (kind (Elem i), keys numbers (Elem i), keys atoms (Elem i)) with
-        | (Some (Raw k), _, _)                          -> Numbers k
-        | (Some Mixed, _, _) when not cut               -> Dynamic
-        | (Some Mixed, _, _)                             -> Values
-        | (_, _, (_::_ as ns)) when not (block (Elem i)) ->
-           Small (width (List.fold_left max 0 ns))
-        | _                                             -> Values
+  (* [arrays] contains the links between the constructions and the uses of the arrays that are
+     already known. The ones of [bounds] are for the uses that do not read the elements. *)
+  let rec solve arrays bounds =
+    let reach ps =
+      let ps = List.rev_map place ps in
+      let seen = Bytes.make (Hashtbl.length places) '\000' in
+      let rec fn l = match l with
+        | []                                     -> ()
+        | p::l when Bytes.get seen p <> '\000'   -> fn l
+        | p::l                                   ->
+           Bytes.set seen p '\001';
+           fn (List.rev_append (Hashtbl.find_all next p) l)
       in
-      let index_kind = match kind (Index i) with Some (Raw k) -> Some k | _ -> None in
-      { elements; first = List.mem (layout i) first
-      ; major = cut && List.mem (index i) writes
-      ; boxed = cut && kind (Elem i) = Some Mixed; index = index_kind }
+      fn ps;
+      fun p -> match Hashtbl.find_opt places p with
+        | Some i -> i < Bytes.length seen && Bytes.get seen i <> '\000'
+        | None   -> false
+    in
+    (* the places reached by the numbers of each type, and by each constructor *)
+    let group l =
+      let keys = List.sort_uniq compare (List.map fst l) in
+      List.map (fun k ->
+        (k, reach (List.filter_map (fun (k',p) -> if k = k' then Some p else None) l))) keys
+    in
+    let (numbers, atoms, block) = (group !numbers, group !atoms, reach !others) in
+    let keys l p = List.filter_map (fun (k,f) -> if f p then Some k else None) l in
+    let other p = block p || List.exists (fun (_,f) -> f p) atoms in
+    let small k l =
+      let p = Field(k,l) in
+      if block p then None else
+        match (keys numbers p, keys atoms p) with
+        | ([k], [])     -> Some (Number k)
+        | ([] , n::ns)  -> Some (Atoms (width (List.fold_left max n ns)))
+        | _             -> None
+    in
+    let kind p = match (keys numbers p, other p) with
+      | ([k], false) -> Some (Raw k)
+      | ([] , true ) -> Some Word
+      | ([] , false) -> None
+      | _            -> Some Mixed
+    in
+    let built = group !built in
+    let news used known =
+      List.concat_map (fun (i,here) ->
+        List.filter_map (fun (j,q) ->
+          if i <> j && here q && not (List.mem (i,j) known) then Some (i,j) else None) used) built
+    in
+    let new_arrays = news !used arrays and new_bounds = news !sized (arrays @ bounds) in
+    if new_arrays <> [] || new_bounds <> [] then
+      begin
+        List.iter (fun (i,j) -> same (Elem i) (Elem j)) new_arrays;
+        List.iter (fun (i,j) -> same (Index i) (Index j)) (new_arrays @ new_bounds);
+        solve (new_arrays @ arrays) (new_bounds @ bounds)
+      end
+    else
+    let array =
+      let nonzero = reach !nonzero in
+      let index = components (!maps @ arrays) in
+      (* the arrays whose bounds are read in the same way *)
+      let layout = components (!maps @ arrays @ bounds) in
+      let cuts = List.map index !cuts and writes = List.map index !writes in
+      let first = List.filter_map (fun (i,q) -> if nonzero q then Some (layout i) else None)
+                    !firsts in
+      fun i ->
+        let cut = List.mem (index i) cuts in
+        let elements =
+          match (kind (Elem i), keys numbers (Elem i), keys atoms (Elem i)) with
+          | (Some (Raw k), _, _)                          -> Numbers k
+          | (Some Mixed, _, _) when not cut               -> Dynamic
+          | (Some Mixed, _, _)                             -> Values
+          | (_, _, (_::_ as ns)) when not (block (Elem i)) ->
+             Small (width (List.fold_left max 0 ns))
+          | _                                             -> Values
+        in
+        let index_kind = match kind (Index i) with Some (Raw k) -> Some k | _ -> None in
+        { elements; first = List.mem (layout i) first
+        ; major = cut && List.mem (index i) writes
+        ; boxed = cut && kind (Elem i) = Some Mixed; index = index_kind }
+    in
+    let (arg, result) = conventions info calls kind in
+    let inner (l : lam) = kind (Result l.arg.id) in
+    { field = (fun k l -> get (kind (Field(k,l)))); small; array
+    ; numbers = (fun k l -> keys numbers (Field(k,l)))
+    ; var = (fun x -> get (kind (Var_ x.id)))
+    ; glob = (fun g -> get (kind (Glob_ g.gname)))
+    ; arg; result
+    ; value = (fun a ->
+        get (List.fold_left (fun k l -> join k (inner l)) None (calls.funs a)))
+    ; inner = (fun l -> get (inner l)) }
   in
-  let (arg, result) = conventions info calls kind in
-  let inner (l : lam) = kind (Result l.arg.id) in
-  { field = (fun k l -> get (kind (Field(k,l)))); small; array
-  ; numbers = (fun k l -> keys numbers (Field(k,l)))
-  ; var = (fun x -> get (kind (Var_ x.id)))
-  ; glob = (fun g -> get (kind (Glob_ g.gname)))
-  ; arg; result
-  ; value = (fun a ->
-      get (List.fold_left (fun k l -> join k (inner l)) None (calls.funs a)))
-  ; inner = (fun l -> get (inner l)) }
+  solve [] []
 
 (** {5 Positions in the blocks: values, words for both kinds, and raw integers} *)
 

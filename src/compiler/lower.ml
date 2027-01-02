@@ -139,7 +139,7 @@ let index_bits info =
 
 let representation info =
   let links = Live.links info.class_ info.users (nodes info.live.nodes) in
-  let repr = Repr.compute info (calls info) links [] [] in
+  let repr = Repr.compute info (calls info) links in
   let constrs = constrs info in
   (* the constructors with the records which are in their blocks *)
   let tagged = Hashtbl.create 101 in
@@ -160,8 +160,8 @@ let representation info =
     | _                                          -> None) links in
   (constrs, repr, Repr.blocks info links repr index wide)
 
-let analyse ~all info =
-  let (constrs, _, blocks) = representation info in
+let analyse ?representation:r ~all info =
+  let (constrs, _, blocks) = match r with Some r -> r | None -> representation info in
   (* the header of an old block cannot change *)
   let check (c, r) = match r with
     | Temporal.Reuse {changes; _}
@@ -206,26 +206,28 @@ let reuses results =
   | Var _ as v    -> List.assq_opt v !arrays
   | _             -> None
 
-(** The program is refused if an update is not possible. *)
+(** The program is refused if an update is not possible. We also give the representation. *)
 let updates info consts =
   let error k = Output.err_msg "%s: no update, the new value is not built here." (position_of k) in
   if !(info.not_built) <> [] then (List.iter error !(info.not_built); exit 1);
-  if !(info.updates) = [] then (fun _ -> None) else
+  let first = representation info in
+  if !(info.updates) = [] then ((fun _ -> None), first) else
     let refused results =
       List.exists (function (_, Temporal.Refused _) -> true | _ -> false) results in
     (* the program cannot write in a constant *)
     let find consts =
-      let results = analyse ~all:false info in
-      if consts = [] || not (refused results) then results else
+      let results = analyse ~representation:first ~all:false info in
+      if consts = [] || not (refused results) then (results, first) else
         begin
           List.iter (fun (_, remove) -> remove ()) consts;
           let test (add, remove) =
             add (); if refused (analyse ~all:false info) then remove () in
           if not (refused (analyse ~all:false info)) then List.iter test consts;
-          analyse ~all:false info
+          let last = representation info in
+          (analyse ~representation:last ~all:false info, last)
         end
     in
-    let results = find consts in
+    let (results, last) = find consts in
     let error (c, r) = match r with
       | Temporal.Refused(s,w) ->
          Output.err_msg "%s: no update, %s." (position_of c.Temporal.node) (reason (s,w));
@@ -233,7 +235,7 @@ let updates info consts =
       | _                     -> false
     in
     if List.mem true (List.map error results) then exit 1;
-    reuses results
+    (reuses results, last)
 
 (** {5 Annotations} *)
 
@@ -303,7 +305,7 @@ let print : info -> out_channel -> unit = fun info ch ->
     List.iter (fun g -> g.gconst <- find_const g.gterm) defs) files;
   let data = Constants.create info in
   let consts = Constants.find info data (List.concat_map snd files) in
-  let update = updates info consts in
+  let (update, (constrs, repr, blocks)) = updates info consts in
   let used = used_vars update files in
   (* there are fewer free variables *)
   let again g =
@@ -311,7 +313,6 @@ let print : info -> out_channel -> unit = fun info ch ->
   List.iter (fun (_,defs) -> List.iter again defs) files;
   let { arity; known; by_address } = calls info in
   let temp () = Printf.sprintf "t_%d" (new_id ()) in
-  let (constrs, repr, blocks) = representation info in
   (* functions already translated, and constant closures that are used *)
   let done_ = Hashtbl.create 101 in
   let funs = ref [] in

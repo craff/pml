@@ -182,10 +182,12 @@ val write_all : fd ⇒ str ⇒ fails⟨io_error⟩ →ꜝ {} = fun f t fail {
 
 extern "string.h" val c_copy : ∀t u∈str, ∀n∈uint64, n ≤ length t ⇒ n ≤ length u ⇒ꜝ { t : same_length⟨t⟩ } = "memcpy(t, u, n)"
 
-// The first [n] bytes of [u], in an array of [m] bytes.
-val copy : uint64 ⇒ ∀u∈str, ∀n∈uint64, n ≤ length u ⇒ꜝ option⟨(∃b, b∈(str | n ≤ length b))⟩ = fun m u n h {
+// The first [n] bytes of [u], in an array of [m] bytes. This is not an option: the compiler follows the values by their type, and an array can only be
+// changed in place if it is not with other ones.
+type copied⟨n:τ⟩ = [ Too_small ; Copied of (∃b, b∈(str | n ≤ length b)) ]
+val copy : uint64 ⇒ ∀u∈str, ∀n∈uint64, n ≤ length u ⇒ꜝ copied⟨n⟩ = fun m u n h {
   let t : str = if m =? 0u64 { array_make 1u64 0u64 0u8 } else { array_make 0u64 (m - 1u64) 0u8 };
-  if n ≤ length t { let r = c_copy t u n {} {}; some r.t } else { none } }
+  if n ≤ length t { let r = c_copy t u n {} {}; Copied[r.t] } else { Too_small } }
 
 // The bytes after the first [p] ones, which are in [t]. There are at most [k] calls to the system.
 val rec read_from : ∀o, sized64⟨o⟩ ⇒ fd ⇒ ∀t∈str, ∀p∈uint64, p ≤ length t ⇒ fails⟨io_error⟩ →ꜝ str = fun k f t p h fail {
@@ -195,10 +197,10 @@ val rec read_from : ∀o, sized64⟨o⟩ ⇒ fd ⇒ ∀t∈str, ∀p∈uint64, p
       0u64     → fail { code = 0i32 }
       k + 1u64 →
         let m = l * 2u64 + 4096u64;
-        case copy m t p {} { None → fail { code = 0i32 } | Some[u] → read_from k f u p {} fail } }
+        case copy m t p {} { Too_small → fail { code = 0i32 } | Copied[u] → read_from k f u p {} fail } }
   } else {
     let r = read f t p n {} fail; let u = r.buffer; let c = r.count; use shift_leq p l c {} {};
-    if c =? 0u64 { case copy p u p {} { None → fail { code = 0i32 } | Some[s] → s } }
+    if c =? 0u64 { case copy p u p {} { Too_small → fail { code = 0i32 } | Copied[s] → s } }
     else {
       case k {
         0u64     → fail { code = 0i32 }

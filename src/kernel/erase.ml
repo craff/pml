@@ -32,6 +32,7 @@ let rec valu_erasure : valu -> e_vbox = fun v ->
   | Reco(m)     -> vreco (if A.length m = 0 then Flow.Non else Flow.reco pos)
                     (A.map (fun (_,v) -> valu_erasure v) m)
   | Scis        -> vscis
+  | Numb(_,n)   -> vnumb n
   | Goal(_,s,_) -> vscis
   | VDef(d)     -> vvdef d
   | Coer(_,v,_) -> valu_erasure v
@@ -90,6 +91,7 @@ and     term_erasure : term -> e_tbox = fun t ->
                                     | _ -> term_erasure t
                    end
   | Clck(v)     -> tclck (valu_erasure v)
+  | Oper(k,o,l) -> toper k o (List.map valu_erasure l) (Flow.loc pos)
   | Coer(_,t,_) -> term_erasure t
   | Chck(_,_,_,t)-> term_erasure t
   | Such(_,_,r) -> term_erasure (bseq_open r.binder)
@@ -158,6 +160,7 @@ let rec to_valu : vbox Memo.t -> e_valu -> vbox = fun memo v ->
   | VReco(_,m)   -> shared @@ fun () -> reco no_pos (A.map (fun v -> (no_pos, to_valu v)) m)
   | VVdef(d)   -> box (Pos.none (VDef d))
   | VScis      -> scis no_pos
+  | VNumb n    -> numb no_pos Prim.U64 n
 
 and to_term : vbox Memo.t -> e_term -> tbox = fun memo t ->
   let to_valu = to_valu memo and to_term = to_term memo and to_stac = to_stac memo in
@@ -187,6 +190,7 @@ and to_term : vbox Memo.t -> e_term -> tbox = fun memo t ->
                   in case no_pos (to_valu v) (A.map f m)
   | TPrnt(s)   -> prnt no_pos s
   | TClck(v)   -> clck no_pos (to_valu v)
+  | TOper(k,o,l,_) -> oper no_pos k o (List.map to_valu l)
 
 and to_stac : vbox Memo.t -> e_stac -> tbox -> tbox = fun memo s t ->
   let to_valu = to_valu memo and to_term = to_term memo in

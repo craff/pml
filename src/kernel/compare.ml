@@ -323,6 +323,10 @@ let {eq_expr; eq_bndr } =
     | (Reco(m1)      , Reco(m2)      ) ->
         A.equal (fun (_,v1) (_,v2) -> eq_expr v1 v2) m1 m2
     | (Scis          , Scis          ) -> true
+    | (Mach(k1)      , Mach(k2)      ) -> k1 = k2
+    | (Numb(k1,n1)   , Numb(k2,n2)   ) -> k1 = k2 && n1 = n2
+    | (Oper(k1,o1,l1), Oper(k2,o2,l2)) ->
+        k1 = k2 && o1 = o2 && List.for_all2 eq_expr l1 l2
     | (VDef(d1)      , VDef(d2)      ) when same_value d1 d2
                                        -> true
     | (VDef(d1)      , _             ) -> eq_expr (Lazy.force d1.value_eras) e2

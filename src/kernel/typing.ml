@@ -308,6 +308,7 @@ type typ_rule =
   | Typ_Delm   of typ_proof
   | Typ_Cont
   | Typ_Clck   of sub_proof * typ_proof
+  | Typ_Oper   of sub_proof * typ_proof list
   | Typ_Chck   of typ_proof * typ_proof
   | Typ_Auto   of typ_rule ref
 
@@ -1973,6 +1974,16 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
             warn_unreachable ctx t;
             Typ_Cont
         end
+    (* Constant machine integer. *)
+    | Numb(k,_)   ->
+       begin
+         try
+           let (c, ctx) = learn_neg_equivalences ctx v None c in
+           Typ_Oper(subtype ctx t (none (Mach k)) c, [])
+         with Contradiction ->
+           warn_unreachable ctx t;
+           Typ_Cont
+       end
     (* Scissors. *)
     | Scis        ->
        begin
@@ -2449,10 +2460,43 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
        let p = subtype ctx t (ac_right a v) c in
        let q = type_valu ctx v a in
        Typ_Clck(p,q)
+    | Oper(k,o,vs) ->
+       let mach = none (Mach k) in
+       let a = match o with
+         | Prim.(Add | Sub | Mul | Div | Rem) -> mach
+         | Prim.(Lt | Leq | Eq)               ->
+            let p = Flow.loc t.pos in
+            let cons = ["true"; "false"] in
+            List.iter (fun c -> Flow.(sub (Con(p,c)) (Ann p))) cons;
+            let unit = unbox (strict_prod no_pos Flow.Non A.empty) in
+            let add m c = A.add c (no_pos, unit) m in
+            none (DSum(List.fold_left add A.empty cons, Flow.Ann p))
+         | Prim.To_nat                        ->
+            List.iter (fun c -> Flow.sub (Flow.clock c) Flow.clock_type) ["Zero"; "S"];
+            unbox clock_nat
+       in
+       let p = subtype ctx t a c in
+       let divisor v =
+         let tt = none (Valu(none (Cons(none "true", none (Reco A.empty))))) in
+         let pos = none (Oper(k, Prim.Lt, [none (Numb(k,0L)); v])) in
+         none (Rest(mach, Equiv(pos, true, tt)))
+       in
+       let types = match (o, vs) with
+         | (Prim.(Div | Rem), [_;v]) -> [mach; divisor v]
+         | _                         -> List.map (fun _ -> mach) vs
+       in
+       Typ_Oper(p, List.map2 (type_valu ctx) vs types)
+    | Hint({elt = Axiom; _},u) ->
+       (* only the equations are admitted: [u] must have the type without them *)
+       let rec strip a = match (Norm.whnf a).elt with
+         | Rest(a,_) | Memb(_,a) | Impl(_,a) -> strip a
+         | _                                 -> a
+       in
+       let (_,_,r) = type_term ctx u (strip c) in r
     | Hint(h,u)   ->
        let ctx, restore =
          match h.elt with
-         | Eval ->
+         | Eval | Axiom ->
             (ctx, fun () -> ())
          | Sugar ->
             let ctx = { ctx with totality = Effect.bot } in

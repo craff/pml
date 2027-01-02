@@ -28,10 +28,10 @@
 (defconst pml-font-lock-keywords
   (list (cons (concat "\\<"
 		      (regexp-opt
-                       '("assert" "assume" "because" "bool" "by" "case" "check"
+                       '("assert" "assume" "axiom" "because" "bool" "by" "case" "check"
                          "close" "corec" "deduce" "def" "delim" "else" "eqns"
                          "false" "fix" "for" "force" "fun" "if" "infix"
-                         "include" "know" "lazy" "let" "of" "open" "parallel" "print"
+                         "include" "know" "lazy" "let" "of" "open" "parallel" "primitive" "print"
                          "qed" "rec" "restore" "save" "set" "show" "showing"
                          "sort" "such" "suppose" "take" "that" "true"
                          "try_eval" "type" "update" "use" "using" "val" "warning" "close"))

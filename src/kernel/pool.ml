@@ -117,6 +117,7 @@ type v_node =
   | VN_Reco of VPtr.t A.t
   | VN_Defi of value   (* closed definition *)
   | VN_Scis
+  | VN_Numb of Prim.kind * int64
   | VN_VWit of (vwit, string) eps
   | VN_UWit of (v qwit, string) eps
   | VN_EWit of (v qwit, string) eps
@@ -145,6 +146,7 @@ type t_node =
   | TN_Vari of t var
   | TN_Goal of t ex loc
   | TN_Clck of VPtr.t
+  | TN_Oper of Prim.kind * Prim.op * VPtr.t list
 
  and tn_fixy_state =
    | Prep
@@ -347,6 +349,7 @@ let children_v_node : v_node -> (par_key * Ptr.t) list = fun n ->
   | VN_UVar _ (* TODO #4 check *)
   | VN_Vari _
   | VN_Scis       -> []
+  | VN_Numb _     -> []
 
 let children_t_node : t_node -> (par_key * Ptr.t) list = fun n ->
   match n with
@@ -369,6 +372,7 @@ let children_t_node : t_node -> (par_key * Ptr.t) list = fun n ->
                       snd (children_closure b kn
                           (children_closure c kn (0,[])))
   | TN_Clck(pv)    -> [(KT_Clck, Ptr.V_ptr pv)]
+  | TN_Oper(k,o,l) -> List.mapi (fun i pv -> (KT_Oper(k,o,i), Ptr.V_ptr pv)) l
   | TN_UWit _
   | TN_EWit _
   | TN_ESch _

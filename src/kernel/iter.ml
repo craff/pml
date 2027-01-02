@@ -88,6 +88,9 @@ let iter : type a. iterator -> a ex loc -> unit
         | Cons(c,v)     -> iter v
         | Reco(m)       -> A.iter (fun _ (_,v) -> iter v) m
         | Scis          -> ()
+        | Mach(_)       -> ()
+        | Numb(_)       -> ()
+        | Oper(_,_,vs)  -> List.iter iter vs
         | VDef(_)       -> () (* Assumed closed *)
         | CPsi          -> ()
         | Clck(v)       -> iter v

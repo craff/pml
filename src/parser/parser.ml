@@ -90,6 +90,8 @@ let _let_     = Keyword.create "let"
 let _of_      = Keyword.create "of"
 let _open_    = Keyword.create "open"
 let _parallel_ = Keyword.create "parallel"
+let _primitive_ = Keyword.create "primitive"
+let _axiom_   = Keyword.create "axiom"
 let _print_   = Keyword.create "print"
 let _prove_   = Keyword.create "prove"
 let _qed_     = Keyword.create "qed"
@@ -185,7 +187,10 @@ let%parser lbid =
 let%parser lnum = (id::num)                => in_pos _pos id
 
 (* Int. *)
-let%parser int  = (s::INT) => s
+let%parser int  =
+  Grammar.test_after
+    (fun _ buf pos _ _ -> let (c,_,_) = Input.read buf pos in c <> 'u')
+    ((s::INT) => s)
 
 (* Bool. *)
 let%parser bool = "true" => true ; "false" => false
@@ -414,6 +419,8 @@ and [@cache] prop_full =
   ; _lazy_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Lazy)))
+  ; _primitive_ langle (id::lid) rangle
+      => in_pos _pos (EMach(id.elt))
   ; _parallel_ langle (b::prop) rangle
       => (let t = Effect.create ~absent:[CallCC;Loop] () in
           in_pos _pos (EFunc(t,in_pos _pos (EProd([],true)), b, Parallel)))
@@ -489,6 +496,16 @@ and [@cache] term_atom  =
       (ps::~* ((~? '|') (p::patt) arrow (t::term) => (p,t)))
       '}'
       => pattern_matching _pos t ps
+  (* Term (machine integers) *)
+  ; _primitive_ (id::lid)
+      => in_pos _pos (EOper(id.elt))
+  ; (s::RE"[0-9]+u64")
+      => (let s = String.sub s 0 (String.length s - 3) in
+          let n = try Prim.(numb U64 s) with Failure _ -> Lex.give_up () in
+          in_pos _pos (ENumb(Prim.U64, n)))
+  (* Term (equations that are not proved) *)
+  ; _axiom_
+      => in_pos _pos (EHint(none Ast.Axiom, in_pos _pos EUnit))
   (* Term ("QED" tactic) *)
   ; _qed_
       => qed _pos

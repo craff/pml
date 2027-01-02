@@ -64,17 +64,17 @@ let compile : Flow_abs.edges -> unit = fun edges ->
     let fn ((name,_) as id, _) = name = "" || Hashtbl.mem ids id in
     List.concat_map snd (List.filter fn edges)
   in
-  let pure = Live.pure_calls edges def roots_t in
+  let found = ref (Hashtbl.create 11) in
+  let pure = Live.pure_calls (fun ids -> found := ids; edges ids) def roots_t in
+  (* we begin with all the definitions that the program contains, and remove the ones that are not accessible: the other way
+     needs as many steps as the calls are deep *)
   let rec fixpoint ids =
     let edges = edges ids in
     let users = Flow.users edges in
     let live = Live.compute pure users def roots_t in
-    let news = List.filter (fun id -> not (Hashtbl.mem ids id))
-                 (List.of_seq (Hashtbl.to_seq_keys live.defs)) in
-    List.iter (fun id -> Hashtbl.add ids id ()) news;
-    if news <> [] then fixpoint ids else (ids, users, live)
+    if Hashtbl.length live.defs < Hashtbl.length ids then fixpoint live.defs else (ids, users, live)
   in
-  let (ids, users, live) = fixpoint (Hashtbl.create 11) in
+  let (ids, users, live) = fixpoint !found in
   let links = Live.all_links users live in
   let layout = Layout.compute links in
   Layout.log layout;

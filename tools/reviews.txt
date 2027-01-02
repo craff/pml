@@ -135,3 +135,4 @@
 268 | ok | `Memo` in `src/kernel/erase.ml`.
 269 | ok | a type for the copies in `lib/file.pml`.
 270 | look | `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.
+271 | look | `effects` in `lib/app.pml`, and `saved_law` in `examples/files.pml`.

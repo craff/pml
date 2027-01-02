@@ -57,11 +57,21 @@ val read_bytes : input → connection → uint64 → fails⟨task_error⟩ →�
 val send : input → connection → str → fails⟨task_error⟩ →ꜝ input = fun i c s fail {
   let n = length s; use leq_refl64 n; { out = send_all i.out c s n {} fail, rest = i.rest } }
 
+// Like [c_receive], but the last file that is sent with the bytes is kept: Wayland gives the description of the keyboard in a file.
+#if windows
+extern "winsock2.h" val c_receive_with_file :
+  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } =
+  "({ long long r = recv(c, t, (int)(n < 0x40000000 ? n : 0x40000000), 0); r < 0 ? 0LL - WSAGetLastError() : r; })"
+#else
+extern "lib/wayland.h" val c_receive_with_file :
+  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "pml_wayland_receive(c, t, n)"
+#endif
+
 // Wait for bytes, but not after the time [until]: then [late] is true.
 type heard = { input : input ; late : bool }
 val rec wait_bytes : ∀o, sized64⟨o⟩ ⇒ input → connection → uint64 → fails⟨task_error⟩ →ꜝ heard = fun k i c until fail {
   if 0u64 < length i.rest { { input = i, late = false } } else {
-    let t : str = array_make 0u64 4095u64 0u8; let n = length t; use whole_room t; let r = c_receive c.socket t 0u64 n {}; let e = r.result;
+    let t : str = array_make 0u64 4095u64 0u8; let n = length t; use leq_refl64 n; let r = c_receive_with_file c.socket t n {}; let e = r.result;
     if e <ᵢ₆₄ 0i64 {
       if must_wait e {
         let e = c_expect c.poll c.socket (number_of c.who Receive) {};

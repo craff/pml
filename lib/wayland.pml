@@ -29,8 +29,6 @@ include lib.picture
 // [c_ask] sends a file where another program writes, and gives the socket where we read it.
 #if windows
 extern "winsock2.h" val c_send_with_file : ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "-WSAEAFNOSUPPORT"
-extern "winsock2.h" val c_receive_with_file :
-  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
 extern "winsock2.h" val c_keymap :
   ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "(t[0] = 0, -WSAEAFNOSUPPORT)"
 extern "winsock2.h" val c_ask : ∀c∈socket, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ socket = "INVALID_SOCKET"
@@ -38,8 +36,6 @@ extern "winsock2.h" val c_give : ∀t∈str, ∀n∈uint64, n ≤ length t ⇒�
 #else
 extern "lib/wayland.h" val c_send_with_file :
   ∀c∈socket, ∀s t∈str, ∀n m∈uint64, n ≤ length s ⇒ m ≤ length t ⇒ꜝ int64 = "pml_wayland_send(c, s, t, n, m)"
-extern "lib/wayland.h" val c_receive_with_file :
-  ∀c∈socket, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : count⟨n⟩ } = "pml_wayland_receive(c, t, n)"
 extern "lib/wayland.h" val c_keymap :
   ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ ; result : int64 } = "pml_wayland_keymap(t, n)"
 extern "lib/wayland.h" val c_ask : ∀c∈socket, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ socket = "pml_wayland_ask(c, s, n)"

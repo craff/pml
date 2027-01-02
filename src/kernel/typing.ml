@@ -1654,7 +1654,7 @@ and check_fix
            if safe then
              add_call ctx (ih.fsch_index, spe.fspe_param) true;
            (t, c, Typ_Ind(ih,prf))
-         with Subtype_error _ | Exit -> find_suitable ihs
+         with Subtype_error _ | Exit as e when not (is_break e) -> find_suitable ihs
        end
     | []      ->
        (* No matching induction hypothesis. *)
@@ -2021,7 +2021,7 @@ and type_valu : ctxt -> valu -> prop -> typ_proof = fun ctx v c ->
                | (Some t, false) -> ignore(subtype ctx t b a)
                | (Some t, true ) -> ignore(subtype ctx t a b)
                | _               -> assert false
-             with Subtype_error _ -> cannot_unify b a
+             with Subtype_error _ as e when not (is_break e) -> cannot_unify b a
            in Typ_TSuch(type_valu ctx v c)
          with Contradiction ->
               warn_unreachable ctx t;
@@ -2395,7 +2395,7 @@ and type_term : ctxt -> term -> prop -> typ_proof = fun ctx t c ->
             | None, _       -> ignore(gen_subtype ctx b a)
             | Some t, false -> ignore(subtype ctx t b a)
             | Some t, true  -> ignore(subtype ctx t a b)
-          with Subtype_error _ -> cannot_unify b a
+          with Subtype_error _ as e when not (is_break e) -> cannot_unify b a
         in
         let p = type_term ctx t c in
         Typ_TSuch(p)

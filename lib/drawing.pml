@@ -75,6 +75,18 @@ val paint : box ⇒ (uint64 ⇒ uint64 ⇒ point_color) ⇒ picture ⇒ picture 
   let b = common b { left = 0u64, top = 0u64, width = p.width, height = p.height };
   { width = p.width, height = p.height, bytes = paint_lines (sized b.height) f b b.top p.width p.bytes } }
 
+// The pixels of each line have the same color, given by [f].
+val rec #loop fill_line : ∀o, sized64⟨o⟩ ⇒ uint8 ⇒ uint8 ⇒ uint8 ⇒ uint64 ⇒ str ⇒ str = fun k r g b i t {
+  case k { 0u64 → t | k + 1u64 → fill_line k r g b (i + 4u64) (put (put (put t i b) (i + 1u64) g) (i + 2u64) r) } }
+val rec #loop fill_lines : ∀o, sized64⟨o⟩ ⇒ (uint64 ⇒ point_color) ⇒ box ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k f b y w t {
+  case k { 0u64 → t | k + 1u64 →
+    let p = f y; let c = p.color; let i = 4u64 * (y * w + b.left); let n = sized b.width;
+    fill_lines k f b (y + 1u64) w
+      (if p.cover =? 255u64 { fill_line n (u8_of_u64 c.red) (u8_of_u64 c.green) (u8_of_u64 c.blue) i t } else { paint_line n (fun _ { p }) b.left i t }) } }
+val paint_same : box ⇒ (uint64 ⇒ point_color) ⇒ picture ⇒ picture = fun b f p {
+  let b = common b { left = 0u64, top = 0u64, width = p.width, height = p.height };
+  { width = p.width, height = p.height, bytes = fill_lines (sized b.height) f b b.top p.width p.bytes } }
+
 //// Drawings ////////////////////////////////////////////////////////////////
 
 // The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. The pictures, also the ones of
@@ -99,6 +111,13 @@ val draw_plate : plate ⇒ uint64 ⇒ uint64 ⇒ point_color = fun p x y {
   let d = outside p.box p.round x y; let height = f32_of_u64 p.box.height;
   let c = between_colors p.high p.low (level (f32_of_u64 (y - p.box.top) /ᶠ₃₂ height));
   { color = between_colors c p.border (level (d +ᶠ₃₂ 1.5f32)), cover = level (0.5f32 -ᶠ₃₂ d) } }
+// Far enough from both sides, the color does not change along a line.
+val paint_plate : box ⇒ plate ⇒ picture ⇒ picture = fun clip q p {
+  let b = q.box; let side = f32_to_u64 q.round + 3u64; let f = draw_plate q;
+  if b.width ≤ 2u64 * side { paint (common clip b) f p } else {
+    let part = fun left width { common clip { left = left, top = b.top, width = width, height = b.height } };
+    let p = paint (part b.left side) f p; let p = paint (part (right b - side) side) f p;
+    paint_same (part (b.left + side) (b.width - 2u64 * side)) (f (b.left + side)) p } }
 val draw_letter : image ⇒ color ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ uint64 ⇒ point_color = fun m c left top x y {
   { color = c, cover = u8_to_u64 (at m.cover ((y - top) * m.width + (x - left))) } }
 val rec #loop draw_letters : list⟨letter_place⟩ ⇒ box ⇒ color ⇒ uint64 ⇒ uint64 ⇒ picture ⇒ picture = fun l clip c left top p {
@@ -108,16 +127,29 @@ val rec #loop draw_letters : list⟨letter_place⟩ ⇒ box ⇒ color ⇒ uint64
       let m = k.image; let x = left + k.x + m.left; let y = top + m.top;
       let b = common clip { left = x, top = y, width = m.width, height = m.height };
       draw_letters l clip c left top (paint b (draw_letter m c x y) p) } }
+// A line of [q], whose points are not grouped: most of them hide what is under them, or are not drawn.
+val rec #loop copy_line : ∀o, sized64⟨o⟩ ⇒ str ⇒ uint64 ⇒ (uint64 ⇒ point_color) ⇒ uint64 ⇒ str ⇒ str = fun k q j f i t {
+  case k { 0u64 → t | k + 1u64 →
+    let cover = at q (j + 3u64);
+    copy_line k q (j + 4u64) f (i + 4u64) (if cover =?₈ 255u8 { put (put (put t i (at q j)) (i + 1u64) (at q (j + 1u64))) (i + 2u64) (at q (j + 2u64)) } else {
+      if cover =?₈ 0u8 { t } else { let p = f j; blend t i p.color p.cover } }) } }
+val rec #loop copy_lines : ∀o, sized64⟨o⟩ ⇒ picture ⇒ (uint64 ⇒ point_color) ⇒ box ⇒ box ⇒ uint64 ⇒ uint64 ⇒ str ⇒ str = fun k q f from b y w t {
+  case k { 0u64 → t | k + 1u64 →
+    copy_lines k q f from b (y + 1u64) w (copy_line (sized b.width) q.bytes (4u64 * ((y - from.top) * q.width + b.left - from.left)) f (4u64 * (y * w + b.left)) t) } }
 // The last byte of a point of [q] is the part that is drawn, from 0 to 255, and the other ones are already multiplied by it.
 val put_picture : box ⇒ box ⇒ pos64 ⇒ picture ⇒ picture ⇒ picture = fun clip b grain q p {
-  paint (common clip b) (fun x y {
-    let i = 4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain); let byte = fun k { u8_to_u64 (at q.bytes (i + k)) };
-    let cover = byte 3u64; let color = fun k {
+  let point : uint64 ⇒ point_color = fun i {
+    let byte = fun k { u8_to_u64 (at q.bytes (i + k)) }; let cover = byte 3u64; let color = fun k {
       if 0u64 < cover && cover < 255u64 { let n = byte k * 255u64 / cover; if n ≤ 255u64 { n } else { 255u64 } } else { byte k } };
-    { color = { red = color 2u64, green = color 1u64, blue = color 0u64 }, cover = cover } }) p }
+    { color = { red = color 2u64, green = color 1u64, blue = color 0u64 }, cover = cover } };
+  let c = common clip b;
+  if grain =? 1u64 {
+    let c = common c { left = 0u64, top = 0u64, width = p.width, height = p.height };
+    { width = p.width, height = p.height, bytes = copy_lines (sized c.height) q point b c c.top p.width p.bytes } }
+  else { paint c (fun x y { point (4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain)) }) p } }
 val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
   case d.form {
-    Plate[q]    → paint (common d.clip q.box) (draw_plate q) p
+    Plate[q]    → paint_plate d.clip q p
     Text[t]     → draw_letters (line_of t.face t.text).letters d.clip t.color t.left (t.top + t.face.above) p
     Picture[q]  → put_picture d.clip q.box q.grain q.picture p
     Scene[s]    →

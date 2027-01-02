@@ -107,8 +107,8 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] A window with the same functions on X11, Wayland (#246, #248), Windows and macOS (#249). macOS was never run: GitHub has no machine.
 - [x] Letters of any size from fonts TrueType (#252), Unicode (#254), keyboards (#255).
 - [x] First objects of an interface, with the proof of the effect of a button (#253), and a field of text (#255).
-- [ ] The other objects of an interface, on the four systems at each step (tabs and menus are done, #275): a border that moves;
-      dialogues (files, colors, yes or no), trackball, tables, trees; text with colors as for a program, then rich text.
+- [ ] The other objects of an interface, on the four systems at each step (tabs, menus, a border that moves and a text
+      with colors are done, #275 and #277): trackball, tables, trees, rich text; undo in the texts.
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
 - [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
 - [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.

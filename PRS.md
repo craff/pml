@@ -221,6 +221,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 213 | [#274](https://github.com/craff/pml/pull/274) | 👀 look first | lib: smooth scenes | `fix/freeze` (#273) | +64 −32 |
 | 214 | [#275](https://github.com/craff/pml/pull/275) | 👀 look first | lib: tabs and menus | `lib/smooth` (#274) | +184 −0 |
 | 215 | [#276](https://github.com/craff/pml/pull/276) | ✅ merge | lib: a question when a window is closed | `lib/menu` (#275) | +54 −30 |
+| 216 | [#277](https://github.com/craff/pml/pull/277) | 👀 look first | lib: a border that moves, and an editor with colors | `lib/closing` (#276) | +299 −0 |
 
 ## Reviews
 
@@ -354,6 +355,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#274** 👀 look first: `put_picture` in `lib/drawing.pml`, and the second buffer in `lib/card.h`.
 - **#275** 👀 look first: `react_menu` and `menu_law` in `lib/menu.pml`.
 - **#276** ✅ merge: `ending` in `lib/app.pml`.
+- **#277** 👀 look first: `move_law` and `draw_spans` in `lib/editor.pml`, `react_split` in `lib/split.pml`.
 
 ## Branches to delete
 

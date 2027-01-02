@@ -103,6 +103,7 @@ let rec analyse : type a. (a, a) bndr -> bool * t list = fun f ->
              let w = if i < Array.length params then res.(i) else Some Inv in
              Option.iter (fun w -> fn (compose v w) a) w) args
        else (fn v h; List.iter (fun (E a) -> fn Inv a) args)
+    | Arra(_,i,a)      -> fn Inv i; fn v a
     | Vari _           -> ()
     | _                -> unknown e
   (* without monotonicity, a larger body does not give a larger type *)

@@ -198,6 +198,8 @@ and flow_ctxt =
   { flow_fixs : ((t, v) bndr * prop) list ref
   (* recursive calls, treated when the types of their arguments are known *)
   ; flow_todo : (unit -> unit) list ref
+  (* number of the first unification variable of this visit *)
+  ; flow_first : int
   (* called when a part of the flow is lost *)
   ; flow_lost : unit -> unit }
 
@@ -715,7 +717,8 @@ let self_exists : term -> prop -> prop option = fun t b ->
   | _                 -> None
 
 let flow_ctxt : ctxt -> Flow_sub.ctxt = fun ctx ->
-  { names = ctx.ctx_names; new_uvar = fun s -> new_uvar ctx s }
+  let first = match ctx.flow_only with Some f -> f.flow_first | None -> max_int in
+  { names = ctx.ctx_names; first; new_uvar = fun s -> new_uvar ctx s }
 
 (* The flow is computed at the end, when the unification variables are known. *)
 let flow_later : ctxt -> (unit -> unit) -> unit = fun ctx f ->
@@ -2684,7 +2687,8 @@ and flow_term : ctxt -> term -> prop -> unit = fun ctx t c ->
     first := false
   in
   let flow_todo = ref [] in
-  let ctx = { ctx with flow_only = Some { flow_fixs = ref []; flow_todo; flow_lost }
+  let ctx = { ctx with flow_only = Some { flow_fixs = ref []; flow_todo; flow_lost
+                                          ; flow_first = !(ctx.uvarcount) }
                      ; equations = empty_pool ()
                      ; totality = Effect.create ()
                      ; memo = (empty_memo_tbl (), []) } in

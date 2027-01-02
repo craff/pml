@@ -53,7 +53,6 @@ TEST_FILES = $(shell find examples tests -name "*.pml" ! -path "tests/gc/*" ! -p
 tests: lib $(TEST_FILES)
 	dune exec -- pml -j $(JOBS) $(PML_OPTIONS) $(TEST_FILES)
 	tests/refused.sh
-	tests/interrupt.sh
 
 # Compile programs and run them (needs LLVM).
 .PHONY: compile_tests

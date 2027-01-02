@@ -25,7 +25,8 @@ open Output
 open Compare
 
 (** What is needed to create witnesses and unification variables. *)
-type ctxt = { names : Bindlib.ctxt ; new_uvar : 'a. 'a sort -> 'a ex loc }
+(** [first]: the unification variables from this one are not in the program that is typed. *)
+type ctxt = { names : Bindlib.ctxt ; first : int ; new_uvar : 'a. 'a sort -> 'a ex loc }
 
 (* The abstract type in head position. *)
 let rec head_wit : type a. a sort -> a ex loc -> Flow_data.var option = fun s a ->
@@ -132,7 +133,15 @@ let rec subtype : ?clash:(unit -> unit) -> ctxt -> (unit -> unit) -> prop -> pro
     | FixN(s,_,f,_) -> Some (nested s f)
     | _             -> None
   in
-  let rec fn a b =
+  (* This type was unknown, and it is the one of the first use: another use can not be ignored. *)
+  let is_chosen a = match a.elt with
+    | UVar(_,u) -> u.uvar_key >= ctx.first
+    | _         -> false
+  in
+  let rec visit chosen a b =
+    let chosen = chosen || is_chosen a || is_chosen b in
+    let mismatch = if chosen then lost else clash in
+    let fn = visit chosen in
     let a = Norm.whnf a in
     let b = Norm.whnf b in
     let var = match b.elt with Prod(_, Flow.Var _) -> true | _ -> false in
@@ -167,13 +176,14 @@ let rec subtype : ?clash:(unit -> unit) -> ctxt -> (unit -> unit) -> prop -> pro
        let is_sum = match a.elt with DSum _ -> true | _ -> false in
        let gn l (_,a) = match A.find l m2 with
          | (_,b)               -> fn a b
-         | exception Not_found -> if is_sum then clash ()
+         | exception Not_found -> if is_sum then mismatch ()
        in
        A.iter gn m1;
-       if not is_sum && A.exists (fun l _ -> not (A.mem l m1)) m2 then clash ()
+       if not is_sum && A.exists (fun l _ -> not (A.mem l m1)) m2 then mismatch ()
     | Arra(_,_,a)    , Arra(_,_,b)    -> fn a b
     (* a value can not be in both types *)
-    | (Func _|Prod _|DSum _), (Func _|Prod _|DSum _) -> clash ()
+    | (Func _|Prod _|DSum _|Arra _|Mach _), (Func _|Prod _|DSum _|Arra _|Mach _) ->
+       if not var then mismatch ()
     | _                               ->
        let retry () = subtype ~clash ctx lost a b in
        if not (hook_head a retry || hook_head b retry) then
@@ -182,7 +192,7 @@ let rec subtype : ?clash:(unit -> unit) -> ctxt -> (unit -> unit) -> prop -> pro
          | ws -> let cs = List.map (fun w -> (w,a,b)) ws in
                  Flow_data.add_csts cs; clash ()
   in
-  fn a b
+  visit false a b
 
 (** Add the edges for the constraints on abstract types, for all the instances of
     these types. This may add new constraints and new instances. It can not be in

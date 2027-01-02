@@ -20,6 +20,7 @@ type hash =
 (* hash functions *)
 let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     ; hash_qwit; hash_owit; hash_swit; hash_cwit} =
+  (* number of the last bound variable, to start again for each hash *)
   let c = ref (-1) in
   let new_itag : type a. a sort -> a ex = fun s -> incr c; ITag(s,!c) in
   let hash : type a. a -> int = Hashtbl.hash in
@@ -42,7 +43,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     let e = Norm.whnf e in
     match e.elt with
     | HDef(_,d)     -> d.expr_hash
-    | VDef(d)       -> Lazy.force d.value_hash
+    | VDef(d)       ->
+       (* the hash of the value may be computed now: it must not change [c] *)
+       let last = !c in
+       let h = Lazy.force d.value_hash in
+       c := last; h
     | Valu(v)       -> hash_expr v
     | Coer(_,e,_)   -> hash_expr e
     | Such(_,_,r)   -> hash_expr (bseq_open r.binder)
@@ -82,7 +87,7 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
                          (A.hash (fun (_,e) -> (hash_bndr V e)) m)
     | FixY(f)       -> hash (`FixY (hash_bndr T f))
     | Prnt(s1)      -> khash1 `Prnt (hash s1)
-    | Repl(_,u)     -> hash_expr u
+    | Repl(t,_)     -> hash_expr t
     | Delm(u)       -> hash_expr u
     | Hint(_,u)     -> hash_expr u
     | CPsi          -> hash `CPsi
@@ -103,8 +108,8 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
     | ESch(_,i,w)   -> w.refr (); khash2 `ESch i !(w.hash)
     | UVar(i,u)     -> khash1 `UVar u.uvar_key
     (* two next cases are automatically stronger with oracle *)
-    | VPtr v        -> khash1 `VPtr (hash v)
-    | TPtr t        -> khash1 `TPtr (hash t)
+    | VPtr v        -> khash1 `VPtr (hash v.vadr)
+    | TPtr t        -> khash1 `TPtr (hash (Ptr.ptr_adr t))
     | Goal(s,str,_) -> khash2 `Goal (hash_sort s) (hash str)
 
   and hash_bndr : type a b. a sort -> (a,b) bndr -> int =
@@ -171,6 +176,11 @@ let {hash_expr; hash_bndr; hash_ombinder; hash_vwit
   let hash_owit = fun w ->
       c := -1; (* Reset. *)
       hash_owit w
+  in
+
+  let hash_swit = fun w ->
+      c := -1; (* Reset. *)
+      hash_swit w
   in
   { hash_expr; hash_bndr; hash_ombinder; hash_vwit
   ; hash_qwit; hash_owit; hash_swit; hash_cwit }

@@ -30,8 +30,29 @@ let msg color str fmt =
   let str = if isatty stderr then color str else str in
   Format.eprintf fmt str
 
-(* Printing function for a warning message. *)
-let wrn_msg : type a. a formatter = fun fmt -> msg yel "WRN" fmt
+(* Warnings that are expected: a part of the message, and has it been seen? *)
+let expected : (string * bool ref) list ref = ref []
+
+(* Printing function for a warning message, if it is not expected. *)
+let wrn_msg : type a. a formatter = fun fmt ->
+  let print s =
+    let contains (e,_) =
+      let n = String.length e in
+      let rec fn i = i + n <= String.length s && (String.sub s i n = e || fn (i+1)) in
+      fn 0
+    in
+    match List.find_opt contains !expected with
+    | Some (_,seen) -> seen := true
+    | None          -> msg yel "WRN" "%s" s
+  in
+  Format.kasprintf print fmt
+
+(* Run a function that must print this warning. Return its result, and tell if it did. *)
+let with_warning : string -> (unit -> 'a) -> 'a * bool = fun e fn ->
+  let (save, seen) = (!expected, ref false) in
+  expected := (e,seen) :: save;
+  let r = Fun.protect ~finally:(fun () -> expected := save) fn in
+  (r, !seen)
 
 (* Printing function for an error message. *)
 let err_msg : type a. a formatter = fun fmt -> msg red "ERR" fmt

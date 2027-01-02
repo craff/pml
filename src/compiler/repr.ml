@@ -6,6 +6,13 @@ type kind =
   | Raw     (** a raw integer *)
   | Mixed   (** a value or a raw integer, that needs two registers *)
 
+(** What a small field contains. *)
+type small =
+  | Number of Prim.kind   (** always of this type *)
+  | Atoms  of int         (** index of a constructor without argument, in some bits *)
+
+let bits = function Number k -> k.bits | Atoms n -> n
+
 open Ir
 
 (** Places of the program. *)
@@ -19,6 +26,7 @@ type place =
 
 type t =
   { field  : Flow.t -> string -> kind
+  ; small  : Flow.t -> string -> small option  (** may this field be small ? *)
   ; var    : var -> kind
   ; glob   : glob -> kind
   ; arg    : Flow.t -> kind   (** to pass the argument of a function, or application *)
@@ -69,14 +77,18 @@ let conventions info calls kind =
    agree (last @ called) (fun l -> Result l.arg.id)
      (fun l -> lazy_ l || snd (ends l.body)))
 
+(** Number of bits for the numbers from 0 to [n], which is a power of 2. *)
+let width n =
+  let rec fn b = if n lsr b = 0 then b else fn (2 * b) in fn 1
+
 let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   fun info calls links ->
   let next = Hashtbl.create 1001 in
   let flow p q = Hashtbl.add next p q in
   (* the fields used by the same projection have the same representation *)
   let same p q = flow p q; flow q p in
-  let numbers = ref [] and others = ref [] in
-  let number p = numbers := p :: !numbers in
+  let numbers = ref [] and others = ref [] and atoms = ref [] in
+  let number p k = numbers := (k,p) :: !numbers in
   let other p = others := p :: !others in
   let fresh () = Other (new_id ()) in
   let link (k, u) = match (k, u) with
@@ -95,9 +107,10 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   let rec valu p v = match v with
     | Var x     -> flow (Var_ x.id) p
     | Glob g    -> flow (Glob_ g.gname) p
-    | Num _     -> number p
+    | Num(k,_)  -> number p k
     | Unit      -> ()                               (* dead, or never read *)
     | Lam l     -> other p; term (Result l.arg.id) l.body
+    | Con(_,n,None) -> atoms := (n,p) :: !atoms
     | Con(k,_,v) ->
        let c = match k with Flow.Con(_,c) -> c | _ -> assert false in
        other p; Option.iter (valu (Field(k,c))) v
@@ -129,10 +142,15 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
          term p t
        in
        valu (fresh ()) v; List.iter branch bs
-    | Oper(_,_,_,None)      -> number p
+    | Oper(k,o,_,None)      -> number p (Prim.result k o)
     | Oper(_,_,_,Some(t,f)) -> valu p t; valu p f
     | Clock(z,s)
-    | Nat(_,z,s)           -> valu p z; valu p s
+    | Nat(_,z,s)           ->
+       valu p z; valu p s;
+       (* the runtime puts the other numbers in the field of the successor *)
+       (match s with
+        | Con(Flow.Con(_,c) as k,_,Some _) -> other (Field(k,c))
+        | _                                -> ())
     | Prnt _ | Fail _      -> ()
   in
   List.iter (fun g -> term (Glob_ g.gname) g.gterm) !(info.defs);
@@ -147,7 +165,24 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
     in
     fn ps; Hashtbl.mem seen
   in
-  let (number, other) = (reach !numbers, reach !others) in
+  (* the places reached by the numbers of each type, and by each constructor *)
+  let group l =
+    let keys = List.sort_uniq compare (List.map fst l) in
+    List.map (fun k ->
+      (k, reach (List.filter_map (fun (k',p) -> if k = k' then Some p else None) l))) keys
+  in
+  let (numbers, atoms, block) = (group !numbers, group !atoms, reach !others) in
+  let keys l p = List.filter_map (fun (k,f) -> if f p then Some k else None) l in
+  let number p = List.exists (fun (_,f) -> f p) numbers in
+  let other p = block p || List.exists (fun (_,f) -> f p) atoms in
+  let small k l =
+    let p = Field(k,l) in
+    if block p then None else
+      match (keys numbers p, keys atoms p) with
+      | ([k], [])     -> Some (Number k)
+      | ([] , n::ns)  -> Some (Atoms (width (List.fold_left max n ns)))
+      | _             -> None
+  in
   let kind p = match (number p, other p) with
     | (true , true ) -> Some Mixed
     | (true , false) -> Some Raw
@@ -156,7 +191,7 @@ let compute : info -> calls -> (Flow.t * Flow.t) list -> t =
   in
   let (arg, result) = conventions info calls kind in
   let inner (l : lam) = kind (Result l.arg.id) in
-  { field = (fun k l -> get (kind (Field(k,l))))
+  { field = (fun k l -> get (kind (Field(k,l)))); small
   ; var = (fun x -> get (kind (Var_ x.id)))
   ; glob = (fun g -> get (kind (Glob_ g.gname)))
   ; arg; result
@@ -170,6 +205,7 @@ type position =
   | At_value of int
   | At_mixed of int * int  (** with the position in the mask of the header *)
   | At_raw   of int
+  | At_small of int * small   (** first bit in the header *)
 
 type read =
   | At         of position
@@ -180,21 +216,65 @@ type blocks =
   { sizes    : Flow.t -> int * int      (** of a record: values, other words *)
   ; position : Flow.t -> int -> position
   (** of a field of a record, from its position in [info.layout] *)
-  ; read     : Flow.t -> read           (** by a projection *) }
+  ; read     : Flow.t -> read           (** by a projection *)
+  ; arg      : Flow.t -> string -> (int * int) * position
+  (** size and position for the argument of a constructor *) }
 
 (** Size of the mask. *)
 let max_mixed = 8
 
-(** The integers of the fields in [boxed] are in blocks: the ones with both kinds need a
-    position that does not depend on the record. *)
-let rec blocks info links repr boxed =
+(** A block has at least a word, for the lists of free blocks of the GC. *)
+let word_size s = if s = (0,0) then (0,1) else s
+
+(** Bits of the header for the program. *)
+let header_bits = 32
+
+(** Positions of the small fields, the largest first. All the records that are linked by
+    projections agree. Their first bits are for the index of the constructor, if needed. *)
+let small_fields links repr wide index =
+  let links = List.filter (function (Flow.Rec _, Flow.Prj _) -> true | _ -> false) links in
+  let repr_of = components links in
+  let start = Hashtbl.create 101 and fields = Hashtbl.create 101 in
+  let add (k, u) =
+    let r = repr_of k in
+    if index k > 0 then Hashtbl.replace start r (index k);
+    match u with
+    | Flow.Prj(_,l) when not (List.mem l wide) ->
+       (match repr.small k l with
+        | Some s when not (List.mem (l,s) (Hashtbl.find_all fields r)) ->
+           Hashtbl.add fields r (l,s)
+        | _ -> ())
+    | _ -> ()
+  in
+  List.iter add links;
+  let res = Hashtbl.create 101 in
+  let place r =
+    let l = List.sort_uniq compare (Hashtbl.find_all fields r) in
+    let l = List.stable_sort (fun (_,s) (_,t) -> compare (bits t) (bits s)) l in
+    let free = header_bits - (try Hashtbl.find start r with Not_found -> 0) in
+    (* a label may have several types, for records that do not have the same one *)
+    let several l0 = List.length (List.filter (fun (l',_) -> l' = l0) l) > 1 in
+    let fn free (l,s) =
+      if bits s > free || several l then free else
+        (Hashtbl.add res (r,l) (At_small (header_bits - free, s)); free - bits s)
+    in
+    ignore (List.fold_left fn free l)
+  in
+  List.iter place (List.sort_uniq compare (List.of_seq (Hashtbl.to_seq_keys fields)));
+  fun k l -> Hashtbl.find_opt res (repr_of k, l)
+
+(** The fields in [wide] are not small, and their integers are in blocks if the kind is
+    not always the same: these fields can be changed, and their position may depend on
+    the record. [index] is the number of bits for the index of the constructor. *)
+let rec blocks info links repr index wide =
+  let small = small_fields links repr wide index in
   let field k l = match repr.field k l with
-    | Mixed when List.mem l boxed -> Word
-    | kind                        -> kind
+    | Mixed when List.mem l wide -> Word
+    | kind                       -> kind
   in
   let part kind =
     let test (k, u) = match (k, u) with
-      | (Flow.Rec _, Flow.Prj(_,l)) -> field k l = kind
+      | (Flow.Rec _, Flow.Prj(_,l)) -> small k l = None && field k l = kind
       | _                           -> false
     in
     Layout.compute (List.filter test links)
@@ -203,10 +283,11 @@ let rec blocks info links repr boxed =
   let size (p : Layout.t) k = try Hashtbl.find p.sizes k with Not_found -> 0 in
   let position k l =
     let nb = size values k in
-    match field k l with
-    | Word  -> At_value (Layout.field values k l)
-    | Mixed -> let i = Layout.field mixed k l in At_mixed (nb + i, i)
-    | Raw   -> At_raw (nb + size mixed k + Layout.field raws k l)
+    match (small k l, field k l) with
+    | (Some p, _    ) -> p
+    | (None  , Word ) -> At_value (Layout.field values k l)
+    | (None  , Mixed) -> let i = Layout.field mixed k l in At_mixed (nb + i, i)
+    | (None  , Raw  ) -> At_raw (nb + size mixed k + Layout.field raws k l)
   in
   let positions = Hashtbl.create 101 in
   let add (k,l) live = match k with
@@ -229,7 +310,8 @@ let rec blocks info links repr boxed =
            Hashtbl.replace read u (match p with
              | At_value _ -> Dyn_values (Layout.M.find l values.labels)
              | At_raw _   -> Dyn_raws (Layout.M.find l raws.labels)
-             | At_mixed _ -> Dyn_raws 0)
+             | At_mixed _
+             | At_small _ -> Dyn_raws 0)
         | _                       -> ());
        if size mixed k > max_mixed then bad := labels k @ !bad
     | _                           -> ()
@@ -245,7 +327,14 @@ let rec blocks info links repr boxed =
     | _                           -> ()
   in
   List.iter check links;
-  if !bad <> [] then blocks info links repr (!bad @ boxed) else
-  { sizes = (fun k -> (size values k, size mixed k + size raws k))
+  if !bad <> [] then blocks info links repr index (!bad @ wide) else
+  let arg k c = match (repr.small k c, repr.field k c) with
+    | (Some s, _) when index k + bits s <= header_bits ->
+       (word_size (0,0), At_small (index k, s))
+    | (_, Word)  -> ((1,0), At_value 0)
+    | (_, Mixed) -> ((0,1), At_mixed(0,0))
+    | (_, Raw)   -> ((0,1), At_raw 0)
+  in
+  { sizes = (fun k -> word_size (size values k, size mixed k + size raws k)); arg
   ; position = (fun k i -> Hashtbl.find positions (k,i))
   ; read = Hashtbl.find read }

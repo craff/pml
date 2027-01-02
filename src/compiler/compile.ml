@@ -148,6 +148,7 @@ type call =
 (** Kind of a block, for the GC. *)
 type kind =
   | Values of int                              (** index of the constructor *)
+  | Number                                     (** machine integer *)
   | Closure_block                              (** address of the code, and values *)
   | Static
   | Lazy_block
@@ -179,6 +180,9 @@ type instr =
   (** Value and raw integer, one of them is used. Position in the block and in the mask,
       and is it possibly atomic ? *)
   | Fill_mixed of string * int * int * op * op (** write one of them, in a new block *)
+  | Load_small of string * op * int * Repr.small * bool
+  (** raw integer, or constructor: position in the header, and is it possibly atomic ? *)
+  | Fill_small of string * int * Repr.small * op (** in a new block *)
   | Open  of string * string * op
   (** the same as [Load_mixed], from a value that is possibly a block with an integer *)
   | Box   of string * op                       (** block with a raw integer *)
@@ -299,7 +303,8 @@ let uses : string -> code -> bool = fun x c ->
   and instr i = match i with
     | Move(_,o) | Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Value(_,o)
     | Unbox(_,o,_) | Dyn_raw(_,o,_) | Arg_raw(_,o) | Box(_,o)
-    | Load_mixed(_,_,o,_,_,_) | Open(_,_,o) -> op o
+    | Load_mixed(_,_,o,_,_,_) | Open(_,_,o) | Load_small(_,o,_,_,_) -> op o
+    | Fill_small(y,_,_,o)     -> y = x || op o
     | Fill_mixed(y,_,_,p,r)   -> y = x || op p || op r
     | Prim(_,_,_,os,None)       -> List.exists op os
     | Prim(_,_,_,os,Some(t,f))  -> List.exists op (t::f::os)
@@ -329,7 +334,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
   let sink = sink allocates in
   match c with
   | Seq((Load(x,_,_) | Dyn(x,_,_) | Arg(x,_) | Unbox(x,_,_) | Dyn_raw(x,_,_)
-         | Arg_raw(x,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
+         | Arg_raw(x,_) | Load_small(x,_,_,_,_) | Box(x,_) | Prim(x,_,_,_,_)) as i, c) ->
      let c = sink c in
      if not (uses x c) then c else
      let free = match i with Box _ | Prim _ -> true | _ -> false in
@@ -339,7 +344,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
        | Join(y,c,d) when free && not (uses x c) ->
           Option.map (fun d -> Join(y,c,d)) (push d)
        | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o) | Unbox(_,o,_)
-              | Dyn_raw(_,o,_) | Arg_raw(_,o)) as j, c)
+              | Dyn_raw(_,o,_) | Arg_raw(_,o) | Load_small(_,o,_,_,_)) as j, c)
             when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
        | Seq(Call(_,cl) as j, c)
             when not (may_alloc allocates cl) && not (List.mem (Loc x) (cl.args @ cl.raws)) ->
@@ -537,10 +542,14 @@ type join =
   ; raws_join    : bool list
   ; mutable from : (string list * string * string) list }
 
+(** Flag of the blocks that only contain a machine integer without constructor. *)
+let boxed_flag = 64
+
 (** Header of a block, see [runtime.c]. *)
 let word (values, raws) kind =
   let (k, index) = match kind with
     | Values i      -> (0, i)
+    | Number        -> (boxed_flag, 0)
     | Closure_block -> (8, 0)
     | Static        -> (24, 0)
     | Lazy_block    -> (32, 0)
@@ -548,9 +557,6 @@ let word (values, raws) kind =
   if values > 1023 || raws > 63 then
     (Output.err_msg "A block with too many fields is needed."; exit 1);
   (index lsl 32) lor (raws lsl 18) lor (values lsl 8) lor k lor 1
-
-(** Index of the blocks that only contain a machine integer without constructor. *)
-let boxed_index = 0x3fffffff
 
 (** Constants, except the global variables. *)
 let llvm_const c = match c with
@@ -627,9 +633,9 @@ let copies : low_fun -> int = fun f ->
 (** Print a function, or a copy of it, called [name]. The recursive calls which are not
     tail calls use the function [next]. *)
 let print_llvm :
-      (string -> bool) -> (string -> bool) -> bool -> (string -> string) -> Buffer.t ->
+      (string -> bool) -> (string -> bool) -> bool -> int -> (string -> string) -> Buffer.t ->
       low_fun -> string -> string -> unit =
-  fun allocates has_hp parallel str b f name next ->
+  fun allocates has_hp parallel index_bits str b f name next ->
   let pr fmt = Printf.bprintf b fmt in
   let fresh x = Printf.sprintf "%s.%d" x (new_id ()) in
   let label () = fresh "L" in
@@ -689,7 +695,8 @@ let print_llvm :
         let p = set "getelementptr i64, ptr %s, i64 -1" (set "inttoptr i64 %s to ptr" w) in
         set "load atomic i64, ptr %s monotonic, align 8" p)
   in
-  let blocks_index v = set "lshr i64 %s, 32" (header v) in
+  let blocks_index v =
+    set "and i64 %s, %d" (set "lshr i64 %s, 32" (header v)) (1 lsl index_bits - 1) in
   let is_raw p = set "icmp eq %s %s, %s" gc p (llvm_const CRaw) in
   let atoms_index v = set "ashr i64 %s, 1" (int v) in
   let tag env t o =
@@ -899,7 +906,7 @@ let print_llvm :
           bind ~reserved:false x (of_raw p)
        | Alloc(x,n,kind,fs) ->
           alloc x n kind (List.map (fun (i,o) -> (i, fun () -> gc ^ " " ^ value env o)) fs)
-       | Box(x,o)   -> alloc x (0,1) (Values boxed_index) [(0, fun () -> "i64 " ^ numb env o)]
+       | Box(x,o)   -> alloc x (0,1) Number [(0, fun () -> "i64 " ^ numb env o)]
        | Unbox(x,o,i)   ->
           bind x (set "load i64, %s %s" gc (field (value env o) (string_of_int i)))
        | Dyn_raw(x,o,i) ->
@@ -932,11 +939,37 @@ let print_llvm :
             let p = choose (atomic v) gc (fun () -> "null") read in
             let n = choose (atomic v) "i64" (fun () -> "0") number in
             next (M.add x p (M.add y n env))
+       | Load_small(x,o,i,s,atomic_) ->
+          let v = value env o in
+          let read () = match s with
+            | Repr.Number k ->
+               let n = set "lshr i64 %s, %d" (header v) (32 + i) in
+               let n = set "trunc i64 %s to i%d" n k.bits in
+               set "%s i%d %s to i64" (if k.signed then "sext" else "zext") k.bits n
+            | Atoms n       ->
+               let c = set "lshr i64 %s, %d" (header v) (31 + i) in
+               let c = set "or i64 %s, 1" (set "and i64 %s, %d" c (2 * (1 lsl n - 1))) in
+               set "inttoptr i64 %s to %s" c gc
+          in
+          let (ty, none) = match s with Number _ -> ("i64", "0") | Atoms _ -> (gc, "null") in
+          bind x (if atomic_ then choose (atomic v) ty (fun () -> none) read else read ())
+       | Fill_small(x,i,s,o) ->
+          let v = value env (Loc x) in
+          let n = match s with
+            | Repr.Number _ -> numb env o
+            | Atoms _       -> atoms_index (value env o)
+          in
+          let n = set "and i64 %s, %d" n (1 lsl Repr.bits s - 1) in
+          let h = set "getelementptr i64, %s %s, i64 -1" gc v in
+          pr "  store i64 %s, %s %s\n"
+            (set "or i64 %s, %s" (set "load i64, %s %s" gc h)
+               (set "shl i64 %s, %d" n (32 + i))) gc h;
+          next env
        | Open(x,y,o)    ->
           let v = value env o in
           let atom = set "or i1 %s, %s" (atomic v) (set "icmp eq %s %s, null" gc v) in
           let boxed = choose atom "i1" (fun () -> "false")
-                        (fun () -> set "icmp eq i64 %s, %d" (blocks_index v) boxed_index) in
+                        (fun () -> set "icmp ne i64 %s, 0" (set "and i64 %s, %d" (header v) boxed_flag)) in
           let n = choose boxed "i64" (fun () -> set "load i64, %s %s" gc v) (fun () -> "0") in
           let p = set "select i1 %s, %s %s, %s %s" boxed gc (llvm_const CRaw) gc v in
           next (M.add x p (M.add y n env))
@@ -973,7 +1006,7 @@ let print_llvm :
 
 (** Print the whole program: functions, and definitions of the global variables in their
     order. *)
-let llvm_program allocates has_hp is_used parallel nums funs main ch =
+let llvm_program allocates has_hp is_used parallel index_bits nums funs main ch =
   let b = Buffer.create 100000 in
   let data = Buffer.create 10000 in
   let pr fmt = Printf.bprintf b fmt in
@@ -988,7 +1021,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
   let print f =
     let n = copies f in
     let name i = if i = 0 || i > n then f.name else Printf.sprintf "%s.copy%d" f.name i in
-    for i = 0 to n do print_llvm allocates has_hp parallel str b f (name i) (name (i + 1)) done;
+    for i = 0 to n do print_llvm allocates has_hp parallel index_bits str b f (name i) (name (i + 1)) done;
     if is_used f then
       let code =
         if f.env then f.name else
@@ -1030,7 +1063,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
   in
   let num n =
     Printf.bprintf data "@num.%Lu = private constant { i64, i64 } { i64 %d, i64 %Ld }\n"
-      n (word (0,1) Static lor (boxed_index lsl 32)) n
+      n (word (0,1) Static lor boxed_flag) n
   in
   List.iter num nums;
   List.iter print funs;
@@ -1073,11 +1106,33 @@ let position_of k =
   let (fn, p) = position (match k with Flow.Rec l -> l | _ -> ("",0,0)) in
   Printf.sprintf "%s:%s" fn p
 
+(** Number of bits for the index of a constructor. *)
+let index_bits info =
+  Repr.width (Layout.M.fold (fun _ i n -> max i n) info.layout.constrs 0)
+
 let representation info =
   let links = List.concat_map (fun k -> List.map (fun u -> (k,u)) (info.users k))
                 (nodes info.live.nodes) in
   let repr = Repr.compute info (calls info) links in
-  (constrs info, repr, Repr.blocks info links repr [])
+  let constrs = constrs info in
+  (* the constructors with the records which are in their blocks *)
+  let tagged = Hashtbl.create 101 in
+  let add k arg = match (k, arg) with
+    | (Flow.Con(_,c), Some(Rec(r,_))) when constrs.tagged k && constrs.merged k c ->
+       Hashtbl.replace tagged r ()
+    | _ -> ()
+  in
+  Hashtbl.iter add info.cons;
+  let index k = match k with
+    | Flow.Rec _ -> if Hashtbl.mem tagged k then index_bits info else 0
+    | _          -> if constrs.tagged k then index_bits info else 0
+  in
+  let changed = List.filter_map (function (Rec(k,_),_) -> Some k | _ -> None)
+                  !(info.updates) in
+  let wide = List.filter_map (function
+    | (k, Flow.Prj(_,l)) when List.mem k changed -> Some l
+    | _                                          -> None) links in
+  (constrs, repr, Repr.blocks info links repr index wide)
 
 let analyse ~all info =
   let (constrs, _, blocks) = representation info in
@@ -1085,8 +1140,9 @@ let analyse ~all info =
   let check (c, r) = match r with
     | Temporal.Reuse {changes; _}
          when List.exists (fun i -> match blocks.Repr.position c.Temporal.node i with
-                                    | At_mixed _ -> true | _ -> false) changes ->
-       (c, Temporal.Refused("a field may be a value or a machine integer", None))
+                                    | At_mixed _ | At_small _ -> true
+                                    | _                       -> false) changes ->
+       (c, Temporal.Refused("a field is in the header of the block", None))
     | _ -> (c, r)
   in
   let block k con : Temporal.block =
@@ -1175,24 +1231,19 @@ let print : info -> out_channel -> unit = fun info ch ->
            let x = x () in open_ kind x o (fun () -> k (Loc x))
         | _                                      -> k o)
     | Unit            -> k (Cst CUnit)
-    | Num n           -> k (const (CNum n))
+    | Num(_,n)        -> k (const (CNum n))
     | Con(_,n,None)   -> k (Cst (CAtom n))
     | Con(c,n,Some v) ->
+       let n = if constrs.tagged c then n else 0 in
        (match (v, c) with
         | (Rec(r,fs), Flow.Con(_,s)) when constrs.merged c s ->
            record (x ()) v r n fs k
-        | _ -> let (size, p) = single_field (con_kind c) in block (x ()) n size [(p,v)] k)
+        | _ -> let (size, p) = con_arg c in block (x ()) n size [(p,v)] k)
     | Rec(r,fs)       -> record (x ()) v r 0 fs k
     | Lam l           -> closure (x ()) (arity l.node) l k
 
-  and con_kind c = match c with Flow.Con(_,s) -> repr.field c s | _ -> Repr.Word
-
-  (* The block of a constructor whose argument is not a merged record. *)
-  and single_field kind : (int * int) * Repr.position =
-    match (kind : Repr.kind) with
-    | Word  -> ((1,0), At_value 0)
-    | Mixed -> ((0,1), At_mixed(0,0))
-    | Raw   -> ((0,1), At_raw 0)
+  (* Size and position for the argument of a constructor which is not a merged record. *)
+  and con_arg c = match c with Flow.Con(_,s) -> blocks.arg c s | _ -> ((1,0), At_value 0)
 
   and record x v r index fs k =
     let place = List.map (fun (i,v) -> (blocks.position r i, v)) in
@@ -1222,12 +1273,15 @@ let print : info -> out_channel -> unit = fun info ch ->
   and kind_at p : Repr.kind = match (p : Repr.position) with
     | At_value _ -> Word
     | At_mixed _ -> Mixed
+    | At_small(_, Number _) -> Raw
+    | At_small(_, Atoms _)  -> Word
     | At_raw _   -> Raw
 
   and fill x others c =
     let fn (p,l) c = match ((p : Repr.position), l) with
       | (At_raw i      , [r])   -> Seq(Fill(x,i,r), c)
       | (At_mixed(i,b) , [p;r]) -> Seq(Fill_mixed(x,i,b,p,r), c)
+      | (At_small(i,s) , [o])   -> Seq(Fill_small(x,i,s,o), c)
       | _                       -> assert false
     in
     List.fold_right fn others c
@@ -1291,6 +1345,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | At_raw i    ->
        let r = temp () in
        Seq((if atomic then Arg_raw(r,o) else Unbox(r,o,i)), box x r k)
+    | At_small(i, (Number _ as s)) ->
+       let r = temp () in Seq(Load_small(r,o,i,s,atomic), box x r k)
+    | At_small(i,s) -> Seq(Load_small(x,o,i,s,atomic), k ())
     | At_mixed(i,b) ->
        let r = temp () in
        mixed := M.add x (Loc r) !mixed; Seq(Load_mixed(x,r,o,i,b,atomic), k ())
@@ -1505,11 +1562,13 @@ let print : info -> out_channel -> unit = fun info ch ->
       | Con(c,n,Some (Rec(r,fs)))
            when constrs.merged c (match c with Flow.Con(_,s) -> s | _ -> "") ->
          (n, blocks.sizes r, List.map (fun (i,v) -> (blocks.position r i, v)) fs)
-      | Con(c,n,Some w)  -> let (size, p) = single_field (con_kind c) in (n, size, [(p,w)])
+      | Con(c,n,Some w)  -> let (size, p) = con_arg c in (n, size, [(p,w)])
       | Rec(r,fs)        ->
          (0, blocks.sizes r, List.map (fun (i,v) -> (blocks.position r i, v)) fs)
       | _                -> (0, (0,0), [])
     in
+    (* the header may have small fields instead of the index *)
+    let index = match v with Con(c,_,_) when constrs.tagged c -> index | _ -> 0 in
     if size = (0,0) then valu v (return k) else
     let rec fill_all fs = match fs with
       | []        -> filling := false; return k (Loc x)
@@ -1589,7 +1648,7 @@ let print : info -> out_channel -> unit = fun info ch ->
         | _ when constrs.merged c s    -> Seq(Move(y, o), t ())
         | _                            ->
            let kind = repr.field c s in
-           let (_, p) = single_field kind in
+           let (_, p) = blocks.arg c s in
            read ~atomic:(shape = Both) kind y o p t
     in
     let tag bs =
@@ -1645,7 +1704,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   in
   let has_hp f = allocates f || is_env f in
   let nums = Hashtbl.fold (fun c () l -> match c with CNum n -> n::l | _ -> l) closures [] in
-  llvm_program allocates has_hp is_used parallel nums funs (List.rev !main) ch
+  llvm_program allocates has_hp is_used parallel (index_bits info) nums funs (List.rev !main) ch
 
 (** {5 Main function} *)
 

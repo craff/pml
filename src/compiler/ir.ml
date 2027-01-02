@@ -27,7 +27,7 @@ type valu =
   | Lam  of lam
   | Con  of Flow.t * int * valu option
   | Rec  of Flow.t * (int * valu) list (** live fields with their positions *)
-  | Num  of int64                      (** machine integer *)
+  | Num  of Prim.kind * int64          (** machine integer *)
   | Unit                               (** or dead value *)
 
 and lam =
@@ -106,7 +106,7 @@ let rec valu info env v : valu = match v with
        Hashtbl.add info.deps f g.gfile;
      Glob g
   | VScis        -> Unit
-  | VNumb(_,n)   -> Num n
+  | VNumb(k,n)   -> Num(k,n)
   | VLAbs(k,b)   ->
      if alive info k "body" then add_lam info (func info env k b) else Unit
   | VLazy(k,z,r) ->
@@ -315,7 +315,7 @@ let constant : valu -> const option = fun v -> match v with
   | Glob g          -> Some (glob_expr g)
   | Lam l           -> if closed l then Some (clos_expr l) else None
   | Con(_,n,None)   -> Some (CAtom n)
-  | Num n           -> Some (CNum n)
+  | Num(_,n)        -> Some (CNum n)
   | Unit            -> Some CUnit
   | Con(_,_,Some _)
   | Rec _           -> None

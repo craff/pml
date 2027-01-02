@@ -279,9 +279,10 @@ let compute info calls links =
     in
     let built = group !built in
     let news used known =
+      let known = Hashtbl.of_seq (Seq.map (fun l -> (l, ())) (List.to_seq known)) in
       List.concat_map (fun (i,here) ->
         List.filter_map (fun (j,q) ->
-          if i <> j && here q && not (List.mem (i,j) known) then Some (i,j) else None) used) built
+          if i <> j && here q && not (Hashtbl.mem known (i,j)) then Some (i,j) else None) used) built
     in
     let new_arrays = news !used arrays and new_bounds = news !sized (arrays @ bounds) in
     if new_arrays <> [] || new_bounds <> [] then

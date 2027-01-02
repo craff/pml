@@ -16,7 +16,7 @@ include lib.scene
 include lib.event
 
 // What all the objects share: the letters and the colors.
-type theme = { face : face ; bold : face ; mono : face ; ink : color ; faint : color ; back : color ; paper : color ; border : color
+type theme = { face : face ; bold : face ; mono : face ; title : face ; ink : color ; faint : color ; back : color ; paper : color ; border : color
              ; up : color ; down : color ; hover : color ; accent : color ; chosen : color }
 
 // The natural size is [wish]. The object can be as small as [least], and it takes what is left in proportion of [stretch].

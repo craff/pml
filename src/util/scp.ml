@@ -204,10 +204,12 @@ let scp_only : t -> bool = fun ftbl ->
   (* function adding an edge, return a boolean indicating
      if the edge is new or not *)
   let add_edge i j m =
-    (* test idempotent edges as soon as they are discovered *)
-    if i = j && prod m m = m && not (decreasing m) then
+    (* A loop is tested as soon as it is discovered, with its first idempotent power: this power
+       itself may never be tested, if it is subsumed by a loop which is not idempotent. *)
+    let rec loops p = if prod p p = p then not (decreasing p) else loops (prod p m) in
+    if i = j && loops m then
       begin
-        log_scp "edge %a idempotent and looping" print_call
+        log_scp "edge %a looping" print_call
           {callee = i; caller = j; matrix = m; is_rec = true};
         raise Exit
       end;

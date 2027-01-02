@@ -45,10 +45,17 @@ let print_temporal info =
   | exception Simulate.C_function f ->
      Output.out "analysis: %.3fs, not tested because the program calls C: %s\n%!" time f
 
-let compile : Flow_abs.edges -> unit = fun edges ->
+let compile : Flow_data.edges -> unit = fun edges ->
   match !output with
   | None    -> ()
   | Some fn ->
+  let lost = Flow_data.(all (fun d -> d.lost)) in
+  if lost <> [] then
+    begin
+      let fn (f,s,e) = Output.err_msg "The flow of the values is unknown at %s:%d-%d: \
+                                       this program can not be compiled." f s e in
+      List.iter fn lost; exit 1
+    end;
   let terms = Hashtbl.create 101 in
   let def d =
     let id = Live.value_id d in

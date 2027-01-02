@@ -14,11 +14,9 @@ open Mapper
 let log_equ = Log.register 'c' (Some "cmp") "comparing informations"
 let log_equ = Log.(log_equ.p)
 
-(* The definition of a value is copied in all the files that use it: the copies have the same name and
-   the same position. *)
+(* There is one record for each file that uses the value, but they share their fields. *)
 let same_value : value -> value -> bool = fun d1 d2 ->
-  d1 == d2 || (d1.value_name.elt = d2.value_name.elt
-               && Flow.loc d1.value_name.pos = Flow.loc d2.value_name.pos)
+  d1.value_clos == d2.value_clos
 
 (* Setting a unification variable. (not in uvars.ml: needs print) *)
 let uvar_set : type a. a uvar -> a ex loc -> unit = fun u e ->
@@ -84,17 +82,6 @@ type 'a args =
   | Cns : 'a sort * 'a var * 'a ex loc * ('b -> 'c) args ->
           (('a -> 'b) -> 'c) args
 
-(* Equality is directed for the flow: [eq_expr a b] adds edges from [a] to [b],
-   or in the other direction, or both if the variance is not known. *)
-let variance = ref Variance.Co
-
-let with_variance : Variance.t -> (unit -> bool) -> bool = fun v f ->
-  let save = !variance in
-  variance := Variance.compose v save;
-  Fun.protect ~finally:(fun () -> variance := save) f
-
-let both_ways : (unit -> bool) -> bool = fun f -> with_variance Variance.Inv f
-
 (* Comparison function with unification variable instantiation,
    and optionnaly using the pool oracle. *)
 let {eq_expr; eq_bndr } =
@@ -108,14 +95,16 @@ let {eq_expr; eq_bndr } =
     in
     let eq_expr  e1 e2 = eq_expr oracle strict e1 e2 in
     let eq_bndr  b1 b2 = eq_bndr oracle strict b1 b2 in
+    let ieq_bndr : type a b. (a,b) bndr -> (a,b) bndr -> bool = fun (_,b1) (_,b2) ->
+      b1 == b2 || eq_binder (fun e1 e2 -> ieq_expr e1 e2) b1 b2
+    in
+    (* the bodies of two recursive types: an inclusion is not enough if they are not monotone *)
+    let eq_body : type a. a sort -> (a,a) bndr -> (a,a) bndr -> bool = fun s b1 b2 ->
+      if Variance.monotone b2 then eq_bndr s b1 b2 else ieq_bndr b1 b2 in
     let link : type a. a sort -> (a,p) bndr -> (a,p) bndr -> unit =
       fun s b1 b2 -> if is_type_sort s then Flow.link (fst b1) (fst b2)
     in
-    let flow f1 f2 = match !variance with
-      | Variance.Co     -> Flow.sub f1 f2; true
-      | Variance.Contra -> Flow.sub f2 f1; true
-      | Variance.Inv    -> Flow.eq  f1 f2; true
-    in
+    let flow f1 f2 = Flow.eq f1 f2; true in
     let eq_fix_schema sch1 sch2 =
       sch1.fsch_index = sch2.fsch_index
     in
@@ -133,21 +122,23 @@ let {eq_expr; eq_bndr } =
       | (SubSch s1, SubSch s2) -> eq_sub_schema s1 s2
       | _ -> false
     in
-    let variances b = lazy (List.rev (Variance.fix b)) in
+    let variances b l = lazy (Variance.args b l) in
     let rec eq_args
-            : type a b c. Variance.t list Lazy.t -> (a, b) fix_args
-                   -> (a, c) fix_args -> (b,c) Eq.t
+            : type a b c. Variance.t list Lazy.t -> (a, b) fix_args -> (a, c) fix_args -> (b,c) Eq.t
       = fun vs l1 l2 ->
       match (l1, l2) with
       | (Nil      , Nil      ) -> Eq
       | (Cns(a,l1), Cns(b,l2)) ->
+         let next = lazy (match vs with lazy (_::vs) -> vs | _ -> []) in
          begin
-           let next = lazy (match vs with lazy (_::vs) -> vs | _ -> []) in
            match eq_args next l1 l2 with
            | Eq  ->
-              let variance = match vs with lazy (v::_) -> v | _ -> Variance.Inv in
-              if a.elt == b.elt || with_variance variance (fun () -> eq_expr a b)
-              then Eq else NEq
+              let eq = match vs with
+                | lazy (Variance.Co     :: _) -> eq_expr a b
+                | lazy (Variance.Contra :: _) -> eq_expr b a
+                | _                           -> ieq_expr a b
+              in
+              if eq then Eq else NEq
            | NEq -> NEq
          end
       | _                      -> NEq
@@ -229,47 +220,19 @@ let {eq_expr; eq_bndr } =
        Bindlib.eq_vars x1 x2
     | (HFun(s1,_,b1) , HFun(_,_,b2)  ) -> eq_bndr s1 b1 b2
     | (UVar(_,u1)    , UVar(_,u2)    ) ->
-       assert (u1.uvar_key >= 0);
-       if strict && u2.uvar_key >= 0 then u1.uvar_key = u2.uvar_key else
-         begin
-           if u1.uvar_key <> u2.uvar_key then
-             if not (uvar_occurs u2 e1) then (uvar_set u2 e1; true)
-             else false
-           else true
-         end
-    | (UVar(_,u1)    , _             ) when not strict ->
-       assert (u1.uvar_key >= 0);
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Impl(c,e) when uvar_occurs_rel u1 c
-           -> remove_occur_check e
-         | Func(tot,{elt = Memb(t,a)}, b, l, f) when uvar_occurs u1 t
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | Func(tot,{elt = Rest(a,c)}, b, l, f) when uvar_occurs_rel u1 c
-           -> remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e2 = remove_occur_check e2 in
+       if strict && u1.uvar_key >= 0 && u2.uvar_key >= 0 || u1.uvar_key = u2.uvar_key
+       then u1.uvar_key = u2.uvar_key
+       else if u1.uvar_key < 0 then (uvar_set u1 e2; true)
+       else (uvar_set u2 e1; true)
+    (* the variables with a negative key are only used by [Print], and are always set *)
+    | (UVar(_,u1)    , _             ) when not strict || u1.uvar_key < 0 ->
        if uvar_occurs u1 e2 then false else (uvar_set u1 e2; true)
     | (_             , UVar(_,u2)    ) when not strict || u2.uvar_key < 0 ->
-       let rec remove_occur_check : type a. a ex loc -> a ex loc = fun b ->
-         let b = Norm.whnf b in
-         match b.elt with
-         | Rest(e,c) when uvar_occurs_rel u2 c ->
-             remove_occur_check e
-         | Memb(t,a) when uvar_occurs u2 t     ->
-             remove_occur_check a
-         | Func(tot,{elt = Impl(c,a)}, b, l, f) when uvar_occurs_rel u2 c ->
-             remove_occur_check (Pos.none (Func(tot,a,b,l,f)))
-         | _ -> b (* NOTE #48: more cases are possible *)
-       in
-       let e1 = remove_occur_check e1 in
        if uvar_occurs u2 e1 then false else (uvar_set u2 e1; true)
     | (HApp(s1,f1,a1), HApp(s2,f2,a2)) ->
         begin
           match eq_sort s1 s2 with
-          | Eq  -> eq_expr f1 f2 && both_ways (fun () -> ieq_expr a1 a2)
+          | Eq  -> eq_expr f1 f2 && ieq_expr a1 a2
           | NEq -> false
         end
         (** deal with flexible case ... NOTE: the case with
@@ -296,7 +259,7 @@ let {eq_expr; eq_bndr } =
     | (ITag(_,i1)     , ITag(_,i2)     ) -> i1 = i2
     | (Func(t1,a1,b1,l1,f1), Func(t2,a2,b2,l2,f2)) ->
        (if strict then Effect.know_eq else Effect.eq) t1 t2
-       && eq_expr a2 a1 && with_variance Variance.Contra (fun () -> eq_expr b2 b1)
+       && eq_expr a2 a1 && eq_expr b1 b2
        && l1 = l2 && flow f1 f2
     | (DSum(m1,f1)   , DSum(m2,f2)   ) ->
         A.equal (fun (_,a1) (_,a2) -> eq_expr a1 a2) m1 m2
@@ -320,14 +283,14 @@ let {eq_expr; eq_bndr } =
        begin
          (try oracle.leq_ord o1 o2 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b1) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (FixN(s1,o1,b1,l1), FixN(s2,o2,b2,l2)) ->
        begin
          (try oracle.leq_ord o2 o1 with DontKnow -> eq_expr o1 o2) &&
          match eq_sort s1 s2 with
-         | Eq  -> eq_bndr s1 b1 b2 && eq_args (variances b1) l1 l2 = Eq
+         | Eq  -> eq_body s1 b1 b2 && eq_args (variances b2 l2) l1 l2 = Eq
          | NEq -> false
        end
     | (Memb(t1,a1)   , Memb(t2,a2)   ) -> ieq_expr t1 t2 && eq_expr a1 a2
@@ -385,8 +348,9 @@ let {eq_expr; eq_bndr } =
     | (Conv          , Conv          ) -> true
     | (Succ(o1)      , Succ(o2)      ) -> eq_expr o1 o2
     (* NOTE type annotations ignored. *)
-    | (Repl(_,u1)    , _             ) -> eq_expr u1 e2
-    | (_             , Repl(_,u2)    ) -> eq_expr e1 u2
+    (* [check u for t] is [t], as in the pool: in a type, nobody checks that [u] is equal. *)
+    | (Repl(t1,_)    , _             ) -> eq_expr t1 e2
+    | (_             , Repl(t2,_)    ) -> eq_expr e1 t2
     | (Delm(u1)      , _             ) -> eq_expr u1 e2
     | (_             , Delm(u2)      ) -> eq_expr e1 u2
     | (Hint(_,u1)    , _             ) -> eq_expr u1 e2
@@ -395,20 +359,21 @@ let {eq_expr; eq_bndr } =
     | (_             , Coer(_,e2,_)  ) -> eq_expr e1 e2
     | (Such(_,_,r)   , _             ) -> eq_expr (bseq_open r.binder) e2
     | (_             , Such(_,_,r)   ) -> eq_expr e1 (bseq_open r.binder)
+    (* the witnesses are chosen from their types: an inclusion is not enough *)
     | (VWit(w1)      , VWit(w2)      ) ->
        w1.valu == w2.valu ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (f1,a1,b1) = !(w1.valu) in
                let (f2,a2,b2) = !(w2.valu) in
-               eq_bndr V f1 f2 && eq_expr a1 a2 && eq_expr b1 b2)
+               ieq_bndr f1 f2 && ieq_expr a1 a2 && ieq_expr b1 b2)
     | (SWit(w1)      , SWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (f1,a1) = !(w1.valu) in
                let (f2,a2) = !(w2.valu) in
-               eq_bndr S f1 f2 && eq_expr a1 a2)
+               ieq_bndr f1 f2 && ieq_expr a1 a2)
     | (UWit(w1)      , UWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
@@ -416,7 +381,7 @@ let {eq_expr; eq_bndr } =
          else (let (s1,t1,b1) = !(w1.valu) in
                let (s2,t2,b2) = !(w2.valu) in
                match eq_sort s1 s2 with
-               | Eq.Eq -> eq_expr t1 t2 && eq_bndr s1 b1 b2
+               | Eq.Eq -> ieq_expr t1 t2 && ieq_bndr b1 b2
                | _     -> false)
     | (EWit(w1)      , EWit(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
@@ -425,7 +390,7 @@ let {eq_expr; eq_bndr } =
          else (let (s1,t1,b1) = !(w1.valu) in
                let (s2,t2,b2) = !(w2.valu) in
                match eq_sort s1 s2 with
-               | Eq.Eq -> eq_expr t1 t2 && eq_bndr s1 b1 b2
+               | Eq.Eq -> ieq_expr t1 t2 && ieq_bndr b1 b2
                | _     -> false)
     | (OWMu(w1)      , OWMu(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
@@ -433,15 +398,14 @@ let {eq_expr; eq_bndr } =
          then false
          else (let (o1,t1,b1) = !(w1.valu) in
                let (o2,t2,b2) = !(w2.valu) in
-               eq_expr o1 o2 && eq_expr t1 t2
-               && eq_bndr O b1 b2)
+               ieq_expr o1 o2 && ieq_expr t1 t2 && ieq_bndr b1 b2)
     | (OWNu(w1)      , OWNu(w2)      ) ->
        !(w1.valu) == !(w2.valu) ||
          if strict || (!(w1.vars) = [] && !(w2.vars) = [])
          then false
          else (let (o1,t1,b1) = !(w1.valu) in
                let (o2,t2,b2) = !(w2.valu) in
-               eq_expr o1 o2 && eq_expr t1 t2 && eq_bndr O b1 b2)
+               ieq_expr o1 o2 && ieq_expr t1 t2 && ieq_bndr b1 b2)
     | (OSch(i1,o1,w1), OSch(i2,o2,w2)) ->
        i1 = i2
        && eq_opt_expr o1 o2

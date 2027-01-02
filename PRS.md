@@ -213,6 +213,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 205 | [#265](https://github.com/craff/pml/pull/265) | 👀 look first | Dialogues, raccourcis, et une question avant de quitter | `lib/space` (#264) | +109 −30 |
 | 206 | [#266](https://github.com/craff/pml/pull/266) | 👀 look first | Les sphères de Dandelin : animation et preuve | `lib/dialog` (#265) | +276 −19 |
 | 207 | [#267](https://github.com/craff/pml/pull/267) | ✅ merge | Un curseur, le défilement avec la molette, et une liste | `lib/dandelin` (#266) | +168 −7 |
+| 208 | [#269](https://github.com/craff/pml/pull/269) | ✅ merge | Un fichier est lu sans option, pour changer son tableau en place | `lib/scroll` (#267) | +7 −5 |
+| 209 | [#270](https://github.com/craff/pml/pull/270) | 👀 look first | L'analyse des mises à jour regarde seulement ce qui a changé | `lib/file-copies` (#269) | +14 −10 |
 
 ## Reviews
 
@@ -338,6 +340,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#266** 👀 look first: `examples/dandelin_proof.pml`: the statement (`touches`, `on_section`). `clock` in `lib/app.pml`.
 - **#267** ✅ merge: `lib/scroll.pml`: a slider, a rail and a list.
 - **#268** ✅ merge: `Memo` in `src/kernel/erase.ml`.
+- **#269** ✅ merge: a type for the copies in `lib/file.pml`.
+- **#270** 👀 look first: `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.
 
 ## Branches to delete
 
@@ -365,7 +369,7 @@ git push origin --delete \
   fix/weak-application
 ```
 
-Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `draft/grammars`, `fix/close-copies`, `gc/wait-stats`.
+Without a PR, so not in these commands: `bench/pi-blocks`, `check_sub`, `compiler/special`, `compiler/update-proof`, `debug/float-string`, `draft/grammars`, `fix/close-copies`, `fix/temporal-speed`, `gc/wait-stats`.
 
 ## Local branches
 

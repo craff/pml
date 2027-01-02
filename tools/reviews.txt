@@ -133,3 +133,5 @@
 266 | look | `examples/dandelin_proof.pml`: the statement (`touches`, `on_section`). `clock` in `lib/app.pml`.
 267 | ok | `lib/scroll.pml`: a slider, a rail and a list.
 268 | ok | `Memo` in `src/kernel/erase.ml`.
+269 | ok | a type for the copies in `lib/file.pml`.
+270 | look | `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.

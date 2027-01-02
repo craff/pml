@@ -214,3 +214,6 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] The spheres of Dandelin, with the proof, and a clock for the programs with a window (#266).
 - [ ] Transparent solids, and texts in a scene (the names of the points). A figure with integers that satisfies the hypotheses of `dandelin`.
 - [x] Slider, scrolling, wheel and list (#267). A touchpad sends many small moves: each one counts as a step of the wheel, which is too fast.
+- [x] PMLSurf: the language of the scenes, its proof (`text_law`, `file_law`), curves, points, segments, axes, time, and the interface.
+- [ ] PMLSurf: to save the scene (a program with a window has no effect yet), colors and sizes changed without the text, transparency.
+- [ ] PMLSurf takes 4 minutes to compile, and 2.6 GB to check: 75 s for the updates, and an interface that is unfolded by the checker.

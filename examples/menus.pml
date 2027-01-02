@@ -33,7 +33,7 @@ val page_of : document ⇒ control⟨pages,action⟩ = fun d {
   either (d.page =? 0u64) (slider 100u64 d.number change)
     (either (d.page =? 1u64) (field 60u64 d.text write_text) (label (concat ("The number is " :: decimal d.number :: ", and the text is " :: d.text :: [])))) }
 val program : app⟨document,action⟩ =
-  { start = { page = 0u64, number = 30u64, text = "hello", leaves = false }, step = act, finished = fun d { d.leaves }, clock = no_clock, effects = no_effects
+  { start = { page = 0u64, number = 30u64, text = "hello", leaves = false }, step = act, ending = { finished = fun d { d.leaves }, asked = fun _ { [] } }, clock = no_clock, effects = no_effects
   , view = fun d { with_menus menus (margin 12u64 (above (tab_bar ("Number" :: "Text" :: "Both" :: []) d.page show_page) (page_of d))) } }
 val main : {} =
   try fail { run_app program "Menus" 380u64 200u64 fail } with e { print_str (error_name e); print "\n" }

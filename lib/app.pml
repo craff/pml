@@ -30,9 +30,12 @@ val no_clock : ∀d m, clock⟨d,m⟩ = { running = fun _ { false }, tick = fun 
 // and gives the messages that say what happened. So [step] has no effect, and the proofs are about all that the document becomes.
 type effects⟨d,m⟩ = { wanted : d ⇒ bool ; perform : d ⇒ꜝ list⟨m⟩ }
 val no_effects : ∀d m, effects⟨d,m⟩ = { wanted = fun _ { false }, perform = fun _ { [] } }
-// [s] is what the objects of the window remember. The view is computed from the document only. The program ends when the document is
-// [finished], or when the window is closed.
-type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; finished : d ⇒ bool ; clock : clock⟨d,m⟩
+// The program ends when the document is [finished]. When the user closes the window, [asked] gives messages, for example to ask a question if the
+// document is not saved: the program only ends at once if there are none.
+type ending⟨d,m⟩ = { finished : d ⇒ bool ; asked : d ⇒ list⟨m⟩ }
+val when_closed : ∀d m, ending⟨d,m⟩ = { finished = fun _ { false }, asked = fun _ { [] } }
+// [s] is what the objects of the window remember. The view is computed from the document only.
+type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step : m ⇒ d ⇒ d ; ending : ending⟨d,m⟩ ; clock : clock⟨d,m⟩
                  ; effects : effects⟨d,m⟩ }
 
 // [late] says if the window does not show the last document.
@@ -54,40 +57,44 @@ val react_to : ∀d s m, theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) 
     Draw    → resized x x.width x.height true
     Key[_] → act {} | Move[_] → act {} | Press[_] → act {} | Release[_] → act {} | Close → x | Other → x } }
 
+// The document after these messages.
+val told : ∀d s m, (m ⇒ d ⇒ d) ⇒ list⟨m⟩ ⇒ shown⟨d,s⟩ ⇒ shown⟨d,s⟩ = fun step l x {
+  { document = fold_left (fun d m { step m d }) x.document l, state = x.state, width = x.width, height = x.height, late = true, date = x.date } }
 val after_effects : ∀d s m, effects⟨d,m⟩ ⇒ (m ⇒ d ⇒ d) ⇒ shown⟨d,s⟩ ⇒ꜝ shown⟨d,s⟩ = fun e step x {
   if e.wanted x.document {
-    let l = e.perform x.document;
-    { document = fold_left (fun d m { step m d }) x.document l, state = x.state, width = x.width, height = x.height, late = true, date = x.date }
+    let l = e.perform x.document; told step l x
   } else { x } }
 
 val is_close : event ⇒ bool = fun e {
   case e { Close → true | Size[_] → false | Draw → false | Key[_] → false | Move[_] → false | Press[_] → false | Release[_] → false | Other → false } }
-val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ (d ⇒ bool) ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun k c t view step finished clock effects i w x fail {
+val if_closed : ∀d m, event ⇒ (d ⇒ list⟨m⟩) ⇒ d ⇒ list⟨m⟩ = fun e f d { if is_close e { f d } else { [] } }
+val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun k c t view step ending clock effects i w x fail {
     case k {
       0u64     → i.out
       k + 1u64 →
         // the other events that are there come before the next picture
-        if finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
+        if ending.finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
           let l = all_on c (drawings t (view x.document) x.state x.width x.height);
           let r = show_picture i w (draw_all l x.width x.height) fail;
-          events k c t view step finished clock effects r.input r.window (resized x x.width x.height false) fail
+          events k c t view step ending clock effects r.input r.window (resized x x.width x.height false) fail
         } else {
           let running = clock.running x.document; let time = now {};
           let h = if running { wait_event i w (x.date + 33u64) fail } else { { input = i, late = false } };
           if h.late {
             let time = now {}; let past = smallest 100u64 (time - x.date);
             let document = fold_left (fun d m { step m d }) x.document (clock.tick past);
-            events k c t view step finished clock effects h.input w
+            events k c t view step ending clock effects h.input w
               { document = document, state = x.state, width = x.width, height = x.height, late = true, date = time } fail
           } else {
             let r = next_event h.input w fail;
-            if is_close r.event { r.input.out }
+            let asked = if_closed r.event ending.asked x.document;
+            if is_close r.event && not (some_message asked) { r.input.out }
             else {
-              let y = after_effects effects step (react_to t view step r.event x);
+              let y = if some_message asked { told step asked x } else { react_to t view step r.event x }; let y = after_effects effects step y;
               // the clock starts when the document begins to run
               let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
-              events k c t view step finished clock effects r.input r.window y fail } } } } } }
+              events k c t view step ending clock effects r.input r.window y fail } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
@@ -95,7 +102,7 @@ val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
       let r = open_window out p title w h fail;
-      events (sized 18446744073709551615u64) c t a.view a.step a.finished a.clock a.effects r.input r.window
+      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects r.input r.window
         (after_effects a.effects a.step { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false, date = now {} }) fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

@@ -51,8 +51,13 @@ the examples of the book.
 ```bash
 make bin
 make tests     # optionally check the library, the examples and the tests.
-make install   # optionally install the program and its library.
+sudo make install   # optionally install the program and its library.
 ```
+
+The installation only copies files: it needs neither Opam nor dune, and `make bin lib` must be run before. The
+files go in `/usr/local/bin` and `/usr/local/lib/pml`; `make install PREFIX=$HOME/.local` chooses another directory,
+and `make uninstall` with the same `PREFIX` removes them. Then `include lib.list` works in any directory. The
+variable `PML_PATH` gives other directories that contain a `lib`, before this one.
 
 A program can be compiled to an executable with `pml -c main.pml -o main.exe`
 (or `-o main.ll` to see the LLVM code). This requires LLVM, version 16 or more, on

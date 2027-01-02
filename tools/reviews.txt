@@ -144,3 +144,4 @@
 277 | look | `move_law` and `draw_spans` in `lib/editor.pml`, `react_split` in `lib/split.pml`.
 278 | look | `writes` in `lib/control.pml`, `use_shortcut` in `lib/app.pml`, `undo_law` in `lib/edit.pml`.
 279 | look | `shine` in `lib/scene.pml`, and the layers in `lib/card.h`.
+280 | look | `fixpoint` in `src/compiler/compile.ml`: it goes down instead of up.

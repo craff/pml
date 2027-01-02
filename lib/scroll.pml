@@ -87,7 +87,7 @@ val scrollable_to : ∀u m, uint64 ⇒ (theme ⇒ u ⇒ option⟨part_of_height�
       let pass = fun e {
         let q = follow (rail_box b) e s.one.held (fun p { value_on more b.top b.height p.y });
         let r = c.react t (inner t b s) (case e {
-          Press[p]   → if inside p.place { e } else { Other }
+          Press[p]   → if inside p.place { e } else { Press[{ place = nowhere, button = p.button }] }
           Release[p] → if inside p.place { e } else { Release[{ place = nowhere, button = p.button }] }
           Move[p]    → if inside p { e } else { Move[nowhere] }
           Key[_] → e | Draw → e | Size[_] → e | Close → e | Paste[_] → e | Other → e }) s.two;

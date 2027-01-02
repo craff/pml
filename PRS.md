@@ -228,6 +228,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 220 | [#293](https://github.com/craff/pml/pull/293) | ✅ merge | Les fonctions usuelles dans les shaders | `lib/shader-branch` (#292) | +22 −4 |
 | 221 | [#294](https://github.com/craff/pml/pull/294) | 👀 look first | La forme du curseur de la souris | `lib/shader-functions` (#293) | +340 −39 |
 | 222 | [#295](https://github.com/craff/pml/pull/295) | 👀 look first | La carte dessine directement dans la fenêtre | `lib/cursor` (#294) | +400 −74 |
+| 223 | [#296](https://github.com/craff/pml/pull/296) | ✅ merge | F9 sauve l'image, au format PNG | `lib/card-window` (#295) | +106 −12 |
 
 ## Reviews
 
@@ -369,6 +370,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#293** ✅ merge: fonctions dans les shaders, processeur = carte
 - **#294** 👀 look first: curseur : x11.pml et wayland.pml
 - **#295** 👀 look first: card.h et repaint.pml, essai sur une vraie carte
+- **#296** ✅ merge: F9 et PNG
 
 ## Branches to delete
 

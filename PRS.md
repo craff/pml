@@ -215,6 +215,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 207 | [#267](https://github.com/craff/pml/pull/267) | ✅ merge | Un curseur, le défilement avec la molette, et une liste | `lib/dandelin` (#266) | +168 −7 |
 | 208 | [#269](https://github.com/craff/pml/pull/269) | ✅ merge | Un fichier est lu sans option, pour changer son tableau en place | `lib/scroll` (#267) | +7 −5 |
 | 209 | [#270](https://github.com/craff/pml/pull/270) | 👀 look first | L'analyse des mises à jour regarde seulement ce qui a changé | `lib/file-copies` (#269) | +14 −10 |
+| 210 | [#271](https://github.com/craff/pml/pull/271) | 👀 look first | Effets d'un programme à fenêtre, et un dialogue de fichier | `compiler/temporal-speed` (#270) | +238 −14 |
+| 211 | [#272](https://github.com/craff/pml/pull/272) | 👀 look first | compiler: the analyses are faster | `lib/effects` (#271) | +218 −129 |
 
 ## Reviews
 
@@ -342,6 +344,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#268** ✅ merge: `Memo` in `src/kernel/erase.ml`.
 - **#269** ✅ merge: a type for the copies in `lib/file.pml`.
 - **#270** 👀 look first: `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.
+- **#271** 👀 look first: `effects` in `lib/app.pml`, and `saved_law` in `examples/files.pml`.
+- **#272** 👀 look first: `useful` in `src/compiler/temporal.ml`: the points that are not analysed any more. The code of PMLSurf is the same before and after.
 
 ## Branches to delete
 

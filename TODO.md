@@ -113,7 +113,7 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
 - [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.
 - [x] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`), with loops with several variables in the shaders (#258). To compare with the article of the author.
-- [ ] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.
+- [x] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.
 - [x] Scenes drawn by the card, with GLSL (#263). Solids of degree 1 and 2, with light, shadows and mirrors (#264).
 - [ ] The surfaces of a larger degree in the same scenes (`first_zero` of PMLSurf), with a shadow map if the exact shadows are too slow.
 - [ ] A shader on the processor allocates each number and calls a closure for each operation: 100 times slower than Mesa.
@@ -215,5 +215,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] Transparent solids, and texts in a scene (the names of the points). A figure with integers that satisfies the hypotheses of `dandelin`.
 - [x] Slider, scrolling, wheel and list (#267). A touchpad sends many small moves: each one counts as a step of the wheel, which is too fast.
 - [x] PMLSurf: the language of the scenes, its proof (`text_law`, `file_law`), curves, points, segments, axes, time, and the interface.
-- [ ] PMLSurf: to save the scene (a program with a window has no effect yet), colors and sizes changed without the text, transparency.
-- [ ] PMLSurf takes 4 minutes to compile, and 2.6 GB to check: 75 s for the updates, and an interface that is unfolded by the checker.
+- [x] PMLSurf: to read and write the scene, and to change the colors without the text; a perspective, and points and segments with a size in pixels (#271).
+- [ ] PMLSurf: sizes changed without the text, transparency, antialiasing of the thin lines, and a question before a file is overwritten.
+- [x] The analyses of the compiler (#272): PML took 195 s for PMLSurf, and takes 49 s. The code is the same.
+- [ ] PMLSurf still takes about 90 s to compile, half of it for LLVM. What was measured: the copies of the recursive functions are 20 % of the code but only 6 s,
+      and they make some programs twice as fast, so they stay. What remains: fewer mixed representations (a read of such a field is 90 lines of LLVM),
+      and a program that is compiled again only where it changes.

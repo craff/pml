@@ -136,3 +136,4 @@
 269 | ok | a type for the copies in `lib/file.pml`.
 270 | look | `recent` and `give` in `src/compiler/temporal.ml`: why the result is the same.
 271 | look | `effects` in `lib/app.pml`, and `saved_law` in `examples/files.pml`.
+272 | look | `useful` in `src/compiler/temporal.ml`: the points that are not analysed any more. The code of PMLSurf is the same before and after.

@@ -300,6 +300,7 @@ let load_file : string -> unit = fun fn ->
     let (deps:string list) = input_value ch in
     check_deps deps cfn ch;
     close_in ch;
+    let deps = List.map find_file deps in
     begin
       match !parents with
       | [] -> ()

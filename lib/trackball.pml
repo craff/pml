@@ -68,11 +68,13 @@ val marked_ball : shader⟨marks⟩ = fun o u x y {
        (o.mul light (color (n 0.15f32) (n 0.7f32) (n 0.25f32) (n 0.62f32) (n 0.96f32)))
        (o.mul light (color (n 0.15f32) (n 0.15f32) (n 0.9f32) (n 0.85f32) (n 1f32)))) }) }) }) }) }) }) }
 
+val ball_brush : brush⟨marks⟩ = new_brush marked_ball marks_layout 0u64
+
 // The biggest square in the middle of [b].
 val middle_square : box ⇒ box = fun b {
   let n = smallest b.width b.height; { left = middle_of b.left b.width n, top = middle_of b.top b.height n, width = n, height = n } }
 val ball_picture : ∀m, uint64 ⇒ frame ⇒ control⟨{},m⟩ = fun n f {
-  let ball : object⟨{}⟩ = { shape = marked_ball, layout = marks_layout, values = { right = f.right, up = f.up, near = f.near }, clear = 0u64, click = None };
+  let ball : object⟨{}⟩ = { brush = ball_brush, values = { right = f.right, up = f.up, near = f.near }, click = None };
   { start = {}, writes = no_writes, width = fun _ _ { rigid n }, height = fun _ _ _ { rigid n }
   , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = middle_square b, grain = 1u64, smooth = true, scene = ball :: [] }] :: [] }
   , react = fun _ _ _ s { nothing s } } }

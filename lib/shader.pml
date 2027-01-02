@@ -137,14 +137,21 @@ val text_ops : ops⟨gen,gen,gen⟩ =
   , share = share_text, loop = loop_text
   , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")", clear = apply2 "opacity(" ", " ")", behind = constant "behind" }
 
-// A program in GLSL for one object: one triangle covers the picture, and the shader gives the color of each point. The program of the
+// A program in GLSL for one object: one triangle covers the picture, or two triangles cover each square of [grid] where [tiles] is not zero, and the shader gives the color of each point. The program of the
 // system adds the first line, with the version. The first line of the picture is the one at the top, and a pixel is blue, green, red
 // and 1, as in lib/picture.pml. When [is_layered], [before] is what is seen in the layers in front of this one, and [behind] the depth of the
 // last one.
 val close vertex_text : str =
 "out vec2 p;
+uniform vec2 grid;
+uniform sampler2D tiles;
 void main() {
   vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+  if (grid.x > 0.0) {
+    int n = int(ceil(grid.x)); ivec2 t = ivec2(gl_InstanceID % n, gl_InstanceID / n);
+    vec2 c = vec2(float(gl_VertexID == 1 || gl_VertexID == 2 || gl_VertexID == 4), float(gl_VertexID == 2 || gl_VertexID == 4 || gl_VertexID == 5));
+    q = texelFetch(tiles, t, 0).r == 0.0 ? vec2(-2.0) : min((vec2(t) + c) / grid, 1.0) * 2.0 - 1.0;
+  }
   p = vec2(q.x, -q.y); gl_Position = vec4(q, 0.0, 1.0);
 }
 "

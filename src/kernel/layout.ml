@@ -182,7 +182,8 @@ let check : t -> (Flow.t * Flow.t) list -> unit = fun t uses ->
     | (Flow.Con(_,c) , Flow.Cas _   ) -> test u c (M.find c t.constrs)
     | _                               -> ()
   in
-  List.iter fn uses
+  (* a use which is not in the graph is reported by [Flow.check_uses] *)
+  List.iter (fun u -> try fn u with Not_found -> ()) uses
 
 let log : t -> unit = fun t ->
   let open Flow in

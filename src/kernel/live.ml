@@ -17,7 +17,7 @@ let eval : term -> e_valu = fun t ->
   Flow.record eval (Erase.term_erasure t)
 
 (** Values are duplicated when files are loaded, but not their position. *)
-let value_id : value -> Flow_abs.def = fun d ->
+let value_id : value -> Flow_data.def = fun d ->
   (d.value_name.elt, Flow.loc d.value_name.pos)
 
 let is_unit = function VReco(_,m) -> A.length m = 0 | _ -> false
@@ -38,7 +38,7 @@ let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
   | _                            -> false
 
 (** Definitions, given by their name and position. *)
-type defs = (Flow_abs.def, unit) Hashtbl.t
+type defs = (Flow_data.def, unit) Hashtbl.t
 
 (** Applications of functions without effects. The effects come from the typing, except
     [print]: we search the functions that may use it, or call another one that may. The edges must be the ones of all the definitions which are found here. *)
@@ -130,7 +130,7 @@ let branches m =
 
 type t =
   { nodes : (Flow.t, unit) Hashtbl.t (** accessible nodes *)
-  ; defs  : (Flow_abs.def, unit) Hashtbl.t (** accessible definitions *)
+  ; defs  : (Flow_data.def, unit) Hashtbl.t (** accessible definitions *)
   ; parts : (Flow.t * string, bool) Hashtbl.t
   (** is this part of the node accessible ? *)
   ; sons  : (Flow.t * string, Flow.t) Hashtbl.t
@@ -365,7 +365,7 @@ let all_links : (Flow.t -> Flow.users) -> t -> (Flow.t * Flow.t) list = fun user
 
 (** To call at the end of a file: test the graphs and the layout with what was
     recorded during the evaluation, and forget it. *)
-let check : Flow_abs.edges -> unit = fun edges ->
+let check : Flow_data.edges -> unit = fun edges ->
   let edges = List.concat_map snd edges in
   List.iter (fun (f,g) -> Flow.(log_flw "%a -> %a" print f print g)) edges;
   if !Flow.check && !roots <> [] then

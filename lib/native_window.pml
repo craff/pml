@@ -17,6 +17,7 @@ include lib.tasks
 include lib.event
 include lib.wire
 include lib.picture
+include lib.pointer
 include lib.unicode
 
 #if windows
@@ -26,6 +27,7 @@ extern "lib/window_windows.h" val c_window_error : ∀x∈native, {} ⇒ꜝ int3
 extern "lib/window_windows.h" val c_window_socket : ∀x∈native, {} ⇒ꜝ socket = "x->client"
 extern "lib/window_windows.h" val c_show : ∀x∈native, ∀s∈str, ∀n w h∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_show(x, s, n, w, h)"
 extern "lib/window_windows.h" val c_copy : ∀x∈native, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_copy(x, s, n)"
+extern "lib/window_windows.h" val c_point : ∀x∈native, ∀k∈uint64, {} ⇒ꜝ int32 = "pml_window_point(x, k)"
 extern "lib/window_windows.h" val c_ask : ∀x∈native, {} ⇒ꜝ uint64 = "pml_window_ask(x)"
 extern "lib/window_windows.h" val c_take : ∀x∈native, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "pml_window_take(x, t, n)"
 // The special keys of this system.
@@ -44,6 +46,7 @@ extern "lib/window_macos.h" val c_window_error : ∀x∈native, {} ⇒ꜝ int32 
 extern "lib/window_macos.h" val c_window_socket : ∀x∈native, {} ⇒ꜝ socket = "x->client"
 extern "lib/window_macos.h" val c_show : ∀x∈native, ∀s∈str, ∀n w h∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_show(x, s, n, w, h)"
 extern "lib/window_macos.h" val c_copy : ∀x∈native, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_copy(x, s, n)"
+extern "lib/window_macos.h" val c_point : ∀x∈native, ∀k∈uint64, {} ⇒ꜝ int32 = "pml_window_point(x, k)"
 extern "lib/window_macos.h" val c_ask : ∀x∈native, {} ⇒ꜝ uint64 = "pml_window_ask(x)"
 extern "lib/window_macos.h" val c_take : ∀x∈native, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "pml_window_take(x, t, n)"
 // The special keys of this system.
@@ -77,6 +80,7 @@ val native_show : input → native_window → picture → fails⟨task_error⟩ 
 
 // Another program may use the clipboard at this time: then nothing is copied.
 val native_copy : native_window → str →ꜝ {} = fun x s { let n = length s; use leq_refl64 n; let _ = c_copy x.native s n {}; {} }
+val native_point : native_window → pointer →ꜝ {} = fun x k { let _ = c_point x.native (pointer_number k) {}; {} }
 val native_ask : native_window →ꜝ event = fun x {
   let n = c_ask x.native {};
   if n =? 0u64 { Other } else { let t = array_make 0u64 (n - 1u64) 0u8; let m = length t; use leq_refl64 m; if m =? n { let r = c_take x.native t m {}; Paste[r.t] } else { Other } } }

@@ -13,6 +13,7 @@ include lib.text
 include lib.utf8
 include lib.event
 include lib.edit
+include lib.pointer
 include lib.drawing
 include lib.control
 include lib.scroll
@@ -166,7 +167,7 @@ val editor : ∀m, uint64 ⇒ (str ⇒ list⟨span⟩) ⇒ str ⇒ (str ⇒ m) �
   , height = fun t _ _ { let n = lines * line_height t + 8u64; { least = n, wish = n, stretch = 1u64 } }
   , draw = fun t b clip x {
       drawn clip Plate[{ box = b, high = t.paper, low = t.paper, border = if x.active { t.accent } else { t.border }, round = 4f32 }]
-      :: app (knob_of_page t b clip last x.top x.rail) (draw_page t (page_box b) (common clip (page_box b)) s (colors s) x) }
+      :: pointed (page_box b) clip Beam :: app (knob_of_page t b clip last x.top x.rail) (draw_page t (page_box b) (common clip (page_box b)) s (colors s) x) }
   , react = fun t b e x {
       let i = page_box b; let c = keep_cursor s x.cursor; let page = seen_lines t i; let h = line_height t; let most = highest page last; let top = at_most most x.top;
       // after a change, the cursor is seen

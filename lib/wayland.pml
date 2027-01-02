@@ -23,6 +23,8 @@ include lib.event
 include lib.wire
 include lib.keyboard
 include lib.picture
+include lib.pointer
+include lib.pointer_file
 
 // The number of bytes that are sent or received, or the opposite of the number of an error. [c_send_with_file] also sends a file with
 // [m] bytes of [t]: the server reads the picture there. [c_keymap] puts in [t] the last file that was received, and [c_give] writes in it.
@@ -67,7 +69,7 @@ val receive_message : input → connection → fails⟨task_error⟩ →ꜝ rece
 
 // The numbers that we give to the objects. The server wants them in the order of their creation: the ones from 11 are for the
 // mouse, the keyboard and the pictures.
-type globals = { compositor : uint64 ; memory : uint64 ; shell : uint64 ; seat : uint64 ; clipboard : uint64 }
+type globals = { compositor : uint64 ; memory : uint64 ; shell : uint64 ; seat : uint64 ; clipboard : uint64 ; shapes : uint64 }
 val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals → fails⟨task_error⟩ →ꜝ { input : input ; globals : globals } =
   fun k i c g fail {
     let r = receive_message i c fail;
@@ -81,7 +83,8 @@ val rec read_globals : ∀o, sized64⟨o⟩ ⇒ input → connection → globals
               if r.object =? 2u64 && r.code =? 0u64 {
                 if str_equal name "wl_compositor" { { g with compositor = n } } else { if str_equal name "wl_shm" { { g with memory = n } } else {
                 if str_equal name "xdg_wm_base" { { g with shell = n } } else { if str_equal name "wl_seat" { { g with seat = n } } else {
-                if str_equal name "wl_data_device_manager" { { g with clipboard = n } } else { g } } } } }
+                if str_equal name "wl_data_device_manager" { { g with clipboard = n } } else {
+                if str_equal name "wp_cursor_shape_manager_v1" { { g with shapes = n } } else { g } } } } } }
               } else { g };
             read_globals k r.input c g fail } } } }
 
@@ -92,11 +95,15 @@ type wayland_keyboard = { text : str ; bits : uint64 ; group : uint64 ; dead : u
 // clipboard.
 type offer = { id : uint64 ; format : str }
 type wayland_clipboard = { device : uint64 ; serial : uint64 ; source : uint64 ; copied : str ; offer : offer ; chosen : offer }
+// The mouse: [serial] is the number of its last arrival in the window, and [pointer] its form. The server knows the forms if [shapes] is not 0: [device] is the
+// object that chooses them. Otherwise the pictures of the files are put in [surface], and [made] are the ones that were read.
+type wayland_pointers = { serial : uint64 ; pointer : pointer ; shapes : uint64 ; device : uint64 ; surface : uint64 ; theme : pointer_theme
+                        ; made : list⟨{ pointer : pointer ; picture : option⟨pointer_picture⟩ }⟩ }
 // [next] is the number of the next picture. [width] and [height] are the last size that the server asked, [place] is the one of the
 // mouse, and [mouse] and [keys] are the numbers of the mouse and of the keyboard, or 0.
 type wayland_window =
   { link : connection ; next : uint64 ; width : uint64 ; height : uint64 ; place : place ; mouse : uint64 ; keys : uint64
-  ; keyboard : wayland_keyboard ; clipboard : wayland_clipboard }
+  ; pointers : wayland_pointers ; keyboard : wayland_keyboard ; clipboard : wayland_clipboard }
 type wayland_opened = { input : input ; window : wayland_window }
 
 // The name of the socket of the server, if there is one.
@@ -114,7 +121,7 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
     Some[c] →
       let i : input = { out = out, rest = "" };
       let i = send i c (concat (message 1u64 1u64 (W[2u64] :: []) :: message 1u64 0u64 (W[3u64] :: []) :: [])) fail;
-      let r = read_globals (sized 1000u64) i c { compositor = 0u64, memory = 0u64, shell = 0u64, seat = 0u64, clipboard = 0u64 } fail; let g = r.globals;
+      let r = read_globals (sized 1000u64) i c { compositor = 0u64, memory = 0u64, shell = 0u64, seat = 0u64, clipboard = 0u64, shapes = 0u64 } fail; let g = r.globals;
       if g.compositor =? 0u64 || g.memory =? 0u64 || g.shell =? 0u64 { wrong r.input.out fail } else {
         let bind = fun n name id { message 2u64 0u64 (W[n] :: text name @ (W[1u64] :: W[id] :: [])) };
         let seat : list⟨str⟩ = if g.seat =? 0u64 { [] } else { bind g.seat "wl_seat" 7u64 :: [] };
@@ -125,9 +132,13 @@ val wayland_open : out → poll ⇒ str ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails�
         // 11 is the one that makes the objects of the clipboard, and 12 the one of our seat
         let has_clipboard = 0u64 < g.clipboard && 0u64 < g.seat;
         let clipboard : str = if has_clipboard { concat (bind g.clipboard "wl_data_device_manager" 11u64 :: message 11u64 1u64 (W[12u64] :: W[7u64] :: []) :: []) } else { "" };
-        let i = send r.input c (concat (surface @ (clipboard :: []))) fail; let no_offer : offer = { id = 0u64, format = "" };
-        { input = i, window = { link = c, next = if has_clipboard { 13u64 } else { 11u64 }, width = w, height = h, place = { x = 0u64, y = 0u64 }, mouse = 0u64, keys = 0u64
-                                , keyboard = { text = "", bits = 0u64, group = 0u64, dead = 0u64 }
+        let next = if has_clipboard { 13u64 } else { 11u64 }; let has_shapes = 0u64 < g.shapes;
+        let shapes : str = if has_shapes { bind g.shapes "wp_cursor_shape_manager_v1" next } else { "" };
+        let pointers : wayland_pointers = { serial = 0u64, pointer = Arrow, shapes = if has_shapes { next } else { 0u64 }, device = 0u64, surface = 0u64
+                                          , theme = chosen_theme default_theme, made = [] };
+        let i = send r.input c (concat (surface @ (clipboard :: shapes :: []))) fail; let no_offer : offer = { id = 0u64, format = "" };
+        { input = i, window = { link = c, next = if has_shapes { next + 1u64 } else { next }, width = w, height = h, place = { x = 0u64, y = 0u64 }, mouse = 0u64, keys = 0u64
+                                , pointers = pointers, keyboard = { text = "", bits = 0u64, group = 0u64, dead = 0u64 }
                                 , clipboard = { device = if has_clipboard { 12u64 } else { 0u64 }, serial = 0u64, source = 0u64, copied = "", offer = no_offer, chosen = no_offer } } } } } }
 
 val rec send_with : ∀o, sized64⟨o⟩ ⇒ input → connection → str → str → fails⟨task_error⟩ →ꜝ input = fun k i c s t fail {
@@ -145,6 +156,37 @@ val wayland_show : input → wayland_window → picture → fails⟨task_error�
     :: message pool 1u64 [] :: message 8u64 1u64 (W[buffer] :: W[0u64] :: W[0u64] :: [])
     :: message 8u64 2u64 (W[0u64] :: W[0u64] :: W[p.width] :: W[p.height] :: []) :: message 8u64 6u64 [] :: [])) fail;
   { input = i, window = { (x : wayland_window) with next = buffer + 1u64 } } }
+
+//// The mouse ///////////////////////////////////////////////////////////////
+
+val shape_of : pointer ⇒ uint64 = fun k { case k { Arrow → 1u64 | Hand → 4u64 | Beam → 9u64 | Grab → 16u64 | Sideways → 26u64 | Upright → 27u64 } }
+type pointer_read = { found : option⟨pointer_picture⟩ ; pointers : wayland_pointers }
+val rec made_before : list⟨{ pointer : pointer ; picture : option⟨pointer_picture⟩ }⟩ ⇒ pointer ⇒ option⟨option⟨pointer_picture⟩⟩ = fun l k {
+  case l { [] → None | m :: l → if pointer_number m.pointer =? pointer_number k { Some[m.picture] } else { made_before l k } } }
+val read_pointer : wayland_pointers ⇒ꜝ pointer_read = fun p {
+  case made_before p.made p.pointer { Some[q] → { found = q, pointers = p } | None →
+    let q = pointer_picture_for p.theme p.pointer; { found = q, pointers = { (p : wayland_pointers) with made = { pointer = p.pointer, picture = q } :: p.made } } } }
+val with_pointers : wayland_window ⇒ wayland_pointers ⇒ uint64 ⇒ wayland_window = fun x p next { { (x : wayland_window) with pointers = p, next = next } }
+// The server forgets the form when the mouse leaves the window.
+val give_pointer : input → wayland_window → fails⟨task_error⟩ →ꜝ wayland_opened = fun i x fail {
+  let p = x.pointers;
+  if p.serial =? 0u64 || x.mouse =? 0u64 { { input = i, window = x } } else {
+  if 0u64 < p.shapes {
+    let is_new = p.device =? 0u64; let device = if is_new { x.next } else { p.device };
+    let i = send i x.link (concat ((if is_new { message p.shapes 1u64 (W[device] :: W[x.mouse] :: []) } else { "" }) :: message device 1u64 (W[p.serial] :: W[shape_of p.pointer] :: []) :: [])) fail;
+    { input = i, window = with_pointers x { (p : wayland_pointers) with device = device } (if is_new { device + 1u64 } else { x.next }) }
+  } else {
+    let r = read_pointer p; let p = r.pointers;
+    case r.found { None → { input = i, window = with_pointers x p x.next } | Some[q] →
+      let is_new = p.surface =? 0u64; let surface = if is_new { x.next } else { p.surface }; let pool = if is_new { surface + 1u64 } else { x.next }; let buffer = pool + 1u64;
+      let i = if is_new { send i x.link (message 4u64 0u64 (W[surface] :: [])) fail } else { i };
+      let i = send_with (sized 1000u64) i x.link (message 5u64 0u64 (W[pool] :: W[length q.bytes] :: [])) q.bytes fail;
+      let i = send i x.link (concat (message pool 0u64 (W[buffer] :: W[0u64] :: W[q.width] :: W[q.height] :: W[4u64 * q.width] :: W[0u64] :: []) :: message pool 1u64 []
+        :: message x.mouse 0u64 (W[p.serial] :: W[surface] :: W[q.x] :: W[q.y] :: []) :: message surface 1u64 (W[buffer] :: W[0u64] :: W[0u64] :: [])
+        :: message surface 2u64 (W[0u64] :: W[0u64] :: W[q.width] :: W[q.height] :: []) :: message surface 6u64 [] :: [])) fail;
+      { input = i, window = with_pointers x { (p : wayland_pointers) with surface = surface } (buffer + 1u64) } } } } }
+val wayland_point : input → wayland_window → pointer → fails⟨task_error⟩ →ꜝ wayland_opened = fun i x k fail {
+  give_pointer i (with_pointers x { (x.pointers : wayland_pointers) with pointer = k } x.next) fail }
 
 type wayland_event = { event : event ; input : input ; window : wayland_window }
 
@@ -257,6 +299,8 @@ val wayland_next : input → wayland_window → fails⟨task_error⟩ →ꜝ way
   let reply = fun i m fail { { event = Other, input = send i x.link m fail, window = x } };
   if o =? 1u64 && code =? 0u64 { wrong i.out fail } else {
   if o =? 6u64 { reply i (message 6u64 3u64 (W[get32 t 0u64] :: [])) fail } else {
+  if 0u64 < o && o =? x.mouse && code =? 0u64 {
+    let r = give_pointer i (with_pointers x { (x.pointers : wayland_pointers) with serial = get32 t 0u64 } x.next) fail; mouse_event r.input r.window code t } else {
   if 0u64 < o && o =? x.mouse { mouse_event i (if code =? 3u64 { with_serial x t } else { x }) code t } else {
   if 0u64 < o && o =? x.keys { keyboard_event i (if code =? 3u64 { with_serial x t } else { x }) code t } else {
   if o =? 7u64 && code =? 0u64 { take_devices i x (get32 t 0u64) fail } else {
@@ -268,4 +312,4 @@ val wayland_next : input → wayland_window → fails⟨task_error⟩ →ꜝ way
   if 0u64 < o && (o =? x.clipboard.device || 4278190080u64 ≤ o) { offer_event i x o code t fail } else {
   if 0u64 < o && o =? x.clipboard.source { source_event i x code fail } else {
   // the server has finished with this picture
-  if 10u64 < o && code =? 0u64 { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } } } } }
+  if 10u64 < o && code =? 0u64 && not (o =? x.pointers.surface) { reply i (message o 0u64 []) fail } else { { event = Other, input = i, window = x } } } } } } } } } } } } } }

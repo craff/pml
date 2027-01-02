@@ -7,6 +7,7 @@ include lib.uint64_proofs
 include lib.float32
 include lib.string
 include lib.event
+include lib.pointer
 include lib.drawing
 include lib.control
 include lib.scroll
@@ -28,7 +29,7 @@ val bar_height : theme ⇒ uint64 = fun t { t.face.line + 10u64 }
 // The texts are drawn on a plate of this color, if there is one.
 val rec draw_cells : theme ⇒ box ⇒ (uint64 ⇒ option⟨both⟨color,color⟩⟩) ⇒ list⟨cell⟩ ⇒ list⟨drawing⟩ = fun t clip color l {
   case l { [] → [] | c :: l →
-    let text = text_in t c.box clip (c.box.left + 10u64) c.text t.ink; let rest = text :: draw_cells t clip color l;
+    let text = text_in t c.box clip (c.box.left + 10u64) c.text t.ink; let rest = pointed c.box clip Hand :: text :: draw_cells t clip color l;
     case color c.number { None → rest | Some[k] → drawn clip Plate[{ box = c.box, high = k.one, low = k.one, border = k.two, round = 4f32 }] :: rest } } }
 
 //// Tabs ////////////////////////////////////////////////////////////////////
@@ -120,7 +121,7 @@ val with_menus : ∀s m, list⟨menu⟨m⟩⟩ ⇒ control⟨s,m⟩ ⇒ control�
         :: draw_cells t clip (fun i { if i + 1u64 =? s.one.opened { Some[{ one = t.chosen, two = t.chosen }] } else { None } }) titles);
       if s.one.opened =? 0u64 { low } else {
         let texts = map line_text (nth_menu l s.one.opened); let p = menu_box t b titles s.one.opened texts;
-        app low (drawn clip Plate[{ box = p, high = t.paper, low = t.paper, border = t.border, round = 4f32 }] :: draw_rows t (lines_box p) clip texts 0u64 (s.one.line - 1u64)) } }
+        app low (pointed (under_bar t b) clip Arrow :: pointed p clip Hand :: drawn clip Plate[{ box = p, high = t.paper, low = t.paper, border = t.border, round = 4f32 }] :: draw_rows t (lines_box p) clip texts 0u64 (s.one.line - 1u64)) } }
   , react = fun t b e s {
       let below = under_bar t b;
       if s.one.opened =? 0u64 {

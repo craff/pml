@@ -142,3 +142,4 @@
 275 | look | `react_menu` and `menu_law` in `lib/menu.pml`.
 276 | ok | `ending` in `lib/app.pml`.
 277 | look | `move_law` and `draw_spans` in `lib/editor.pml`, `react_split` in `lib/split.pml`.
+278 | look | `writes` in `lib/control.pml`, `use_shortcut` in `lib/app.pml`, `undo_law` in `lib/edit.pml`.

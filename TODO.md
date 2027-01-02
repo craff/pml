@@ -108,9 +108,10 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [x] Letters of any size from fonts TrueType (#252), Unicode (#254), keyboards (#255).
 - [x] First objects of an interface, with the proof of the effect of a button (#253), and a field of text (#255).
 - [ ] The other objects of an interface, on the four systems at each step (tabs, menus, a border that moves and a text
-      with colors are done, #275 and #277): trackball, tables, trees, rich text; undo in the texts.
+      with colors are done, #275 and #277): trackball, tables, trees, rich text.
 - [ ] Proved: the objects stay in their parent and do not cover each other; the keys that only move the cursor do not change the text.
-- [ ] Clipboard, repeated keys on Wayland, Tab from a field to the next one, accents on macOS, title and border of the window with GNOME.
+- [x] Clipboard, undo, and Tab from a text to the next one (#278).
+- [ ] Repeated keys on Wayland, accents on macOS, title and border of the window with GNOME.
 - [x] First version of PMLSurf: a polynomial, and its surface that is turned with the mouse.
 - [x] PMLSurf: the isolation of the roots of CamlSurf (`solve.glsl`), with loops with several variables in the shaders (#258). To compare with the article of the author.
 - [x] PMLSurf: a file and an interface to describe the scene, with the proof that they correspond. Points, axes and legends.

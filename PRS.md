@@ -219,6 +219,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 211 | [#272](https://github.com/craff/pml/pull/272) | 👀 look first | compiler: the analyses are faster | `lib/effects` (#271) | +218 −129 |
 | 212 | [#273](https://github.com/craff/pml/pull/273) | ✅ merge | compiler: two structures that LLVM refused | `compiler/analysis-speed` (#272) | +11 −3 |
 | 213 | [#274](https://github.com/craff/pml/pull/274) | 👀 look first | lib: smooth scenes | `fix/freeze` (#273) | +64 −32 |
+| 214 | [#275](https://github.com/craff/pml/pull/275) | 👀 look first | lib: tabs and menus | `lib/smooth` (#274) | +184 −0 |
+| 215 | [#276](https://github.com/craff/pml/pull/276) | ✅ merge | lib: a question when a window is closed | `lib/menu` (#275) | +54 −30 |
 
 ## Reviews
 
@@ -350,6 +352,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#272** 👀 look first: `useful` in `src/compiler/temporal.ml`: the points that are not analysed any more. The code of PMLSurf is the same before and after.
 - **#273** ✅ merge: Two cases in `remove_structures`.
 - **#274** 👀 look first: `put_picture` in `lib/drawing.pml`, and the second buffer in `lib/card.h`.
+- **#275** 👀 look first: `react_menu` and `menu_law` in `lib/menu.pml`.
+- **#276** ✅ merge: `ending` in `lib/app.pml`.
 
 ## Branches to delete
 

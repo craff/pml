@@ -139,3 +139,5 @@
 272 | look | `useful` in `src/compiler/temporal.ml`: the points that are not analysed any more. The code of PMLSurf is the same before and after.
 273 | ok | Two cases in `remove_structures`.
 274 | look | `put_picture` in `lib/drawing.pml`, and the second buffer in `lib/card.h`.
+275 | look | `react_menu` and `menu_law` in `lib/menu.pml`.
+276 | ok | `ending` in `lib/app.pml`.

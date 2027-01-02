@@ -5,7 +5,6 @@
 !tests/mccarthy91.mem
 _build/
 pml.install
-src/config.ml
 */*.merlin
 local/
 book/pml_book.aux

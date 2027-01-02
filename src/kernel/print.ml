@@ -210,12 +210,16 @@ let is_def : type a. a ex loc -> a sugar = fun e ->
   in
   if res <> NoSugar then res else
   let is_expr : any_expr -> a sugar = fun (Expr(s',e')) ->
-    let rec fn : type b. (unit -> bool) -> b ex loc -> b sort -> a sugar =
-      fun test e' s' ->
+    let rec fn : type b. (unit -> bool) -> int -> b ex loc -> b sort -> a sugar =
+      fun test key e' s' ->
       match eq_sort s s' with
-      | Eq.Eq  -> if feq_expr.eq e e' && test () then Def e' else NoSugar
+      | Eq.Eq  ->
+         (* [e'] is a definition applied to unknown arguments. With [def id⟨x⟩ = x], this is only [?x], which
+            can be equal to any [e]: [e] would be printed [id⟨e⟩], then [id⟨id⟨e⟩⟩] and so on. *)
+         let is_uvar = match (Norm.whnf e').elt with UVar _ -> true | _ -> false in
+         if not is_uvar && feq_expr.eq e e' && test () then Def e' else NoSugar
       | Eq.NEq -> match s' with
-                  | F(sa,s') -> let u = { uvar_key = -1
+                  | F(sa,s') -> let u = { uvar_key = key
                                         ; uvar_val = ref (Unset [])
                                         ; uvar_pur = ref false} in
                                 let v = Pos.none (UVar(sa, u)) in
@@ -225,10 +229,10 @@ let is_def : type a. a ex loc -> a sugar = fun e ->
                                   | _       -> true
                                 in
                                 let test () = is_set () && test () in
-                                fn test e' s'
+                                fn test (key-1) e' s'
                   | _        -> NoSugar
     in
-    fn (fun _ -> true) (Pos.none (HDef(s',e'))) s'
+    fn (fun _ -> true) (-1) (Pos.none (HDef(s',e'))) s'
   in
   Env.SMap.fold (fun k e acc ->
       match acc with NoSugar -> is_expr e | _ -> acc)

@@ -31,6 +31,9 @@ let candidate_pred : positives -> ordi -> ordi list = fun pos o ->
 let rec oadd : ordi -> int -> ordi =
   fun o n -> if n <= 0 then o else oadd (Pos.none (Succ(o))) (n-1)
 
+let is_uvar : ordi -> bool = fun o ->
+  match (Norm.whnf o).elt with UVar(_) -> true | _ -> false
+
 (** leq_i_ordi o1 i o2 tests if
     S^i o1 <= o2 when i >= 0
     and
@@ -55,12 +58,23 @@ let rec leq_i_ordi : positives -> ordi -> int -> ordi -> bool =
     | (OWNu{valu={contents = (o,_,_)}}, _)
     | (OSch(_,Some o,_), _)-> let i = if is_pos pos o then i-1 else i in
                               leq_i_ordi pos o i o2
+    (* when both sizes are unknown, no hypothesis is better than another one: take the smallest size *)
+    | (UVar(_) , UVar(_) )
+         when i > 0 && eq_expr ~strict:false (oadd o1 i) o2
+                           -> true
     | (_       , _       ) ->
        List.exists
          (UTimed.pure_test
             (fun (o,oo) -> eq_expr ~strict:false o o2
                            && leq_i_ordi pos o1 (i-1) oo))
          pos
+       (* an unknown [o1] can be below any positive size that is small enough *)
+       || (i > 0 && is_uvar o1
+           && List.exists
+                (UTimed.pure_test
+                   (fun (o,oo) -> leq_i_ordi pos o (i-1) o2
+                                  && leq_i_ordi pos o1 0 oo))
+                pos)
        || (i < 0 && eq_expr ~strict:false o1 (oadd o2 (-i)))
        || (i > 0 && eq_expr ~strict:false (oadd o1 i) o2)
 

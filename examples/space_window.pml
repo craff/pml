@@ -68,7 +68,7 @@ val program : app⟨document,action⟩ =
         let ratio = if h =? 0u64 { 1f32 } else { f32_of_u64 w /ᶠ₃₂ f32_of_u64 h };
         space_scene v.quality (turn_around (xyz 0f32 0.6f32 0f32) 5.5f32 v.turn v.tilt 0.45f32 ratio) };
       let grain : pos64 = if v.coarse && v.moving { 4u64 } else { 1u64 };
-      let c = margin 12u64 (above (draggable (fun x y { Change[Turn[{ x = x, y = y }]] }) Change[Stop] (canvas_for grain 240u64 180u64 scene))
+      let c = margin 12u64 (above (draggable (fun x y { Change[Turn[{ x = x, y = y }]] }) Change[Stop] (canvas_for { grain = grain, smooth = false } 240u64 180u64 scene))
         (beside (shadows_box v) (beside (mirrors_box v) (beside (coarse_box v) (beside space_beside quit_button)))));
       with_dialog d.asked quit_question (on_keys (fun k { if is_escape k { Ask :: [] } else { [] } }) c) } }
 val main : {} =

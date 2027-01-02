@@ -173,11 +173,13 @@ val margin : ∀s m, uint64 ⇒ control⟨s,m⟩ ⇒ control⟨s,m⟩ = fun n c 
 
 // A scene takes all the place that is left. A click gives the message of the object that is seen.
 // It is computed once for each square of [grain] pixels: more than 1 gives a picture at once while something moves.
+// If the card draws it, the grain is 1, and the lines are smooth if the quality asks for it.
 // The scene is given for a number of pixels, as it may depend on the form of the box.
-val canvas_for : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ uint64 ⇒ scene⟨m⟩) ⇒ control⟨{},m⟩ = fun grain w h f {
+type quality = { grain : pos64 ; smooth : bool }
+val canvas_for : ∀m, quality ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ uint64 ⇒ scene⟨m⟩) ⇒ control⟨{},m⟩ = fun q w h f {
   { start = {}
   , width = fun _ _ { { least = w, wish = w, stretch = 1000u64 } }, height = fun _ _ _ { { least = h, wish = h, stretch = 1000u64 } }
-  , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = b, grain = grain, scene = map_scene (fun _ { {} }) (f b.width b.height) }] :: [] }
+  , draw = fun _ b clip _ { drawn (common clip b) Scene[{ box = b, grain = q.grain, smooth = q.smooth, scene = map_scene (fun _ { {} }) (f b.width b.height) }] :: [] }
   , react = fun _ b e s {
       case e {
         Press[p] →
@@ -187,7 +189,7 @@ val canvas_for : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ (uint64 ⇒ uint64 ⇒ sc
           } else { nothing s }
         Move[_] → nothing s | Release[_] → nothing s
         Key[_] → nothing s | Draw → nothing s | Size[_] → nothing s | Close → nothing s | Other → nothing s } } } }
-val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l { canvas_for grain w h (fun _ _ { l }) }
+val canvas : ∀m, pos64 ⇒ uint64 ⇒ uint64 ⇒ scene⟨m⟩ ⇒ control⟨{},m⟩ = fun grain w h l { canvas_for { grain = grain, smooth = false } w h (fun _ _ { l }) }
 
 //// Dragging ////////////////////////////////////////////////////////////////
 

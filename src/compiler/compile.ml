@@ -140,6 +140,8 @@ type callee =
 type call =
   { fn    : callee
   ; args  : op list
+  ; raws  : op list        (** arguments that are raw integers *)
+  ; raw   : bool           (** is the result a raw integer ? *)
   ; alloc : [ `Yes | `No | `Fun of string ]
   (** may this call allocate ? If it depends on a function, we give its name *) }
 
@@ -197,7 +199,7 @@ type code =
   | Tail   of call
   | Yield  of op                               (** result of a [Join] *)
   | Seq    of instr * code
-  | Join   of string * code * code
+  | Join   of string * bool * code * code      (** is the variable a raw integer ? *)
   | If     of (test * code) list * code      (** last: if all the tests are false *)
   | Switch of tag * op * (int * code) list
   (** the last one is the default case *)
@@ -207,6 +209,8 @@ type code =
 type low_fun =
   { name   : string
   ; params : string list
+  ; raws   : string list (** parameters that are raw integers *)
+  ; raw    : bool        (** is the result a raw integer ? *)
   ; env    : bool        (** is the closure an argument ? *)
   ; where  : string      (** comment *)
   ; code   : code
@@ -252,7 +256,7 @@ let allocating : low_fun list -> string -> bool = fun funs ->
         | Call(_,c) -> call c
         | _         -> false) || code c
     | Tail c      -> call c
-    | Join(_,c,d) -> code c || code d
+    | Join(_,_,c,d) -> code c || code d
     | If _ | Switch _ -> List.exists code (branches c)
     | Ret _ | Yield _ | Abort _ | Throw _ -> false
   in
@@ -269,12 +273,12 @@ let allocating : low_fun list -> string -> bool = fun funs ->
 (** Is a variable used by the code ? *)
 let uses : string -> code -> bool = fun x c ->
   let op o = o = Loc x in
-  let call c = List.exists op c.args in
+  let call (c : call) = List.exists op (c.args @ c.raws) in
   let rec code c = match c with
     | Ret o | Yield o -> op o
     | Tail c          -> call c
     | Seq(i,c)        -> instr i || code c
-    | Join(_,c,d)     -> code c || code d
+    | Join(_,_,c,d)     -> code c || code d
     | If _ | Switch _ -> List.exists op (tested c) || List.exists code (branches c)
     | Abort _         -> false
     | Throw(k,o)      -> k = x || op o
@@ -316,15 +320,15 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
      let rec push c = match c with
        | Seq(j,c) when free && not (uses x (Seq(j, Abort ""))) ->
           Option.map (fun c -> Seq(j,c)) (push c)
-       | Join(y,c,d) when free && not (uses x c) ->
-          Option.map (fun d -> Join(y,c,d)) (push d)
+       | Join(y,r,c,d) when free && not (uses x c) ->
+          Option.map (fun d -> Join(y,r,c,d)) (push d)
        | Seq((Load(_,o,_) | Dyn(_,o,_) | Arg(_,o) | Move(_,o) | Unbox(_,o,_)
               | Dyn_raw(_,o,_) | Arg_raw(_,o)) as j, c)
             when o <> Loc x -> Option.map (fun c -> Seq(j,c)) (push c)
        | Seq(Call(_,cl) as j, c)
-            when not (may_alloc allocates cl) && not (List.mem (Loc x) cl.args) ->
+            when not (may_alloc allocates cl) && not (List.mem (Loc x) (cl.args @ cl.raws)) ->
           Option.map (fun c -> Seq(j,c)) (push c)
-       | Join(y,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,c,d)) (push c)
+       | Join(y,r,c,d) when not (uses x d) -> Option.map (fun c -> Join(y,r,c,d)) (push c)
        | If _ | Switch _ when not (List.mem (Loc x) (tested c))
                            && not (List.for_all (uses x) (branches c)) ->
           let fn c =
@@ -336,7 +340,7 @@ let rec sink : (string -> bool) -> code -> code = fun allocates c ->
      in
      (match push c with Some c -> c | None -> Seq(i,c))
   | Seq(i,c)    -> Seq(i, sink c)
-  | Join(x,c,d) -> Join(x, sink c, sink d)
+  | Join(x,r,c,d) -> Join(x, r, sink c, sink d)
   | If _ | Switch _ -> map_branches sink c
   | Ret _ | Tail _ | Yield _ | Abort _ | Throw _ -> c
 
@@ -400,18 +404,18 @@ define internal ptr addrspace(1) @here(ptr addrspace(1) %v) alwaysinline #1 {
   ret ptr addrspace(1) %r
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_delim(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
   %f = load ptr, ptr addrspace(1) %env
   %here = call ptr @llvm.frameaddress.p0(i32 0)
   %old = call ptr @pml_enter(ptr %here) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %env, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
   call void @pml_leave(ptr %old) #1
   ret { ptr, ptr addrspace(1) } %r
 }
 
 ; [pml_capture] returns once with the continuation, and then without it each time it is
 ; used. The closure is not in the frame, because the continuation would keep it.
-define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_save(ptr %hp, ptr addrspace(1) %env, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %env) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_capture(ptr %hp)
@@ -424,7 +428,7 @@ first:
   %env1 = call ptr addrspace(1) @val(ptr %e1) #1
   %k1 = call ptr addrspace(1) @val(ptr %k) #1
   %f = load ptr, ptr addrspace(1) %env1
-  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
+  %r = musttail call { ptr, ptr addrspace(1) } %f(ptr %hp1, ptr addrspace(1) %k1, ptr addrspace(1) %env1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
   ret { ptr, ptr addrspace(1) } %r
 resume:
   %v = call ptr @pml_restored() #1
@@ -434,7 +438,7 @@ resume:
   ret { ptr, ptr addrspace(1) } %r1
 }
 
-define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1)) noinline #0 gc "statepoint-example" {
+define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(1) %v, ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), double, double, double, double) noinline #0 gc "statepoint-example" {
   %e = call ptr @raw(ptr addrspace(1) %v) #1
   call void @pml_set_root(ptr %e) #1
   %c = call { ptr, ptr } @pml_wait(ptr %hp)
@@ -449,7 +453,7 @@ define internal { ptr, ptr addrspace(1) } @pml_wait_task(ptr %hp, ptr addrspace(
 ; A task, computed by another thread.
 define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example" {
   %v1 = call ptr addrspace(1) @val(ptr %v) #1
-  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef)
+  %r = call { ptr, ptr addrspace(1) } %f(ptr %hp, ptr addrspace(1) null, ptr addrspace(1) %v1, ptr addrspace(1) undef, ptr addrspace(1) undef, ptr addrspace(1) undef, double undef, double undef, double undef, double undef)
   %hp1 = extractvalue { ptr, ptr addrspace(1) } %r, 0
   ret ptr %hp1
 }
@@ -459,6 +463,19 @@ define ptr @pml_run(ptr %hp, ptr %f, ptr %v) noinline #0 gc "statepoint-example"
     what LLVM needs for [musttail]. The other arguments are written in an array, and read
     at the beginning of the function. *)
 let in_registers = 5
+
+(** The raw integers are in the registers of floating point numbers, that are always free.
+    The other ones are in blocks. *)
+let raw_registers = 4
+
+let split_raws raw l =
+  let fn (l1,l2) x =
+    if raw x && List.length l1 < raw_registers then (x::l1,l2) else (l1,x::l2) in
+  let (l1, l2) = List.fold_left fn ([],[]) l in
+  (List.rev l1, List.rev l2)
+
+let with_raws l raws =
+  l @ raws @ List.init (raw_registers - List.length raws) (fun _ -> "double undef")
 
 let split_args l =
   assert (List.length l <= 1024);          (* MAX_ARGS in runtime.c *)
@@ -479,7 +496,7 @@ let pass_args b values =
   List.map (fun v -> gc ^ " " ^ v) (l1 @ missing)
 
 (** The parameters with their types. The function prints the beginning of the body. *)
-let get_args b names =
+let get_args b names raws =
   let (l1, l2) = split_args names in
   let fn (i,x) =
     let p = arg_slot b i in
@@ -487,9 +504,17 @@ let get_args b names =
   in
   let missing = List.init (in_registers - List.length l1) (fun _ -> "") in
   let l1 = List.map (fun x -> " %" ^ x) l1 @ missing in
-  (List.map (fun x -> gc ^ x) l1, fun () -> List.iter fn l2)
+  let real x = Printf.bprintf b "  %%%s = bitcast double %%%s.d to i64\n" x x in
+  let missing = List.init (raw_registers - List.length raws) (fun _ -> "double") in
+  (List.map (fun x -> gc ^ x) l1 @ List.map (Printf.sprintf "double %%%s.d") raws @ missing,
+   fun () -> List.iter fn l2; List.iter real raws)
 
-type join = { label : string; mutable from : (string * string * string) list }
+(** Type of the result of a function: with the allocation pointer, raw integer ? *)
+let result_type hp raw =
+  let ty = if raw then "double" else gc in
+  if hp then Printf.sprintf "{ ptr, %s }" ty else ty
+
+type join = { label : string; raw_join : bool; mutable from : (string * string * string) list }
 
 (** Header of a block, see [runtime.c]. *)
 let word (values, raws) kind =
@@ -534,7 +559,7 @@ let rec recursive_calls : string -> code -> int * int = fun f c ->
   match c with
   | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> sum [(1, 0); recursive_calls f c]
   | Seq(_,c)                                     -> sum [recursive_calls f c]
-  | Join(_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
+  | Join(_,_,c,d)                                  -> sum (List.map (recursive_calls f) [c; d])
   | c -> sum (List.map (recursive_calls f) (branches c))
 
 (** Greatest number of recursive calls during one execution of the code. *)
@@ -544,7 +569,7 @@ let rec depth_calls : string -> code -> int = fun f c ->
   | Tail {fn = Direct g; _} when g = f           -> 1
   | Seq(Call(_,{fn = Direct g; _}),c) when g = f -> 1 + depth_calls f c
   | Seq(_,c)                                     -> depth_calls f c
-  | Join(_,c,d)                                  -> depth_calls f c + depth_calls f d
+  | Join(_,_,c,d)                                  -> depth_calls f c + depth_calls f d
   | c                                            -> max (branches c)
 
 (** LLVM never inlines a function in itself. So we give it copies: the function calls
@@ -590,12 +615,15 @@ let print_llvm :
   let int v = set "ptrtoint %s %s to i64" gc v in
   let atomic v = set "trunc i64 %s to i1" (int v) in
   let own = has_hp f.name in
+  let double n = set "bitcast i64 %s to double" n in
   let ret hp v =
+    let ty = result_type own f.raw in
+    let v = if f.raw then "double " ^ double v else gc ^ " " ^ v in
     if own then
-      let r = set "insertvalue { ptr, ptr addrspace(1) } undef, ptr %s, 0" hp in
-      let r = set "insertvalue { ptr, ptr addrspace(1) } %s, %s %s, 1" r gc v in
-      pr "  ret { ptr, ptr addrspace(1) } %s\n" r
-    else pr "  ret %s %s\n" gc v
+      let r = set "insertvalue %s undef, ptr %s, 0" ty hp in
+      let r = set "insertvalue %s %s, %s, 1" ty r v in
+      pr "  ret %s %s\n" ty r
+    else pr "  ret %s\n" v
   in
   let phi ty l = 
     set "phi %s %s" ty
@@ -656,6 +684,8 @@ let print_llvm :
       | (_, l)                        -> l
     in
     let args = pass_args b (List.map (value env) args) in
+    let raws = List.map (fun o -> "double " ^ double (numb env o)) c.raws in
+    let args = with_raws args raws in
     let (fn, takes) = match c.fn with
       | Direct g  -> ("@" ^ (if g = f.name then self else g), has_hp g)
       | Runtime f -> ("@pml_" ^ f, true)
@@ -664,22 +694,27 @@ let print_llvm :
     let args = if takes then ("ptr " ^ hp) :: args else args in
     let args = String.concat ", " args in
     let attr = match c.alloc with `Fun f when not (allocates f) -> 1 | _ -> 0 in
-    let ty = if takes then "{ ptr, ptr addrspace(1) }" else gc in
+    let ty = result_type takes c.raw in
     (Printf.sprintf "%s %s(%s) #%d" ty fn args attr, takes)
   in
-  let result env hp c =
+  let result env hp (c : call) =
+    let raw = c.raw in
     let (c, takes) = call next env hp c in
     let r = set "call %s" c in
+    let int v = if raw then set "bitcast double %s to i64" v else v in
     if takes then
-      let hp' = set "extractvalue { ptr, ptr addrspace(1) } %s, 0" r in
-      let v = set "extractvalue { ptr, ptr addrspace(1) } %s, 1" r in
-      ((if own then hp' else hp), set "call %s @here(%s %s) #1" gc gc v)
-    else (hp, r)
+      let ty = result_type true raw in
+      let hp' = set "extractvalue %s %s, 0" ty r in
+      let v = set "extractvalue %s %s, 1" ty r in
+      let v = if raw then int v else set "call %s @here(%s %s) #1" gc gc v in
+      ((if own then hp' else hp), v)
+    else (hp, int r)
   in
   let rec emit env hp reserved join c = match c with
-    | Ret o              -> ret hp (value env o)
+    | Ret o              -> ret hp (if f.raw then numb env o else value env o)
     | Yield o            ->
-       let v = value env o in
+       let raw = match join with Some j -> j.raw_join | None -> assert false in
+       let v = if raw then numb env o else value env o in
        let j = match join with Some j -> j | None -> assert false in
        j.from <- (v, hp, !block) :: j.from;
        pr "  br label %%%s\n" j.label
@@ -688,16 +723,16 @@ let print_llvm :
        if takes = own then
          let (c, _) = call f.name env hp c in
          let r = set "musttail call %s" c in
-         pr "  ret %s %s\n" (if own then "{ ptr, ptr addrspace(1) }" else gc) r
+         pr "  ret %s %s\n" (result_type own f.raw) r
        else
          let (hp, v) = result env hp c in ret hp v
-    | Join(x,c,d)        ->
-       let j = { label = label (); from = [] } in
+    | Join(x,raw,c,d)    ->
+       let j = { label = label (); raw_join = raw; from = [] } in
        emit env hp false (Some j) c;
        if j.from <> [] then
          begin
            start j.label;
-           let v = phi gc (List.map (fun (v,_,l) -> (v,l)) j.from) in
+           let v = phi (if raw then "i64" else gc) (List.map (fun (v,_,l) -> (v,l)) j.from) in
            let hp =
              if own then phi "ptr" (List.map (fun (_,h,l) -> (h,l)) j.from) else hp in
            emit (M.add x v env) hp false join d
@@ -831,13 +866,13 @@ let print_llvm :
                set "select i1 %s, %s %s, %s %s" v gc t gc f)
   in
   let ps = f.params @ (if f.env then ["env"] else []) in
-  let (args, start) = get_args b ps in
+  let (args, start) = get_args b ps f.raws in
   let args = if own then "ptr %hp" :: args else args in
   pr "; %s\ndefine internal %s @%s(%s) %s#%d gc \"statepoint-example\" {\nentry:\n"
-    f.where (if own then "{ ptr, ptr addrspace(1) }" else gc) name (String.concat ", " args)
+    f.where (result_type own f.raw) name (String.concat ", " args)
     (if name = f.name then "" else "alwaysinline ") (if allocates f.name then 0 else 1);
   start ();
-  let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty ps in
+  let env = List.fold_left (fun env x -> M.add x ("%" ^ x) env) M.empty (ps @ f.raws) in
   emit env (if own then "%hp" else "null") false None (sink allocates f.code);
   pr "}\n\n"
 
@@ -864,21 +899,24 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
         if f.env then f.name else
           begin
             let list l = String.concat ", " l in
-            let (args, start) = get_args b (f.params @ ["env"]) in
-            pr "define internal { ptr, ptr addrspace(1) } @%s_env(%s) #%d gc \"statepoint-example\" {\n"
-              f.name (list ("ptr %hp" :: args))
+            let (args, start) = get_args b (f.params @ ["env"]) f.raws in
+            let ty = result_type true f.raw in
+            pr "define internal %s @%s_env(%s) #%d gc \"statepoint-example\" {\n"
+              ty f.name (list ("ptr %hp" :: args))
               (if allocates f.name then 0 else 1);
             start ();
-            let args = pass_args b (List.map ((^) "%") f.params) in
+            let args = with_raws (pass_args b (List.map ((^) "%") f.params))
+                         (List.map (Printf.sprintf "double %%%s.d") f.raws) in
             if has_hp f.name then
-              pr "  %%r = musttail call { ptr, ptr addrspace(1) } @%s(%s)\n  ret { ptr, ptr addrspace(1) } %%r\n}\n\n"
-                f.name (list ("ptr %hp" :: args))
+              pr "  %%r = musttail call %s @%s(%s)\n  ret %s %%r\n}\n\n"
+                ty f.name (list ("ptr %hp" :: args)) ty
             else
               begin
-                pr "  %%v = call %s @%s(%s) #1\n" gc f.name (list args);
-                pr "  %%r = insertvalue { ptr, ptr addrspace(1) } undef, ptr %%hp, 0\n";
-                pr "  %%s = insertvalue { ptr, ptr addrspace(1) } %%r, %s %%v, 1\n" gc;
-                pr "  ret { ptr, ptr addrspace(1) } %%s\n}\n\n"
+                let v = result_type false f.raw in
+                pr "  %%v = call %s @%s(%s) #1\n" v f.name (list args);
+                pr "  %%r = insertvalue %s undef, ptr %%hp, 0\n" ty;
+                pr "  %%s = insertvalue %s %%r, %s %%v, 1\n" ty v;
+                pr "  ret %s %%s\n}\n\n" ty
               end;
             f.name ^ "_env"
           end
@@ -900,7 +938,7 @@ let llvm_program allocates has_hp is_used parallel nums funs main ch =
   in
   pr "define void @pml_main(ptr %%hp0) noinline #0 gc \"statepoint-example\" {\n";
   let hp = ref "%hp0" in
-  let none = String.concat ", " (pass_args b []) in
+  let none = String.concat ", " (with_raws (pass_args b []) []) in
   let fn (e, name) =
     let i = new_id () in
     let g = global e in
@@ -987,9 +1025,10 @@ let updates info =
 
 (** What to do with the result of a term. *)
 type cont =
-  | Return
-  | Result                                 (** of a [Join] *)
-  | Bind of string option * (op -> code)   (** possible name of the variable *)
+  | Return of bool                         (** as a raw integer ? *)
+  | Result of bool                         (** of a [Join], as a raw integer ? *)
+  | Bind of string option * bool * (op -> code)
+  (** possible name of the variable, and is it always a machine integer ? *)
 
 let print : info -> out_channel -> unit = fun info ch ->
   let files = files info in
@@ -1011,12 +1050,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   let const c = Hashtbl.replace closures c (); Cst c in
   (* Is the closure useless for a direct call ? *)
   let direct l = l.laz = NoLz && closed l in
-  let return k o = match k with
-    | Return    -> Ret o
-    | Result    -> Yield o
-    | Bind(_,f) -> f o
-  in
-  let name k = match k with Bind(Some x,_) -> x | _ -> temp () in
+  let name k = match k with Bind(Some x,_,_) -> x | _ -> temp () in
   let rec valu ?x v (k : op -> code) : code =
     let x () = match x with Some x -> x | None -> temp () in
     match v with
@@ -1068,6 +1102,11 @@ let print : info -> out_channel -> unit = fun info ch ->
     let hs = List.filter fn (List.init nb (fun i -> i)) in
     fs @ List.map (fun i -> (i, Cst CUnit)) hs
 
+  and return k o = match k with
+    | Return raw  -> if raw then numbers [o] (fun l -> Ret (List.hd l)) else Ret o
+    | Result raw  -> if raw then numbers [o] (fun l -> Yield (List.hd l)) else Yield o
+    | Bind(_,_,f) -> f o
+
   (* A value for a raw integer that has just been read. *)
   and box k x r =
     boxed := M.add x (Loc r) !boxed;
@@ -1099,11 +1138,15 @@ let print : info -> out_channel -> unit = fun info ch ->
       begin
         Hashtbl.add done_ l.arg.id ();
         let rec args n l acc = match (n, l.body) with
-          | (1, t)            -> (List.rev (l.arg::acc), t)
-          | (_, Valu(Lam l')) -> args (n-1) l' (l.arg::acc)
+          | (1, _)            -> (List.rev (l::acc), l)
+          | (_, Valu(Lam l')) -> args (n-1) l' (l::acc)
           | _                 -> assert false
         in
-        let (xs, t) = args n l [] in
+        let (ls, last) = args n l [] in
+        let (t, raw) = (last.body, repr.result last.node) in
+        let (raw_args, xs) = split_raws (fun l -> repr.arg l.node) ls in
+        let xs = List.map (fun l -> vname l.arg) xs in
+        let raw_args = List.map (fun l -> (vname l.arg, temp ())) raw_args in
         let where = match l.node with
           | Flow.Lam p when p <> ("",0,0) ->
              let (fn, pos) = position p in
@@ -1114,26 +1157,30 @@ let print : info -> out_channel -> unit = fun info ch ->
         let old = !boxed in
         let (raws, vars) = List.partition repr.var (fvs_lam l []) in
         let raws = List.map (fun y -> (vname y, temp ())) raws in
-        boxed := List.fold_left (fun m (y,r) -> M.add y (Loc r) m) M.empty raws;
+        boxed := List.fold_left (fun m (y,r) -> M.add y (Loc r) m) M.empty (raw_args @ raws);
         let body =
-          if l.laz = NoLz then term Return t else
+          if l.laz = NoLz then term (Return raw) t else
             Seq(Start "env",
-            Join("r", term Result t, Seq(Lazy("env", Loc "r"), Ret (Loc "r"))))
+            Join("r", false, term (Result false) t, Seq(Lazy("env", Loc "r"), Ret (Loc "r"))))
         in
         boxed := old;
         let fn (i, c) y = (i+1, Seq(Load(vname y, Loc "env", i), c)) in
         let (i, code) = List.fold_left fn (start, body) vars in
         let fn (i, c) (y,r) = (i+1, Seq(Unbox(r, Loc "env", i), Seq(Box(y, Loc r), c))) in
         let (_, code) = List.fold_left fn (i, code) raws in
+        let fn code (y,r) = Seq(Box(y, Loc r), code) in
+        let code = List.fold_left fn code raw_args in
         let code =
           let get = let x = temp () in Seq(Value(x, Loc "env"), Ret (Loc x)) in
           let done_ = (Done (Loc "env"), get) in
           if l.laz = NoLz then code else
-            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; alloc = `Yes } in
+            let wait = { fn = Runtime "wait_task"; args = [Loc "env"]; raws = []; raw = false
+                       ; alloc = `Yes } in
             If([done_; (Taken (Loc "env"), Tail wait)], code)
         in
         let closed = if closed l then Some (clos_expr l) else None in
-        funs := { name = code_name l; params = List.map vname xs; where; code
+        funs := { name = code_name l; params = xs; raws = List.map snd raw_args; raw
+                ; where; code
                 ; env = not (direct l); closed; lazy_ = l.laz } :: !funs
       end
 
@@ -1144,7 +1191,7 @@ let print : info -> out_channel -> unit = fun info ch ->
 
   and term k t : code = match t with
     | Valu v       -> (match k with
-                       | Bind(Some x,_) -> valu ~x v (return k)
+                       | Bind(Some x,_,_) -> valu ~x v (return k)
                        | _              -> valu v (return k))
     | Fix(x,v)     -> fix k x v
     | Appl(t,args) -> apply k t args
@@ -1153,12 +1200,19 @@ let print : info -> out_channel -> unit = fun info ch ->
        if y.const <> None then (constant t; u ())
        else if used y then
          let x = vname y in
-         let fn o = if o = Loc x then u () else Seq(Move(x,o), u ()) in
-         term (Bind(Some x, fn)) t
-       else term (Bind(None, fun _ -> u ())) t
+         let fn o = if o = Loc x then u () else
+           begin
+             (match o with
+              | Loc z when M.mem z !boxed -> boxed := M.add x (M.find z !boxed) !boxed
+              | _                         -> ());
+             Seq(Move(x,o), u ())
+           end
+         in
+         term (Bind(Some x, repr.var y, fn)) t
+       else term (Bind(None, false, fun _ -> u ())) t
     | Save l       -> closure (temp ()) 1 l (fun o -> call k "save" l o)
     | Delm l       -> closure (temp ()) 1 l (fun o -> call k "delim" l o)
-    | Rest(x,t)    -> term (Bind(None, fun o -> Throw(vname x, o))) t
+    | Rest(x,t)    -> term (Bind(None, false, fun o -> Throw(vname x, o))) t
     | Proj(p,v,l)  ->
        valu v (fun o ->
          let x = name k in
@@ -1191,7 +1245,9 @@ let print : info -> out_channel -> unit = fun info ch ->
     | Nat(v,z,s)   ->
        let f = "to_nat" in
        if not (List.exists (fun g -> g.name = f) !funs) then to_nat f s;
-       values [v; z] (fun args -> result k { fn = Direct f; args; alloc = `Yes })
+       values [v; z] (fun os ->
+         numbers [List.hd os] (fun raws ->
+           result k { fn = Direct f; args = List.tl os; raws; raw = false; alloc = `Yes }))
     | Fail s       -> Abort s
 
   (* Read the raw integers. *)
@@ -1206,27 +1262,29 @@ let print : info -> out_channel -> unit = fun info ch ->
 
   (* The successor is computed as many times as the machine integer says. *)
   and to_nat f s =
-    let (x, y) = (new_var "n", new_var "acc") in
-    let (n, m, next) = (temp (), temp (), temp ()) in
+    let y = new_var "acc" in
+    let (n, m) = (temp (), temp ()) in
     let s = match s with Con(c,i,Some _) -> Con(c, i, Some (Var y)) | _ -> s in
     let one = Cst (CNum 1L) in
     let loop = valu s (fun s ->
       Seq(Prim(m, Prim.Sub, [Loc n; one], None),
-      Seq(Box(next, Loc m), Tail { fn = Direct f; args = [Loc next; s]; alloc = `Yes })))
+      Tail { fn = Direct f; args = [s]; raws = [Loc m]; raw = false; alloc = `Yes }))
     in
     let code = If([(Zero (Loc n), Ret (Loc (vname y)))], loop) in
-    let code = Seq(Unbox(n, Loc (vname x), 0), code) in
-    funs := { name = f; params = [vname x; vname y]; env = false; where = f; code
+    funs := { name = f; params = [vname y]; raws = [n]; raw = false; env = false; where = f; code
             ; closed = None; lazy_ = NoLz } :: !funs
 
   and call k fn l o =
-    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; alloc = `Yes } in
+    let c = { fn = Runtime fn; args = [Cst (CCode (fun_name l)); o]; raws = []; raw = false
+            ; alloc = `Yes } in
     result k c
 
   and result k c = match k with
-    | Return    -> Tail c
-    | Result
-    | Bind _    -> let x = name k in Seq(Call(Some x, c), return k (Loc x))
+    | Return raw when raw = c.raw -> Tail c
+    | _ when c.raw                ->
+       let r = temp () in Seq(Call(Some r, c), box (return k) (name k) r)
+    | _                           ->
+       let x = name k in Seq(Call(Some x, c), return k (Loc x))
 
   (* The value of a constant is already known, but not the code of functions. *)
   and constant t = match t with
@@ -1270,7 +1328,7 @@ let print : info -> out_channel -> unit = fun info ch ->
   and apply k t args =
     let rec eval args acc k = match args with
       | []        -> k acc
-      | (n,u)::l  -> term (Bind(None, fun o -> eval l ((n,o)::acc) k)) u
+      | (n,u)::l  -> term (Bind(None, repr.arg n, fun o -> eval l ((n,o)::acc) k)) u
     in
     let rec fn (head : (op -> code) -> code) t args =
       let (n,_) = List.hd args in
@@ -1279,7 +1337,11 @@ let print : info -> out_channel -> unit = fun info ch ->
       | n'                  ->
       let now = List.filteri (fun i _ -> i < n') args in
       let later = List.filteri (fun i _ -> i >= n') args in
-      let args = List.map snd now in
+      let raw = repr.result (fst (List.nth now (List.length now - 1))) in
+      let (raws, args) = split_raws (fun (k,_) -> repr.arg k) now in
+      let (raws, args) = (List.map snd raws, List.map snd args) in
+      numbers raws (fun raws ->
+      let call fn args alloc = { fn; args; raws; raw; alloc } in
       let next c =
         if later = [] then result k c else
           let x = temp () in
@@ -1287,7 +1349,7 @@ let print : info -> out_channel -> unit = fun info ch ->
       in
       match known n with
       | Some l when direct l ->
-         let c = { fn = Direct (code_name l); args; alloc = `Fun (code_name l) } in
+         let c = call (Direct (code_name l)) args (`Fun (code_name l)) in
          begin
            match t with
            | Valu(Var _ | Glob _) -> next c
@@ -1296,17 +1358,19 @@ let print : info -> out_channel -> unit = fun info ch ->
          end
       | Some l               ->
          let f = code_name l in
-         head (fun h -> next { fn = Direct f; args = args @ [h]; alloc = `Fun f })
+         head (fun h -> next (call (Direct f) (args @ [h]) (`Fun f)))
       | None                 ->
-         head (fun h -> next { fn = Closure h; args = args @ [h]; alloc = `Yes })
+         head (fun h -> next (call (Closure h) (args @ [h]) `Yes)))
     in
-    eval (List.rev args) [] (fun args -> fn (fun k -> term (Bind(None,k)) t) t args)
+    eval (List.rev args) [] (fun args -> fn (fun k -> term (Bind(None,false,k)) t) t args)
 
   and case k c o bs =
     match (k, bs) with
-    | (Bind(x,f), _::_::_) ->
+    | (Bind(x,raw,f), _::_::_) ->
        let x = match x with Some x -> x | None -> temp () in
-       Join(x, case Result c o bs, f (Loc x))
+       if raw then
+         let r = temp () in Join(r, true, case (Result true) c o bs, box f x r)
+       else Join(x, false, case (Result false) c o bs, f (Loc x))
     | _                    ->
     let bs = List.map (fun (s,y,t) -> (s, y, t, constrs.shape c s)) bs in
     let tagged = constrs.tagged c in
@@ -1357,10 +1421,10 @@ let print : info -> out_channel -> unit = fun info ch ->
   let do_file (f, defs) =
     let set g =
       let (_, pos) = position (g.gfile, g.gpos, 0) in
-      let code = term Return g.gterm in
+      let code = term (Return false) g.gterm in
       let name = Printf.sprintf "init_%s" g.gname in
       let where = Printf.sprintf "%s, %s:%s" g.gname f pos in
-      funs := { name; params = []; env = false; where; code; closed = None
+      funs := { name; params = []; raws = []; raw = false; env = false; where; code; closed = None
               ; lazy_ = NoLz } :: !funs;
       main := (glob_expr g, name) :: !main
     in

@@ -37,7 +37,12 @@ From the lowest bit, the header contains:
 The values come first, and then the other words. The mask is for the fields of polymorphic
 blocks that contain a value or a raw integer: their position does not depend on it. The small
 fields are the integers and the constructors without argument that need few bits. The GC
-only copies them, so they may be anywhere in the last 32 bits: see `Repr.small_fields`. The other *kinds* are the closures and the
+only copies them, so they may be anywhere in the last 32 bits: see `Repr.small_fields`.
+
+A polymorphic field that may be a small integer is *packed*: 4 bits of the header give its
+representation. The field follows them if it is small enough, otherwise it is in a word
+after the values, and the mask is set as before. So the size of the block depends on the
+field: see `Repr.packed_fields`. The other *kinds* are the closures and the
 lazy values, that start with the address of their code, the static blocks, which are not
 visited, and the continuations, with a size of 56 bits. So the GC does not need to know
 the types: the blocks of a polymorphic function like `fold_left` describe themselves.

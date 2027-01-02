@@ -21,7 +21,7 @@
   F(unsigned, CreateProgram, (void)) F(void, AttachShader, (unsigned, unsigned)) F(void, LinkProgram, (unsigned)) \
   F(void, GetProgramiv, (unsigned, unsigned, int *)) F(void, GetProgramInfoLog, (unsigned, int, int *, char *)) \
   F(void, UseProgram, (unsigned)) F(void, DeleteProgram, (unsigned)) F(int, GetUniformLocation, (unsigned, const char *)) \
-  F(void, Uniform1fv, (int, int, const float *)) F(void, GenVertexArrays, (int, unsigned *)) F(void, BindVertexArray, (unsigned)) \
+  F(void, Uniform4fv, (int, int, const float *)) F(void, GenVertexArrays, (int, unsigned *)) F(void, BindVertexArray, (unsigned)) \
   F(void, GenFramebuffers, (int, unsigned *)) F(void, BindFramebuffer, (unsigned, unsigned)) \
   F(unsigned, CheckFramebufferStatus, (unsigned)) F(void, Viewport, (int, int, int, int)) F(void, Enable, (unsigned)) \
   F(void, Disable, (unsigned)) F(void, ClearColor, (float, float, float, float)) F(void, Clear, (unsigned)) F(void, DrawArrays, (unsigned, int, int)) \
@@ -268,8 +268,8 @@ static void pml_card_tool(struct pml_card *c, int k, const char *vertex, uint64_
   c->DrawArrays(4, 0, 3); c->Enable(0x0b71);
 }
 
-/* What is drawn: the texts are one after the other in [texts], and the variables in [values]. [sizes] has the size of the text and the number of
-   variables of each object. */
+/* What is drawn: the texts are one after the other in [texts], and the variables in [values]. [sizes] has the size of the text and the
+   number of vectors of 4 variables of each object. */
 struct pml_card_scene { const char *vertex; uint64_t m, count; const char *texts; const float *values; const uint64_t *sizes; };
 /* Draw all the objects in one layer, only in the tiles of [tiles] if it is not 0. */
 static void pml_card_objects(struct pml_card *c, struct pml_card_scene s, int layer, int w, int h, unsigned tiles) {
@@ -278,7 +278,7 @@ static void pml_card_objects(struct pml_card *c, struct pml_card_scene s, int la
     unsigned p = pml_card_program(c, s.vertex, s.m, s.texts, s.sizes[2 * i]);
     if (!p) break;
     c->UseProgram(p);
-    if (s.sizes[2 * i + 1]) c->Uniform1fv(c->GetUniformLocation(p, "u"), (int)s.sizes[2 * i + 1], s.values);
+    if (s.sizes[2 * i + 1]) c->Uniform4fv(c->GetUniformLocation(p, "u"), (int)s.sizes[2 * i + 1], s.values);
     if (layer >= 0) {
       c->Uniform1i(c->GetUniformLocation(p, "layer"), layer); c->Uniform1i(c->GetUniformLocation(p, "depths"), 0);
       c->Uniform1i(c->GetUniformLocation(p, "colors"), 1);
@@ -286,7 +286,7 @@ static void pml_card_objects(struct pml_card *c, struct pml_card_scene s, int la
     c->Uniform1i(c->GetUniformLocation(p, "tiles"), 2);
     c->Uniform2f(c->GetUniformLocation(p, "grid"), tiles ? (float)w / TILE : 0, tiles ? (float)h / TILE : 0);
     if (tiles) c->DrawArraysInstanced(4, 0, 6, across * down); else c->DrawArrays(4, 0, 3);
-    s.texts += s.sizes[2 * i]; s.values += s.sizes[2 * i + 1];
+    s.texts += s.sizes[2 * i]; s.values += 4 * s.sizes[2 * i + 1];
   }
 }
 /* All the layers, in the two pictures [t]. The result is the one that is complete. */

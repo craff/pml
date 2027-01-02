@@ -36,13 +36,13 @@ type loop⟨v,b,p⟩ = ∀s:ο→ο, layout⟨s⟩ ⇒ uint64 ⇒ s⟨v⟩ ⇒ (
 
 // The numbers [v], the conditions [b] and the points of an object [p]. [place c d p] is the point [p] at the distance [d], from 0
 // to 1, and nothing when [c] is false. [share] computes a value once, and [repeat n x f] is f (… (f x)),
-// with [n] times [f]. [clear a p] is transparent: its opacity [a] goes from 0 to 1. Nothing is seen before the depth [behind], which is negative for
+// with [n] times [f]. [either c p q] only computes one of both, and [choose] computes its two numbers. [clear a p] is transparent: its opacity [a] goes from 0 to 1. Nothing is seen before the depth [behind], which is negative for
 // the first thing that is seen: a shader that is transparent begins its search there.
 type ops⟨v,b,p⟩ =
   { num : finite ⇒ v ; add : v ⇒ v ⇒ v ; sub : v ⇒ v ⇒ v ; mul : v ⇒ v ⇒ v ; div : v ⇒ v ⇒ v ; sqrt : v ⇒ v
   ; leq : v ⇒ v ⇒ b ; both : b ⇒ b ⇒ b ; choose : b ⇒ v ⇒ v ⇒ v
   ; repeat : uint64 ⇒ v ⇒ (v ⇒ v) ⇒ v ; share : v ⇒ (v ⇒ p) ⇒ p ; rgb : v ⇒ v ⇒ v ⇒ p
-  ; place : b ⇒ v ⇒ p ⇒ p ; clear : v ⇒ p ⇒ p ; behind : v ; loop : loop⟨v,b,p⟩ }
+  ; either : b ⇒ ({} ⇒ p) ⇒ ({} ⇒ p) ⇒ p ; place : b ⇒ v ⇒ p ⇒ p ; clear : v ⇒ p ⇒ p ; behind : v ; loop : loop⟨v,b,p⟩ }
 // The color of the point (x, y), from -1 to 1. The variables that the program gives for each picture (the "uniforms") are an
 // argument, of type [u⟨v⟩], usually a record: a picture cannot be drawn without them.
 type shader⟨u:ο→ο⟩ = ∀v b p, ops⟨v,b,p⟩ ⇒ u⟨v⟩ ⇒ v ⇒ v ⇒ p
@@ -69,7 +69,7 @@ val rec #loop run_loop : ∀s:ο→ο, ∀o, sized64⟨o⟩ ⇒ s⟨float32⟩ �
 val run_ops_behind : float32 ⇒ ops⟨float32,bool,pixel⟩ = fun z {
   { num = fun x { x }, add = fun x y { x +ᶠ₃₂ y }, sub = fun x y { x -ᶠ₃₂ y }, mul = fun x y { x *ᶠ₃₂ y }, div = fun x y { x /ᶠ₃₂ y }
   , sqrt = f32_sqrt, leq = fun x y { x ≤ᶠ₃₂ y }, both = fun a b { if a { b } else { false } }
-  , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }
+  , choose = fun c x y { if c { x } else { y } }, repeat = fun n x f { times (sized n) x f }, share = fun x f { f x }, either = fun c f g { if c { f {} } else { g {} } }
   , rgb = fun r g b { use clamp_law r; use clamp_law g; use clamp_law b; { r = clamp r, g = clamp g, b = clamp b, inside = true, depth = 0f32, opacity = 1f32 } }
   , place = fun c d p { use clamp_law d; { p with inside = if c && z <ᶠ₃₂ clamp d { p.inside } else { false }, depth = clamp d } }
   , clear = fun a p { use clamp_law a; { p with opacity = clamp a } }, behind = z
@@ -123,6 +123,12 @@ val loop_text : loop⟨gen,gen,gen⟩ = fun l k x go f rest { fun n {
   let stop = concat ("if (!(" :: d.expr :: ")) { break; }\n" :: []);
   { lines = app c.lines (head :: app d.lines (stop :: app b.lines ("}\n" :: r.lines))), expr = r.expr, next = r.next } } }
 
+val either_text : gen ⇒ ({} ⇒ gen) ⇒ ({} ⇒ gen) ⇒ gen = fun c f g { fun n {
+  let c = c n; let h = name "h" c.next; let a = f {} (c.next + 1u64); let b = g {} a.next;
+  let set = fun e { concat (h :: " = " :: e :: ";\n" :: []) };
+  { lines = app c.lines (concat ("hit " :: h :: ";\nif (" :: c.expr :: ") {\n" :: []) :: app a.lines (set a.expr :: "} else {\n" :: app b.lines (set b.expr :: "}\n" :: [])))
+  , expr = h, next = b.next } } }
+
 val text_ops : ops⟨gen,gen,gen⟩ =
   { num = fun x { constant (literal x) }
   , add = apply2 "(" " + " ")", sub = apply2 "(" " - " ")", mul = apply2 "(" " * " ")", div = apply2 "(" " / " ")"
@@ -134,7 +140,7 @@ val text_ops : ops⟨gen,gen,gen⟩ =
       let loop = concat ("for (uint " :: i :: " = 0u; " :: i :: " < " :: decimal (k % 4294967296u64) :: "u; " :: i :: "++) {\n" :: []);
       let last = concat (v :: " = " :: d.expr :: ";\n}\n" :: []);
       { lines = app c.lines (first :: loop :: app d.lines (last :: [])), expr = v, next = d.next } } }
-  , share = share_text, loop = loop_text
+  , share = share_text, loop = loop_text, either = either_text
   , rgb = apply3 "rgb(" ")", place = apply3 "place(" ")", clear = apply2 "opacity(" ", " ")", behind = constant "behind" }
 
 // A program in GLSL for one object: one triangle covers the picture, or two triangles cover each square of [grid] where [tiles] is not zero, and the shader gives the color of each point. The program of the
@@ -156,9 +162,11 @@ void main() {
 }
 "
 val glsl : ∀u:ο→ο, bool ⇒ layout⟨u⟩ ⇒ shader⟨u⟩ ⇒ str = fun is_layered l s {
-  let variable : uint64 ⇒ gen = fun i { if i < l.size { constant (concat ("u[" :: decimal i :: "]" :: [])) } else { constant "0.0" } };
+  // the numbers are in vectors of 4: a card has room for a number of vectors
+  let part : uint64 ⇒ str = fun k { if k =? 0u64 { "x" } else { if k =? 1u64 { "y" } else { if k =? 2u64 { "z" } else { "w" } } } };
+  let variable : uint64 ⇒ gen = fun i { if i < l.size { constant (concat ("u[" :: decimal (i / 4u64) :: "]." :: part (i % 4u64) :: [])) } else { constant "0.0" } };
   let c = s text_ops (l.read variable) (constant "p.x") (constant "p.y") 0u64;
-  let values : str = if l.size =? 0u64 { "" } else { concat ("uniform float u[" :: decimal l.size :: "];\n" :: []) };
+  let values : str = if l.size =? 0u64 { "" } else { concat ("uniform vec4 u[" :: decimal ((l.size + 3u64) / 4u64) :: "];\n" :: []) };
   concat ("precision highp float;\n" :: values :: "in vec2 p;\nout vec4 color;\nstruct hit { vec3 color; float depth; bool inside; float opacity; };\n"
     :: (if is_layered { "precision highp sampler2D;\nuniform int layer;\nuniform sampler2D depths, colors;\nfloat behind;\n" } else { "const float behind = -1.0;\n" })
     :: "hit rgb(float r, float g, float b) { return hit(clamp(vec3(r, g, b), 0.0, 1.0), 0.0, true, 1.0); }\n"

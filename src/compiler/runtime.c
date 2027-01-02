@@ -1227,9 +1227,9 @@ static inline void forget(val v) {
   word w = LOAD(&W(v));
   if (!(w & 1) || KIND(w) != LAZY || WSIZE(w) <= 3) return;
   int minor = in_minor(v);
-  if (!minor) for (size_t i = 3; i < WSIZE(w); i++) shade(F(v)[i]);
+  if (!minor) for (size_t i = 3; i < LAST(w); i++) shade(F(v)[i]);
   while ((w & 1) && WSIZE(w) > 3) {
-    word new = (w & ~((word)1023 << 8)) | 2 << 8;
+    word new = (w & ~((word)0xffff << 8)) | 2 << 8 | 1 << 18;
     if (world.nb == 1 && minor) { W(v) = new; return; }
     if (CAS(&W(v), &w, new)) return;
   }

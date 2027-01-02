@@ -67,6 +67,7 @@ type structure =
   | Phi    of (string * string) list   (** values and blocks *)
   | Insert of string * int * string    (** another structure, and a new field *)
   | Choice of string * string * string (** condition, and two structures *)
+  | Freeze of string                   (** another structure *)
   | Result                             (** result of a function *)
 
 (** Divide a list at the commas that are not between parentheses. *)
@@ -247,6 +248,9 @@ let remove_structures : string list -> string list = fun lines ->
               let i = int_of_string i in add tys (Insert (y, i, without (List.nth tys i) v))
            | _         -> assert false)
        | None ->
+       match operand "freeze " d with
+       | Some (tys, y) -> add tys (Freeze y)
+       | None ->
        if String.length d > 7 && String.sub d 0 7 = "select " && contains d "{" then
          match split_commas (after d 7) with
          (* there may be metadata after *)
@@ -264,7 +268,7 @@ let remove_structures : string list -> string list = fun lines ->
     else if x.[0] <> '%' then x else
       match Hashtbl.find_opt table x with
       | Some (_, Insert (y,j,v))    -> if i = j then v else field tys y i
-      | Some (_, (Phi _ | Choice _)) -> name x i
+      | Some (_, (Phi _ | Choice _ | Freeze _)) -> name x i
       | Some (_, Result) | None     ->
          if not (List.mem_assoc i (Hashtbl.find_all results x)) then
            Hashtbl.add results x (i, tys);
@@ -272,7 +276,7 @@ let remove_structures : string list -> string list = fun lines ->
   in
   let type_name tys = "{ " ^ String.concat ", " tys ^ " }" in
   (* the values without a name must keep their number *)
-  let removed x l = if x.[1] >= '0' && x.[1] <= '9' then [x ^ " = add i64 0, 0"] @ l else l in
+  let removed ?(by="add i64 0, 0") x l = if x.[1] >= '0' && x.[1] <= '9' then [x ^ " = " ^ by] @ l else l in
   let line l0 =
     let l = String.trim l0 in
     match operand "ret " l with
@@ -295,12 +299,16 @@ let remove_structures : string list -> string list = fun lines ->
             Printf.sprintf "  %s = phi %s %s" (name x i) ty
               (String.concat ", " (List.map case l))
           in
-          removed x (List.mapi part tys)
+          let zero (_,b) = Printf.sprintf "[ 0, %s ]" b in
+          removed ~by:("phi i64 " ^ String.concat ", " (List.map zero l)) x (List.mapi part tys)
        | (Some (tys, Choice (c,a,b)), _) ->
           let part i ty =
             Printf.sprintf "  %s = select %s, %s %s, %s %s" (name x i) c ty (field tys a i)
               ty (field tys b i)
           in
+          removed x (List.mapi part tys)
+       | (Some (tys, Freeze y), _)       ->
+          let part i ty = Printf.sprintf "  %s = freeze %s %s" (name x i) ty (field tys y i) in
           removed x (List.mapi part tys)
        | (Some (_, Insert _), _)         -> removed x []
        | (_, Some (tys, l))              ->

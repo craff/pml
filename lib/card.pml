@@ -43,7 +43,7 @@ val floats_of : list⟨float32⟩ ⇒ numbers⟨float32⟩ = fun l { fill_number
 val sizes_of : list⟨uint64⟩ ⇒ numbers⟨uint64⟩ = fun l { fill_numbers l 0u64 (array_make 0u64 (length_of l) 0u64) }
 
 type object_text = { text : str ; values : list⟨float32⟩ }
-val text_of : ∀m, bool ⇒ object⟨m⟩ ⇒ object_text = fun is_layered o { { text = glsl is_layered o.layout o.shape, values = o.layout.write o.values } }
+val text_of : ∀m, bool ⇒ object⟨m⟩ ⇒ object_text = fun is_layered o { { text = if is_layered { force o.brush.layered } else { force o.brush.text }, values = o.brush.layout.write o.values } }
 val text_part : object_text ⇒ str = fun o { o.text }
 val all_values : object_text ⇒ list⟨float32⟩ ⇒ list⟨float32⟩ = fun o l { app o.values l }
 val all_sizes : object_text ⇒ list⟨uint64⟩ ⇒ list⟨uint64⟩ = fun o l { length o.text :: length_of o.values :: l }

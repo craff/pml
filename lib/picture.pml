@@ -28,7 +28,7 @@ val rec #loop draw_line : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixe
     k + 1u64 →
       let p = f (place k.int) y; let i = start + 4u64 * k.int;
       let t = put t i (byte_of p.b); let t = put t (i + 1u64) (byte_of p.g); let t = put t (i + 2u64) (byte_of p.r);
-      draw_line k f place y start (put t (i + 3u64) (if p.inside { 255u8 } else { 0u8 })) } }
+      draw_line k f place y start (put t (i + 3u64) (if p.inside { byte_of p.opacity } else { 0u8 })) } }
 val rec #loop draw_lines : ∀o, sized64⟨o⟩ ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ (uint64 ⇒ float32) ⇒ (uint64 ⇒ float32) ⇒ uint64 ⇒ str ⇒ str =
   fun k f w column line first t {
     case k {
@@ -52,7 +52,7 @@ val draw_points : pos64 ⇒ (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint6
   let all = strips (sized l) f c (place w) (fun i { 0f32 -ᶠ₃₂ place h i }) 0u64 l;
   { width = c, height = l, bytes = concat (map (fun s { force s }) all) } }
 val draw_function : (float32 ⇒ float32 ⇒ pixel) ⇒ uint64 ⇒ uint64 ⇒ picture = fun f w h { draw_points 1u64 f w h }
-val black : pixel = { r = 0f32, g = 0f32, b = 0f32, inside = false, depth = 1f32 }
+val black : pixel = { r = 0f32, g = 0f32, b = 0f32, inside = false, depth = 1f32, opacity = 1f32 }
 // Black where there is nothing.
 val draw : ∀u:ο→ο, shader⟨u⟩ ⇒ u⟨float32⟩ ⇒ uint64 ⇒ uint64 ⇒ picture = fun s u w h {
   draw_function (fun x y { let p = color_at s u x y; if p.inside { p } else { black } }) w h }

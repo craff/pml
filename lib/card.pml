@@ -21,9 +21,9 @@ extern "lib/card.h" val c_open_card : {} ⇒ꜝ card = "pml_card_open()"
 extern "lib/card.h" val c_card_ready : ∀c∈card, {} ⇒ꜝ int32 = "pml_card_ready(c)"
 extern "lib/card.h" val c_card_log : ∀c∈card, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "strncpy(t, c->log, n)"
 type numbers⟨a⟩ = array⟨uint64,a⟩
-extern "lib/card.h" val c_draw : ∀c∈card, ∀t∈str, ∀width height∈uint64, ∀scale∈int32, ∀vertex∈str, ∀m count∈uint64, ∀texts∈str, ∀values∈numbers⟨float32⟩,
+extern "lib/card.h" val c_draw : ∀c∈card, ∀t∈str, ∀width height∈uint64, ∀scale∈int32, ∀layers∈uint64, ∀vertex∈str, ∀m count∈uint64, ∀texts∈str, ∀values∈numbers⟨float32⟩,
     ∀sizes∈numbers⟨uint64⟩, 4u64 * width * height ≤ length t ⇒ m ≤ length vertex ⇒ꜝ { t : same_length⟨t⟩ ; result : int32 } =
-  "pml_card_draw(c, t, width, height, scale, vertex, m, count, texts, values, sizes)"
+  "pml_card_draw(c, t, width, height, scale, layers, vertex, m, count, texts, values, sizes)"
 
 val open_card : {} ⇒ꜝ card = fun _ { c_open_card {} }
 val card_works : card ⇒ꜝ bool = fun c { if c_card_ready c {} =?ᵢ₃₂ 0i32 { false } else { true } }
@@ -38,23 +38,23 @@ val floats_of : list⟨float32⟩ ⇒ numbers⟨float32⟩ = fun l { fill_number
 val sizes_of : list⟨uint64⟩ ⇒ numbers⟨uint64⟩ = fun l { fill_numbers l 0u64 (array_make 0u64 (length_of l) 0u64) }
 
 type object_text = { text : str ; values : list⟨float32⟩ }
-val text_of : ∀m, object⟨m⟩ ⇒ object_text = fun o { { text = glsl o.layout o.shape, values = o.layout.write o.values } }
+val text_of : ∀m, bool ⇒ object⟨m⟩ ⇒ object_text = fun is_layered o { { text = glsl is_layered o.layout o.shape, values = o.layout.write o.values } }
 val text_part : object_text ⇒ str = fun o { o.text }
 val all_values : object_text ⇒ list⟨float32⟩ ⇒ list⟨float32⟩ = fun o l { app o.values l }
 val all_sizes : object_text ⇒ list⟨uint64⟩ ⇒ list⟨uint64⟩ = fun o l { length o.text :: length_of o.values :: l }
 // What the card draws, and if it worked. The pixels where there is nothing have 0 in their last byte.
 type drawn_scene = { picture : picture ; good : bool }
 // The bytes of the picture are in [t]. There are [scale] x [scale] points for each pixel.
-val draw_in : card ⇒ ∀t∈str, ∀w h∈uint64, 4u64 * w * h ≤ length t ⇒ int32 ⇒ uint64 ⇒ str ⇒ numbers⟨float32⟩ ⇒ numbers⟨uint64⟩ ⇒ꜝ drawn_scene =
-  fun c t w h room scale count texts values sizes {
-    let v = vertex_text; let m = length v; use leq_refl64 m; let r = c_draw c t w h scale v m count texts values sizes {} {};
+val draw_in : card ⇒ ∀t∈str, ∀w h∈uint64, 4u64 * w * h ≤ length t ⇒ int32 ⇒ uint64 ⇒ uint64 ⇒ str ⇒ numbers⟨float32⟩ ⇒ numbers⟨uint64⟩ ⇒ꜝ drawn_scene =
+  fun c t w h room scale layers count texts values sizes {
+    let v = vertex_text; let m = length v; use leq_refl64 m; let r = c_draw c t w h scale layers v m count texts values sizes {} {};
     let good : bool = if r.result =?ᵢ₃₂ 0i32 { true } else { false }; { picture = { width = w, height = h, bytes = r.t }, good = good } }
 // If [smooth], the card draws 4 points for each pixel, and gives their mean.
 val card_scene : ∀m, card ⇒ bool ⇒ scene⟨m⟩ ⇒ uint64 ⇒ uint64 ⇒ꜝ drawn_scene = fun c smooth l w h {
-  let objects = map text_of l; let texts = concat (map text_part objects); let count = length_of objects;
+  let layers = layers_of l; let objects = map (text_of (1u64 < layers)) l; let texts = concat (map text_part objects); let count = length_of objects;
   let values = floats_of (fold_right all_values objects []); let sizes = sizes_of (fold_right all_sizes objects []);
   let n = 4u64 * w * h; let t = new_bytes n; let size = length t;
-  if n ≤ size { draw_in c t w h {} (if smooth { 2i32 } else { 1i32 }) count texts values sizes } else { { picture = { width = w, height = h, bytes = t }, good = false } } }
+  if n ≤ size { draw_in c t w h {} (if smooth { 2i32 } else { 1i32 }) layers count texts values sizes } else { { picture = { width = w, height = h, bytes = t }, good = false } } }
 
 // The scenes of a list of drawings become pictures, if the card can draw them: it is fast, and always gives all the pixels.
 val drawing_on : card ⇒ drawing ⇒ꜝ drawing = fun c d {

@@ -84,9 +84,11 @@ val rec cells_of : list⟨title⟩ ⇒ list⟨uint64⟩ ⇒ list⟨str⟩ ⇒ ui
       case texts { [] → [] | s :: texts →
         { left = left + 6u64, width = if 12u64 < w { w - 12u64 } else { 0u64 }, text = s, ends = x.is_number } :: cells_of l widths texts (left + w) } } } }
 // [lines] are the texts of each row, and [chosen] is the number of one of them. [h] is the smallest height.
-val grid : ∀m, list⟨title⟩ ⇒ list⟨list⟨str⟩⟩ ⇒ uint64 ⇒ sorted_by ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ (uint64 ⇒ m) ⇒ control⟨both⟨columns,both⟨rail,{}⟩⟩,m⟩ =
+val grid : ∀m, list⟨title⟩ ⇒ list⟨list⟨str⟩⟩ ⇒ uint64 ⇒ sorted_by ⇒ uint64 ⇒ (uint64 ⇒ m) ⇒ (uint64 ⇒ m) ⇒ control⟨both⟨columns,both⟨rail,listing⟩⟩,m⟩ =
   fun titles lines chosen o h choose sort {
     let m such that choose : uint64 ⇒ m;
-    let under : columns ⇒ control⟨both⟨rail,{}⟩,m⟩ = fun s {
-      let r : control⟨{},m⟩ = rows (map (fun l { cells_of titles s.widths l 0u64 }) lines) chosen (fun i _ { choose i }); scrollable h r };
-    above_with (title_bar titles o sort) under }
+    let under : columns ⇒ control⟨both⟨rail,listing⟩,m⟩ = fun s {
+      let r : control⟨listing,m⟩ = rows (map (fun l { cells_of titles s.widths l 0u64 }) lines) chosen no_keys (fun i _ { choose i }); scrolled_rows h r };
+    let all = above_with (title_bar titles o sort) under;
+    // the width that is wished is the first one: the object must not move when a border is moved
+    { start = all.start, writes = all.writes, width = fun t _ { all.width t all.start }, height = all.height, draw = all.draw, react = all.react } }

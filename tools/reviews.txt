@@ -153,3 +153,4 @@
 286 | look | le dernier commit : le conflit dans eval.ml
 287 | ok | textes riches, place_law
 288 | ok | F12 : carte, système, vitesse ; horloge à 60
+289 | look | lib/card.h : le dessin par carreaux

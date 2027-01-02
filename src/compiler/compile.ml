@@ -297,7 +297,9 @@ let allocating : low_fun list -> string -> bool = fun funs ->
     | Tail c      -> call c
     | Join(_,c,d) -> code c || code d
     | If _ | Switch _ -> List.exists code (branches c)
-    | Ret _ | Yield _ | Abort _ | Throw _ -> false
+    | Ret _ | Yield _ | Abort _ -> false
+    (* the allocation pointer is given to the continuation *)
+    | Throw _                   -> true
   in
   let rec fix () =
     let fn b f =

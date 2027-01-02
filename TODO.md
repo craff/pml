@@ -223,3 +223,12 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 - [ ] PMLSurf still takes about 90 s to compile, half of it for LLVM. What was measured: the copies of the recursive functions are 20 % of the code but only 6 s,
       and they make some programs twice as fast, so they stay. What remains: fewer mixed representations (a read of such a field is 90 lines of LLVM),
       and a program that is compiled again only where it changes.
+
+## Asked on 2 January
+
+- [ ] The warnings of `make lib` and of PMLSurf: 43 automatic proofs of one second or more, 28 places with unreachable code.
+- [ ] Makefiles for PMLSurf and PMLHttp, for a PML that is installed.
+- [ ] Toolkit: hide the interface (F10), full screen (F11), the shape of the mouse on the four systems, the scene in a worker.
+- [ ] PMLSurf: options of the command line, first the name of the scene; all the examples of CamlSurf.
+- [ ] PMLSurf: the right object for each part of a declaration (color, size, opacity, surface); texts only for the expressions.
+- [x] F12 shows the card, the system and the speed (#288). The scenes are drawn faster (#289, #290).

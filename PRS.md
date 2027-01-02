@@ -221,7 +221,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 213 | [#287](https://github.com/craff/pml/pull/287) | ✅ merge | Rich texts | `lib/trackball` (#285) | +170 −1 |
 | 214 | [#288](https://github.com/craff/pml/pull/288) | ✅ merge | F12 shows the card and the speed | `lib/rich-text` (#287) | +96 −21 |
 | 215 | [#289](https://github.com/craff/pml/pull/289) | 👀 look first | The card only draws what is left to see | `fix/card-choice` (#288) | +126 −91 |
-| 216 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
+| 216 | [#290](https://github.com/craff/pml/pull/290) | ✅ merge | The window is painted faster | `compiler/card-tiles` (#289) | +85 −5 |
+| 217 | [#182](https://github.com/craff/pml/pull/182) | 👀 look first | Flow : terme exécuté mais jamais typé, avec un inconnu utilisé à deux types | `master` | +21 −8 |
 
 ## Reviews
 
@@ -357,6 +358,7 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#287** ✅ merge: textes riches, place_law
 - **#288** ✅ merge: F12 : carte, système, vitesse ; horloge à 60
 - **#289** 👀 look first: lib/card.h : le dessin par carreaux
+- **#290** ✅ merge: peinture par lignes, mêmes pixels
 
 ## Branches to delete
 

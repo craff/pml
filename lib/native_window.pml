@@ -28,6 +28,9 @@ extern "lib/window_windows.h" val c_window_socket : ∀x∈native, {} ⇒ꜝ soc
 extern "lib/window_windows.h" val c_show : ∀x∈native, ∀s∈str, ∀n w h∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_show(x, s, n, w, h)"
 extern "lib/window_windows.h" val c_copy : ∀x∈native, ∀s∈str, ∀n∈uint64, n ≤ length s ⇒ꜝ int32 = "pml_window_copy(x, s, n)"
 extern "lib/window_windows.h" val c_point : ∀x∈native, ∀k∈uint64, {} ⇒ꜝ int32 = "pml_window_point(x, k)"
+// The number of the window for the card, and its pictures come from it from now on.
+extern "lib/window_windows.h" val c_handle : ∀x∈native, {} ⇒ꜝ uint64 = "(uint64_t)(uintptr_t)x->window"
+extern "lib/window_windows.h" val c_by_card : ∀x∈native, ∀k∈int32, {} ⇒ꜝ int32 = "x->by_card = k"
 extern "lib/window_windows.h" val c_ask : ∀x∈native, {} ⇒ꜝ uint64 = "pml_window_ask(x)"
 extern "lib/window_windows.h" val c_take : ∀x∈native, ∀t∈str, ∀n∈uint64, n ≤ length t ⇒ꜝ { t : same_length⟨t⟩ } = "pml_window_take(x, t, n)"
 // The special keys of this system.
@@ -106,6 +109,6 @@ val native_next : input → native_window → fails⟨task_error⟩ →ꜝ nativ
   let event : event =
     if kind =? 0u64 { key_down a b c } else { if kind =? 7u64 { letter_typed a c } else { if kind =? 1u64 { Move[place] } else {
     if kind =? 2u64 { Press[m] } else { if kind =? 3u64 { Release[m] } else {
-    if kind =? 5u64 { Size[{ width = a, height = b }] } else { if kind =? 6u64 { Close } else { Other } } } } } } };
+    if kind =? 5u64 { Size[{ width = a, height = b }] } else { if kind =? 6u64 { Close } else { if kind =? 4u64 { Draw } else { Other } } } } } } } };
   { event = event, input = r.input } }
 #endif

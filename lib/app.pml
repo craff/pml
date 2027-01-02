@@ -46,7 +46,6 @@ type app⟨d,m⟩ = ∃s:ο, { start : d ; view : d ⇒ control⟨s,m⟩ ; step 
 
 // [late] says if the window does not show the last document.
 type shown⟨d,s⟩ = { document : d ; state : s ; width : uint64 ; height : uint64 ; late : bool ; date : uint64 }
-val whole : uint64 ⇒ uint64 ⇒ box = fun w h { { left = 0u64, top = 0u64, width = w, height = h } }
 val drawings : ∀s m, theme ⇒ control⟨s,m⟩ ⇒ s ⇒ uint64 ⇒ uint64 ⇒ list⟨drawing⟩ = fun t c s w h {
   let b = whole w h; let back : plate = { box = b, high = t.back, low = t.back, border = t.back, round = 0f32 };
   drawn b Plate[back] :: c.draw t b b s }
@@ -105,11 +104,11 @@ val use_shortcut : ∀d s m, input → window → control⟨s,m⟩ → event →
 type hover = { zones : list⟨drawing⟩ ; place : place ; held : bool ; shown : option⟨pointer⟩ }
 val no_hover : hover = { zones = [], place = { x = 0u64, y = 0u64 }, held = false, shown = None }
 val zones_of : list⟨drawing⟩ ⇒ list⟨drawing⟩ = fun l {
-  fold_left (fun m d { case d.form { Pointer[_] → d :: m | Plate[_] → m | Text[_] → m | Picture[_] → m | Scene[_] → m } }) [] l }
+  fold_left (fun m d { case d.form { Pointer[_] → d :: m | Plate[_] → m | Text[_] → m | Picture[_] → m | Scene[_] → m | Hole[_] → m } }) [] l }
 val rec pointer_at : list⟨drawing⟩ ⇒ place ⇒ pointer = fun l p {
   case l { [] → Arrow | d :: l →
     case d.form { Pointer[k] → if is_in d.clip p { k } else { pointer_at l p } | Plate[_] → pointer_at l p | Text[_] → pointer_at l p
-                  Picture[_] → pointer_at l p | Scene[_] → pointer_at l p } } }
+                  Picture[_] → pointer_at l p | Scene[_] → pointer_at l p | Hole[_] → pointer_at l p } } }
 val hover_after : event ⇒ hover ⇒ hover = fun e h {
   let at = fun p held { { zones = h.zones, place = p, held = held, shown = h.shown } };
   case e {
@@ -148,18 +147,24 @@ val draw_watch : theme ⇒ uint64 ⇒ watch ⇒ list⟨drawing⟩ = fun t w x {
 //// The loop ////////////////////////////////////////////////////////////////
 
 val if_closed : ∀d m, event ⇒ (d ⇒ list⟨m⟩) ⇒ d ⇒ list⟨m⟩ = fun e f d { if is_close e { f d } else { [] } }
-val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ watch ⇒ hover ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
-  fun k c t view step ending clock effects watch hover i w x fail {
+// The card draws in the window if [by_card], and [sides] is what it has. Otherwise each picture is sent to the window.
+type screen = { by_card : bool ; sides : sides }
+type shown_on = { input : input ; window : window ; screen : screen }
+val show_on : card → input → window → screen → list⟨drawing⟩ → uint64 → uint64 → fails⟨task_error⟩ →ꜝ shown_on = fun c i x s l w h fail {
+  if s.by_card { { input = i, window = x, screen = { by_card = true, sides = show_drawings c s.sides l w h } } } else {
+    let r = show_picture i x (draw_all (all_on c l) w h) fail; { input = r.input, window = r.window, screen = s } } }
+val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ control⟨s,m⟩) ⇒ (m ⇒ d ⇒ d) ⇒ ending⟨d,m⟩ ⇒ clock⟨d,m⟩ ⇒ effects⟨d,m⟩ ⇒ watch ⇒ screen ⇒ hover ⇒ input → window → shown⟨d,s⟩ → fails⟨task_error⟩ →ꜝ out =
+  fun k c t view step ending clock effects watch screen hover i w x fail {
     case k {
       0u64     → i.out
       k + 1u64 →
         // the other events that are there come before the next picture
         if ending.finished x.document { i.out } else { if x.late && length i.rest =? 0u64 {
           let start = if watch.shown { now {} } else { 0u64 };
-          let l = drawn_over (all_on c (drawings t (view x.document) x.state x.width x.height)) (draw_watch t x.width watch);
-          let r = show_picture i w (draw_all l x.width x.height) fail;
+          let l = drawn_over (drawings t (view x.document) x.state x.width x.height) (draw_watch t x.width watch);
+          let r = show_on c i w screen l x.width x.height fail;
           let watch = if watch.shown { after_picture start (now {}) watch } else { watch };
-          events k c t view step ending clock effects watch { zones = zones_of l, place = hover.place, held = hover.held, shown = hover.shown } r.input r.window (resized x x.width x.height false) fail
+          events k c t view step ending clock effects watch r.screen { zones = zones_of l, place = hover.place, held = hover.held, shown = hover.shown } r.input r.window (resized x x.width x.height false) fail
         } else {
           let r = update_pointer i w hover fail; let i = r.input; let w = r.window; let hover = r.hover;
           let running = clock.running x.document; let time = now {};
@@ -167,12 +172,12 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
           if h.late {
             let time = now {}; let past = smallest 100u64 (time - x.date);
             let document = fold_left (fun d m { step m d }) x.document (clock.tick past);
-            events k c t view step ending clock effects watch hover h.input w
+            events k c t view step ending clock effects watch screen hover h.input w
               { document = document, state = x.state, width = x.width, height = x.height, late = true, date = time } fail
           } else {
             let r = next_event h.input w fail; let hover = hover_after r.event hover;
             if is_function_key 12u64 r.event {
-              events k c t view step ending clock effects (switch_watch c r.window watch) hover r.input r.window (resized x x.width x.height true) fail } else {
+              events k c t view step ending clock effects (switch_watch c r.window watch) screen hover r.input r.window (resized x x.width x.height true) fail } else {
             let asked = if_closed r.event ending.asked x.document;
             if is_close r.event && not (some_message asked) { r.input.out }
             else {
@@ -180,15 +185,15 @@ val rec events : ∀d s m, ∀o, sized64⟨o⟩ ⇒ card ⇒ theme ⇒ (d ⇒ co
               let y = if some_message asked { told step asked x } else { react_to t view step heard.event heard.shown }; let y = after_effects effects step y;
               // the clock starts when the document begins to run
               let y = if running { y } else { { document = y.document, state = y.state, width = y.width, height = y.height, late = y.late, date = time } };
-              events k c t view step ending clock effects watch hover heard.input heard.window y fail } } } } } } }
+              events k c t view step ending clock effects watch screen hover heard.input heard.window y fail } } } } } } }
 
 // Until the window is closed.
 val run_app : ∀d m, app⟨d,m⟩ ⇒ str ⇒ uint64 ⇒ uint64 ⇒ fails⟨io_error⟩ →ꜝ {} = fun a title w h fail {
   let p = new_poll fail; let t = light 15f32; let c = open_card {};
   run p 4095u64 (fun out {
     let out = attempt out (fun out fail {
-      let r = open_window out p title w h fail;
-      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects { shown = false, text = "", since = 0u64, count = 0u64, rate = 0u64, took = 0u64 } no_hover r.input r.window
+      let r = open_window out p title w h fail; let screen = { by_card = give_to_card c r.window, sides = no_sides };
+      events (sized 18446744073709551615u64) c t a.view a.step a.ending a.clock a.effects { shown = false, text = "", since = 0u64, count = 0u64, rate = 0u64, took = 0u64 } screen no_hover r.input r.window
         (after_effects a.effects a.step { document = a.start, state = (a.view a.start).start, width = w, height = h, late = false, date = now {} }) fail }) (fun e { fail e.error });
     finish out }) fail;
   close_poll p }

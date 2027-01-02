@@ -227,8 +227,9 @@ follow the last version of PML: **PMLSurf** (surfaces, graphical toolkit) and **
 ## Asked on 2 January
 
 - [ ] The warnings of `make lib` and of PMLSurf: 43 automatic proofs of one second or more, 28 places with unreachable code.
-- [ ] Makefiles for PMLSurf and PMLHttp, for a PML that is installed.
+- [x] Makefiles for PMLSurf and PMLHttp, for a PML that is installed.
 - [ ] Toolkit: hide the interface (F10), full screen (F11), the shape of the mouse on the four systems, the scene in a worker.
-- [ ] PMLSurf: options of the command line, first the name of the scene; all the examples of CamlSurf.
+- [x] PMLSurf: options of the command line, first the name of the scene (#291). One shader for the scene (#292).
+- [ ] PMLSurf: all the examples of CamlSurf, which need the functions of x, y and z in the shaders; a quadtree for many small objects.
 - [ ] PMLSurf: the right object for each part of a declaration (color, size, opacity, surface); texts only for the expressions.
 - [x] F12 shows the card, the system and the speed (#288). The scenes are drawn faster (#289, #290).

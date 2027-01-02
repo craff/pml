@@ -149,3 +149,7 @@
 282 | ok | arbres et tables, prouvés
 283 | ok | le clavier dans les listes, arbres et tables
 284 | look | le dernier commit seulement : le flot des tableaux et des types inconnus
+285 | ok | la boule et le trackball
+286 | look | le dernier commit : le conflit dans eval.ml
+287 | ok | textes riches, place_law
+288 | ok | F12 : carte, système, vitesse ; horloge à 60

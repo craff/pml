@@ -157,3 +157,5 @@
 290 | ok | peinture par lignes, mêmes pixels
 291 | ok | arguments et options
 292 | ok | either, variables par 4
+293 | ok | fonctions dans les shaders, processeur = carte
+294 | look | curseur : x11.pml et wayland.pml

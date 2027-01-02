@@ -15,14 +15,14 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 7 | [#52](https://github.com/craff/pml/pull/52) | ✅ merge | Entiers machine de 8 à 64 bits, signés et non signés | `compiler/mixed` (#51) | +596 −76 |
 | 8 | [#53](https://github.com/craff/pml/pull/53) | 👀 look first | Petits champs dans l'entête des blocs | `int/sizes` (#52) | +351 −71 |
 | 9 | [#54](https://github.com/craff/pml/pull/54) | ✅ merge | repr dans l'entête pour les listes et les arbres polymorphes | `compiler/small-fields` (#53) | +393 −99 |
-| 10 | [#55](https://github.com/craff/pml/pull/55) | ✅ merge | Tableaux dans le noyau et l'interprète | `compiler/repr` (#54) | +442 −22 |
+| 10 | [#55](https://github.com/craff/pml/pull/55) | ✅ merge | Tableaux dans le noyau et l'interprète | `compiler/repr` (#54) | +442 −23 |
 | 11 | [#56](https://github.com/craff/pml/pull/56) |  | Compilation des tableaux | `int/arrays` (#55) | +929 −16 |
 | 12 | [#57](https://github.com/craff/pml/pull/57) |  | Recherche dichotomique et maximum dans les tableaux, prouvés | `compiler/arrays` (#56) | +518 −0 |
-| 13 | [#58](https://github.com/craff/pml/pull/58) |  | Type des index en paramètre des tableaux | `examples/arrays` (#57) | +711 −260 |
+| 13 | [#58](https://github.com/craff/pml/pull/58) |  | Type des index en paramètre des tableaux | `examples/arrays` (#57) | +710 −259 |
 | 14 | [#59](https://github.com/craff/pml/pull/59) |  | Continuation appelée par une fonction qui n'alloue pas | `int/array-index` (#58) | +8 −1 |
 | 15 | [#60](https://github.com/craff/pml/pull/60) |  | Adresses de champs gardées pendant un appel | `fix/restore-allocation` (#59) | +91 −17 |
 | 16 | [#61](https://github.com/craff/pml/pull/61) |  | Mise à jour des tableaux en place | `fix/derived-addresses` (#60) | +165 −30 |
-| 17 | [#62](https://github.com/craff/pml/pull/62) |  | Tri stable des tableaux, prouvé | `compiler/array-update` (#61) | +1531 −56 |
+| 17 | [#62](https://github.com/craff/pml/pull/62) |  | Tri stable des tableaux, prouvé | `compiler/array-update` (#61) | +1489 −41 |
 | 18 | [#63](https://github.com/craff/pml/pull/63) |  | Échec d'une preuve en temps exponentiel | `examples/array-sort` (#62) | +37 −6 |
 | 19 | [#64](https://github.com/craff/pml/pull/64) |  | Charge des threads d'un programme, avec le nom des tâches | `examples/array-sort` (#62) | +169 −13 |
 | 20 | [#65](https://github.com/craff/pml/pull/65) |  | Benchmarks : fold et tri fusion parallèles | `bench/trace` (#64) | +206 −0 |
@@ -225,6 +225,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 | 217 | [#290](https://github.com/craff/pml/pull/290) | ✅ merge | The window is painted faster | `compiler/card-tiles` (#289) | +85 −5 |
 | 218 | [#291](https://github.com/craff/pml/pull/291) | ✅ merge | The arguments and the options of a program | `lib/fast-painting` (#290) | +89 −0 |
 | 219 | [#292](https://github.com/craff/pml/pull/292) | ✅ merge | Shaders: a branch, and the numbers by 4 | `lib/options` (#291) | +25 −13 |
+| 220 | [#293](https://github.com/craff/pml/pull/293) | ✅ merge | Les fonctions usuelles dans les shaders | `lib/shader-branch` (#292) | +22 −4 |
+| 221 | [#294](https://github.com/craff/pml/pull/294) | 👀 look first | La forme du curseur de la souris | `lib/shader-functions` (#293) | +340 −39 |
 
 ## Reviews
 
@@ -363,6 +365,8 @@ The reviews are made by an independent agent: ✅ you can merge, 👀 look at th
 - **#290** ✅ merge: peinture par lignes, mêmes pixels
 - **#291** ✅ merge: arguments et options
 - **#292** ✅ merge: either, variables par 4
+- **#293** ✅ merge: fonctions dans les shaders, processeur = carte
+- **#294** 👀 look first: curseur : x11.pml et wayland.pml
 
 ## Branches to delete
 

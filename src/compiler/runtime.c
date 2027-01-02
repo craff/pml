@@ -32,11 +32,12 @@ typedef uintptr_t word;
 #define CONT 16               /* continuation */
 #define STATIC 24             /* constant closure */
 #define LAZY 32               /* code, state, result, and values used by the code */
-/* Then: 10 bits for the number of values, 6 bits for the number of raw words, and 40
-   bits for the program, with the index of the constructor. A continuation only has a
-   size. */
+/* Then: 10 bits for the number of values, 6 bits for the number of raw words, 8 bits
+   that say which ones of the first raw words are values, and 32 bits for the index of
+   the constructor. A continuation only has a size. */
 #define NB_VALUES(w) ((w) >> 8 & 1023)
 #define NB_RAWS(w) ((w) >> 18 & 63)
+#define MASK(w) ((w) >> 24 & 255)
 #define WSIZE(w) (KIND(w) == CONT ? (w) >> 8 : NB_VALUES(w) + NB_RAWS(w))
 #define FIRST(w) (KIND(w) != VALUES)        /* position of the first value */
 #define LAST(w) (FIRST(w) + NB_VALUES(w))   /* position after the last one */
@@ -759,6 +760,14 @@ static void mark_cont(cont *k) {
 }
 
 /* Visit what the blocks contain. */
+static inline void visit_field(thread *t, val v, word w, size_t i, int minor, int deep) {
+  int result = KIND(w) == LAZY && i == 2;
+  val x = LOAD(F(v) + i);
+  val y = visit(t, x, deep || !(minor || result));
+  if (x != y) SET(F(v) + i, y);
+  if (result && !minor && !IS_ATOMIC(y) && y && in_minor(y)) push(&t->grey, (word)v);
+}
+
 static void visit_blocks(thread *t, int deep) {
   while (self.todo.nb) {
     val v = (val)self.todo.data[--self.todo.nb];
@@ -770,14 +779,10 @@ static void visit_blocks(thread *t, int deep) {
       visit_cont(t, v, !minor);
       continue;
     }
-    for (size_t i = FIRST(w); i < LAST(w); i++) {
-      int result = KIND(w) == LAZY && i == 2;
-      val x = LOAD(F(v) + i);
-      val y = visit(t, x, deep || !(minor || result));
-      if (x != y) SET(F(v) + i, y);
-      if (result && !minor && !IS_ATOMIC(y) && y && in_minor(y))
-        push(&t->grey, (word)v);
-    }
+    for (size_t i = FIRST(w); i < LAST(w); i++) visit_field(t, v, w, i, minor, deep);
+    size_t i = LAST(w);
+    for (word m = MASK(w); m; m >>= 1, i++)
+      if (m & 1) visit_field(t, v, w, i, minor, deep);
   }
 }
 
@@ -792,8 +797,11 @@ static void mark_all(void) {
       val v = (val)major.todo.data[--major.todo.nb];
       word w = LOAD(&W(v));
       if (KIND(w) == CONT) mark_cont(v);
-      else
+      else {
         for (size_t i = FIRST(w); i < LAST(w); i++) mark(LOAD(F(v) + i));
+        size_t i = LAST(w);
+        for (word m = MASK(w); m; m >>= 1, i++) if (m & 1) mark(LOAD(F(v) + i));
+      }
     }
     pthread_mutex_lock(&major.mutex);
     stack s = major.shaded;
@@ -1227,9 +1235,13 @@ static inline void forget(val v) {
   word w = LOAD(&W(v));
   if (!(w & 1) || KIND(w) != LAZY || WSIZE(w) <= 3) return;
   int minor = in_minor(v);
-  if (!minor) for (size_t i = 3; i < LAST(w); i++) shade(F(v)[i]);
+  if (!minor) {
+    for (size_t i = 3; i < LAST(w); i++) shade(F(v)[i]);
+    size_t i = LAST(w);
+    for (word m = MASK(w); m; m >>= 1, i++) if (m & 1) shade(F(v)[i]);
+  }
   while ((w & 1) && WSIZE(w) > 3) {
-    word new = (w & ~((word)0xffff << 8)) | 2 << 8 | 1 << 18;
+    word new = (w & ~((word)0xffffff << 8)) | 2 << 8 | 1 << 18;
     if (world.nb == 1 && minor) { W(v) = new; return; }
     if (CAS(&W(v), &w, new)) return;
   }

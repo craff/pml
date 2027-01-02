@@ -30,10 +30,12 @@ From the lowest bit, the header contains:
 
     8 bits   always 1, mark for the minor GC, colour for the major one, kind, 2 free bits
     10 bits  number of values
-    6 bits   number of raw words, for instance machine integers
-    40 bits  for the program: index of the constructor
+    6 bits   number of other words, for instance machine integers
+    8 bits   mask: which ones of the first other words are values
+    32 bits  index of the constructor
 
-The values come first, and then the raw words. The other *kinds* are the closures and the
+The values come first, and then the other words. The mask is for the fields of polymorphic
+blocks that contain a value or a raw integer: their position does not depend on it. The other *kinds* are the closures and the
 lazy values, that start with the address of their code, the static blocks, which are not
 visited, and the continuations, with a size of 56 bits. So the GC does not need to know
 the types: the blocks of a polymorphic function like `fold_left` describe themselves.
@@ -50,6 +52,11 @@ The stack
 
 The GC moves blocks, so it must find, and update, all the values which are used by the
 functions being executed. They are in the native stack, where LLVM wants to put them.
+
+**Two registers.** These tables cannot say that a register is a value or a raw integer
+according to the call. So a variable that may be both has two registers: a value, and a raw
+integer. When it is an integer, the first one contains the odd number `CRaw` (-13), that the
+GC does not visit. This is only used where both kinds may come (see `repr.ml`).
 
 **Tables.** A value is a pointer in the address space 1, and the calls that may start a
 GC are *statepoints*. For each of them, LLVM saves the living values in the frame, reads

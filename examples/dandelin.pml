@@ -113,7 +113,7 @@ val shadows_box : document ⇒ control⟨held,action⟩ = fun d { check_box "Sha
 val mirrors_box : document ⇒ control⟨held,action⟩ = fun d { check_box "Mirrors" (not (d.view.quality.mirrors =? 0u64)) Mirrors }
 val program : app⟨document,action⟩ =
   { start = { time = 0f64, speed = 1f64, paused = false, view = { turn = -0.5f64, tilt = 0.3f64, quality = { shadows = false, mirrors = 0u64 } } }
-  , step = act, finished = fun _ { false }, clock = { running = fun d { not d.paused }, tick = fun n { Tick[n] :: [] } }
+  , step = act, finished = fun _ { false }, clock = { running = fun d { not d.paused }, tick = fun n { Tick[n] :: [] } }, effects = no_effects
   , view = fun d {
       let v = d.view;
       let scene : uint64 ⇒ uint64 ⇒ scene⟨action⟩ = fun w h {

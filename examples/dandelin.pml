@@ -21,6 +21,7 @@ include lib.scene
 include lib.control
 include lib.scroll
 include lib.app
+include lib.vector32
 include lib.space
 include lib.solids
 include examples.space

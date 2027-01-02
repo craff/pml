@@ -13,17 +13,11 @@ include lib.shader
 include lib.shader_row
 include lib.picture
 include lib.scene
+include lib.vector32
 include lib.space
 
-type vector32 = vector⟨float32⟩
 type quadric32 = quadric⟨float32⟩
 type material32 = material⟨float32⟩
-val dot32 : vector32 ⇒ vector32 ⇒ float32 = fun s t { s.x *ᶠ₃₂ t.x +ᶠ₃₂ s.y *ᶠ₃₂ t.y +ᶠ₃₂ s.z *ᶠ₃₂ t.z }
-val cross32 : vector32 ⇒ vector32 ⇒ vector32 = fun s t {
-  { x = s.y *ᶠ₃₂ t.z -ᶠ₃₂ s.z *ᶠ₃₂ t.y, y = s.z *ᶠ₃₂ t.x -ᶠ₃₂ s.x *ᶠ₃₂ t.z, z = s.x *ᶠ₃₂ t.y -ᶠ₃₂ s.y *ᶠ₃₂ t.x } }
-val along32 : vector32 ⇒ float32 ⇒ vector32 ⇒ vector32 = fun s k t { { x = s.x +ᶠ₃₂ k *ᶠ₃₂ t.x, y = s.y +ᶠ₃₂ k *ᶠ₃₂ t.y, z = s.z +ᶠ₃₂ k *ᶠ₃₂ t.z } }
-val scale32 : float32 ⇒ vector32 ⇒ vector32 = fun k s { { x = k *ᶠ₃₂ s.x, y = k *ᶠ₃₂ s.y, z = k *ᶠ₃₂ s.z } }
-val unit32 : vector32 ⇒ vector32 = fun s { let r = dot32 s s; if r =?ᶠ₃₂ 0f32 { s } else { scale32 (1f32 /ᶠ₃₂ f32_sqrt r) s } }
 
 //// Surfaces: each one is negative on one side //////////////////////////////
 
@@ -77,6 +71,10 @@ val object_of : ∀m, ∀u:ο→ο, shader⟨u⟩ ⇒ layout⟨u⟩ ⇒ u⟨floa
 val turn_around : vector32 ⇒ float32 ⇒ float64 ⇒ float64 ⇒ float32 ⇒ float32 ⇒ camera⟨float32⟩ = fun to r turn tilt size ratio {
   let f = fun x { r *ᶠ₃₂ f32_of_f64 x }; let flat = cos tilt;
   look_at { x = to.x +ᶠ₃₂ f (flat *ᶠ sin turn), y = to.y +ᶠ₃₂ f (sin tilt), z = to.z +ᶠ₃₂ f (flat *ᶠ cos turn) } to size ratio }
+
+// The camera at the distance [r] of [to], as for [turn_around].
+val camera_of : frame ⇒ vector32 ⇒ float32 ⇒ float32 ⇒ float32 ⇒ camera⟨float32⟩ = fun f to r size ratio {
+  { eye = along32 to r f.near, ahead = scale32 -1f32 f.near, right = scale32 (ratio *ᶠ₃₂ size) f.right, up = scale32 size f.up } }
 
 // The scene is drawn by one shader, which stays the same when the solids move.
 val space_object : ∀m, quality ⇒ space⟨float32⟩ ⇒ option⟨m⟩ ⇒ option⟨object⟨m⟩⟩ = fun quality s click {

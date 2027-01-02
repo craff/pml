@@ -61,7 +61,7 @@ val shadows_law : ∀h∈theme, ∀b∈box, ∀p∈mouse, ∀s∈held, ∀d∈do
 
 val first_view : view = { turn = 0.2f64, tilt = 0.35f64, quality = { shadows = true, mirrors = 2u64 }, coarse = false, moving = false }
 val program : app⟨document,action⟩ =
-  { start = { view = first_view, asked = false, finished = false }, step = act, finished = fun d { d.finished }, clock = no_clock
+  { start = { view = first_view, asked = false, finished = false }, step = act, finished = fun d { d.finished }, clock = no_clock, effects = no_effects
   , view = fun d {
       let v = d.view;
       let scene : uint64 ⇒ uint64 ⇒ scene⟨action⟩ = fun w h {

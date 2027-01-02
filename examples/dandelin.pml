@@ -120,7 +120,7 @@ val program : app⟨document,action⟩ =
         let ratio = if h =? 0u64 { 1f32 } else { f32_of_u64 w /ᶠ₃₂ f32_of_u64 h };
         let camera = turn_around (xyz 0f32 1.75f32 0f32) 8f32 v.turn v.tilt 0.3f32 ratio;
         case space_object v.quality (dandelin_space camera (figure_at d.time)) None { None → [] | Some[o] → o :: [] } };
-      margin 12u64 (above (draggable (fun x y { Turn[{ x = x, y = y }] }) Stop (canvas_for 4u64 300u64 300u64 scene)) (above (label (lengths d))
+      margin 12u64 (above (draggable (fun x y { Turn[{ x = x, y = y }] }) Stop (canvas_for { grain = 4u64, smooth = true } 300u64 300u64 scene)) (above (label (lengths d))
         (beside (pause_button d) (beside restart_button (beside slower_button (beside faster_button
           (beside (time_slider d) (beside (shadows_box d) (mirrors_box d))))))))) } }
 val main : {} =

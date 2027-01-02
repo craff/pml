@@ -27,7 +27,8 @@
   F(void, RenderbufferStorage, (unsigned, unsigned, int, int)) F(void, FramebufferRenderbuffer, (unsigned, unsigned, unsigned, unsigned)) \
   F(unsigned, CheckFramebufferStatus, (unsigned)) F(void, Viewport, (int, int, int, int)) F(void, Enable, (unsigned)) \
   F(void, Disable, (unsigned)) F(void, ClearColor, (float, float, float, float)) F(void, Clear, (unsigned)) F(void, DrawArrays, (unsigned, int, int)) \
-  F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) F(unsigned, GetError, (void))
+  F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) F(unsigned, GetError, (void)) \
+  F(void, BlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned))
 
 enum { PML_CARD_PROGRAMS = 64, PML_CARD_LOG = 2000 };
 
@@ -35,8 +36,9 @@ struct pml_card {
 #define F(result, name, args) result (PML_GL *name) args;
   PML_CARD_FUNCTIONS(F)
 #undef F
-  int started, ready, width, height, es;
+  int started, ready, width, height, scale, es;
   unsigned array, frame, colors, depths;
+  unsigned small, small_colors;         /* the picture, if the one of [frame] has [scale] x [scale] points for each pixel */
   void *display, *surface, *context;
   void *use;                            /* to change the context of the thread */
   /* the last programs, with their texts: a picture that moves keeps them */
@@ -146,6 +148,7 @@ static void pml_card_find_all(struct pml_card *c) {
     if (ok) {
       c->GenVertexArrays(1, &c->array); c->BindVertexArray(c->array);
       c->GenFramebuffers(1, &c->frame); c->GenRenderbuffers(1, &c->colors); c->GenRenderbuffers(1, &c->depths);
+      c->GenFramebuffers(1, &c->small); c->GenRenderbuffers(1, &c->small_colors);
       c->ready = 1;
     }
   } else pml_card_error(c, "the context of OpenGL cannot be used");
@@ -190,22 +193,27 @@ static unsigned pml_card_program(struct pml_card *c, const char *vertex, size_t 
 }
 
 /* Draw [count] objects in [pixels], 4 bytes for each pixel. The texts are one after the other in [texts], and the variables in [values]:
-   [sizes] has the size of the text and the number of variables of each object. The result is 0, or 1 if [log] has an error. */
-static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t width, uint64_t height, const char *vertex, uint64_t m, uint64_t count,
+   [sizes] has the size of the text and the number of variables of each object. With [scale] = 2, a pixel is the mean of 4 points. The result is 0, or 1 if [log] has an error. */
+static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t w, uint64_t h, int scale, const char *vertex, uint64_t m, uint64_t count,
                          const char *texts, const float *values, const uint64_t *sizes) {
   const unsigned frames = 0x8d40, renders = 0x8d41;
+  const int width = (int)w * scale, height = (int)h * scale;
   c->log[0] = 0;
   if (!pml_card_enter(c)) { pml_card_error(c, "the context of OpenGL cannot be used"); pml_card_leave(c); return 1; }
   c->BindVertexArray(c->array); c->BindFramebuffer(frames, c->frame);
-  if (c->width != (int)width || c->height != (int)height) {
-    c->BindRenderbuffer(renders, c->colors); c->RenderbufferStorage(renders, 0x8058, (int)width, (int)height);
-    c->BindRenderbuffer(renders, c->depths); c->RenderbufferStorage(renders, 0x8cac, (int)width, (int)height);
+  if (c->width != width || c->height != height || c->scale != scale) {
+    c->BindRenderbuffer(renders, c->colors); c->RenderbufferStorage(renders, 0x8058, width, height);
+    c->BindRenderbuffer(renders, c->depths); c->RenderbufferStorage(renders, 0x8cac, width, height);
     c->FramebufferRenderbuffer(frames, 0x8ce0, renders, c->colors); c->FramebufferRenderbuffer(frames, 0x8d00, renders, c->depths);
-    c->width = (int)width; c->height = (int)height;
+    if (scale > 1) {
+      c->BindRenderbuffer(renders, c->small_colors); c->RenderbufferStorage(renders, 0x8058, (int)w, (int)h);
+      c->BindFramebuffer(frames, c->small); c->FramebufferRenderbuffer(frames, 0x8ce0, renders, c->small_colors); c->BindFramebuffer(frames, c->frame);
+    }
+    c->width = width; c->height = height; c->scale = scale;
   }
   if (c->CheckFramebufferStatus(frames) != 0x8cd5) { pml_card_error(c, "this size is refused"); c->width = 0; }
   else {
-    c->Viewport(0, 0, (int)width, (int)height); c->Enable(0x0b71); c->Disable(0x0be2); c->Disable(0x0bd0);
+    c->Viewport(0, 0, width, height); c->Enable(0x0b71); c->Disable(0x0be2); c->Disable(0x0bd0);
     c->ClearColor(0, 0, 0, 0); c->Clear(0x4100);
     for (uint64_t i = 0; i < count; i++) {
       unsigned p = pml_card_program(c, vertex, m, texts, sizes[2 * i]);
@@ -215,17 +223,22 @@ static int pml_card_draw_all(struct pml_card *c, char *pixels, uint64_t width, u
       c->DrawArrays(4, 0, 3);
       texts += sizes[2 * i]; values += sizes[2 * i + 1];
     }
-    c->ReadPixels(0, 0, (int)width, (int)height, 0x1908, 0x1401, pixels);
+    if (scale > 1) {
+      /* [frame] is read and [small] is written, and then [small] is read */
+      c->BindFramebuffer(0x8ca9, c->small); c->BlitFramebuffer(0, 0, width, height, 0, 0, (int)w, (int)h, 0x4000, 0x2601);
+      c->BindFramebuffer(0x8ca8, c->small);
+    }
+    c->ReadPixels(0, 0, (int)w, (int)h, 0x1908, 0x1401, pixels);
     if (c->GetError()) pml_card_error(c, "an error of OpenGL");
   }
   pml_card_leave(c);
   return c->log[0] != 0;
 }
-static int pml_card_draw(struct pml_card *c, char *pixels, uint64_t width, uint64_t height, const char *vertex, uint64_t m, uint64_t count,
+static int pml_card_draw(struct pml_card *c, char *pixels, uint64_t width, uint64_t height, int scale, const char *vertex, uint64_t m, uint64_t count,
                          const char *texts, const float *values, const uint64_t *sizes) {
   if (!pml_card_ready(c)) return 1;
   pml_card_lock();
-  int r = pml_card_draw_all(c, pixels, width, height, vertex, m, count, texts, values, sizes);
+  int r = pml_card_draw_all(c, pixels, width, height, scale, vertex, m, count, texts, values, sizes);
   pml_card_unlock();
   return r;
 }

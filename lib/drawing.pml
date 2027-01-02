@@ -78,11 +78,12 @@ val paint : box ⇒ (uint64 ⇒ uint64 ⇒ point_color) ⇒ picture ⇒ picture 
 //// Drawings ////////////////////////////////////////////////////////////////
 
 // The color of a plate goes from [high] to [low], its corners are round, and its border has one pixel. The pictures, also the ones of
-// the scenes, have one point for each square of [grain] pixels. Nothing is drawn out of [clip].
+// the scenes, have one point for each square of [grain] pixels. If the card draws a scene and it is [smooth], each pixel is the mean of
+// several points. Nothing is drawn out of [clip].
 type plate = { box : box ; high : color ; low : color ; border : color ; round : float32 }
 type form = [ Plate of plate ; Text of { left : uint64 ; top : uint64 ; face : face ; text : str ; color : color }
             ; Picture of { box : box ; grain : pos64 ; picture : picture }
-            ; Scene of { box : box ; grain : pos64 ; scene : scene⟨{}⟩ } ]
+            ; Scene of { box : box ; grain : pos64 ; smooth : bool ; scene : scene⟨{}⟩ } ]
 type drawing = { clip : box ; form : form }
 
 // The distance to the border, positive outside.
@@ -107,11 +108,13 @@ val rec #loop draw_letters : list⟨letter_place⟩ ⇒ box ⇒ color ⇒ uint64
       let m = k.image; let x = left + k.x + m.left; let y = top + m.top;
       let b = common clip { left = x, top = y, width = m.width, height = m.height };
       draw_letters l clip c left top (paint b (draw_letter m c x y) p) } }
-// The last byte of a point of [q] is 0 where nothing is drawn.
+// The last byte of a point of [q] is the part that is drawn, from 0 to 255, and the other ones are already multiplied by it.
 val put_picture : box ⇒ box ⇒ pos64 ⇒ picture ⇒ picture ⇒ picture = fun clip b grain q p {
   paint (common clip b) (fun x y {
     let i = 4u64 * (((y - b.top) / grain) * q.width + (x - b.left) / grain); let byte = fun k { u8_to_u64 (at q.bytes (i + k)) };
-    { color = { red = byte 2u64, green = byte 1u64, blue = byte 0u64 }, cover = byte 3u64 } }) p }
+    let cover = byte 3u64; let color = fun k {
+      if 0u64 < cover && cover < 255u64 { let n = byte k * 255u64 / cover; if n ≤ 255u64 { n } else { 255u64 } } else { byte k } };
+    { color = { red = color 2u64, green = color 1u64, blue = color 0u64 }, cover = cover } }) p }
 val draw_form : picture ⇒ drawing ⇒ picture = fun p d {
   case d.form {
     Plate[q]    → paint (common d.clip q.box) (draw_plate q) p

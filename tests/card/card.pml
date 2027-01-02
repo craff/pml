@@ -16,6 +16,7 @@ include lib.scene
 include lib.card
 include examples.shaders
 include examples.balls
+include lib.vector32
 include lib.solids
 include examples.space
 

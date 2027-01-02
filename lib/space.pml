@@ -8,12 +8,12 @@ include lib.uint64
 include lib.uint64_proofs
 include lib.uint64_order
 include lib.float32
+include lib.vector32
 include lib.shader
 include lib.shader_row
 include lib.picture
 include lib.scene
 
-type vector⟨v⟩ = { x : v ; y : v ; z : v }
 // xx x^2 + yy y^2 + zz z^2 + xy x y + yz y z + zx z x + a x + b y + c z + d
 type quadric⟨v⟩ = { xx : v ; yy : v ; zz : v ; xy : v ; yz : v ; zx : v ; a : v ; b : v ; c : v ; d : v }
 // [mirror] is the part of the light that comes from the reflection, from 0 to 1, and [shine] is the size of the white spot.

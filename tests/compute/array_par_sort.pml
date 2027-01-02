@@ -7,6 +7,7 @@ include lib.list_insert_sort
 include lib.order
 include lib.uint64
 include lib.uint64_order
+include lib.uint64_total
 include lib.int8
 include lib.array
 include lib.index
@@ -17,10 +18,6 @@ include lib.string
 include lib.string_print
 include lib.chars
 
-val leq_total64 : ∀x y∈uint64, x ≤ y || y ≤ x = fun x y {
-  if x ≤ y { qed } else { use not_leq x y {}; qed } }
-val by_value : total_preorder⟨uint64⟩ =
-  { cmp = fun x y { x ≤ y }, refl = leq_refl64, trans = leq_trans64, total = leq_total64 }
 // Only the number of tens is compared, so we see if the sort is stable.
 val by_tens : total_preorder⟨uint64⟩ =
   { cmp   = fun x y { x / 10u64 ≤ y / 10u64 }

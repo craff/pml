@@ -22,5 +22,6 @@ depends: [
   "pacomb"       { = "1.4.4" }
 ]
 
-build: [ [ "dune" "build" "-p" name "-j" jobs ] ]
+build: [ [ make "bin" "lib" "JOBS=%{jobs}%" ] ]
+install: [ [ make "install" "PREFIX=%{prefix}%" ] ]
 run-test: [ [ "dune" "runtest" "-p" name "-j" jobs ] ]

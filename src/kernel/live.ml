@@ -16,7 +16,7 @@ let eval : e_term -> e_valu = fun t ->
   Flow.record eval t
 
 (** Values are duplicated when files are loaded, but not their position. *)
-let value_id : value -> Flow_abs.def = fun d ->
+let value_id : value -> Flow_data.def = fun d ->
   (d.value_name.elt, Flow.loc d.value_name.pos)
 
 let is_unit = function VReco(_,m) -> A.length m = 0 | _ -> false
@@ -34,14 +34,16 @@ let rec erasable : (Flow.t -> bool) -> e_term -> bool = fun pure t ->
      A.for_all (fun _ b -> erasable (snd (unbind b))) m
   | _                            -> false
 
+(** Definitions, given by their name and position. *)
+type defs = (Flow_data.def, unit) Hashtbl.t
+
 (** Applications of functions without effects. The effects come from the typing, except
-    [print]: we search the functions that may print, or call another one that may. *)
-let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_term)
-    -> e_term list -> Flow.t -> bool =
-  fun edges users def roots ->
-  let pure = Hashtbl.create 1001 in
-  List.iter (fun (f,g) -> if g = Flow.Pure then Hashtbl.replace pure f ()) edges;
-  let funs = Hashtbl.create 1001 in  (* functions of each application *)
+    [print]: we search the functions that may print, or call another one that may. The
+    edges must be the ones of all the definitions which are found here. *)
+let pure_calls : (defs -> (Flow.t * Flow.t) list) -> (value -> e_term) -> e_term list
+    -> Flow.t -> bool =
+  fun edges def roots ->
+  let lams = ref [] in
   let calls = Hashtbl.create 1001 in (* functions around each application *)
   let bad = Hashtbl.create 101 in    (* functions that print *)
   let defs = Hashtbl.create 101 in
@@ -55,7 +57,7 @@ let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> 
     | VVdef(d)        ->
        let id = value_id d in
        if not (Hashtbl.mem defs id) then (Hashtbl.add defs id (); term [] (def d))
-  and func k = List.iter (fun u -> Hashtbl.add funs u k) (users k)
+  and func k = lams := k :: !lams
   and call fs k = List.iter (fun f -> Hashtbl.add calls k f) fs
   and term fs t = match t with
     | TVari _ | TClck _ | TOper _ -> ()
@@ -78,6 +80,12 @@ let pure_calls : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> 
     | SFram(k,t,s)    -> call fs k; term fs t; stac fs s
   in
   List.iter (term []) roots;
+  let edges = edges defs in
+  let users = Flow.users edges in
+  let pure = Hashtbl.create 1001 in
+  List.iter (fun (f,g) -> if g = Flow.Pure then Hashtbl.replace pure f ()) edges;
+  let funs = Hashtbl.create 1001 in  (* functions of each application *)
+  List.iter (fun k -> List.iter (fun u -> Hashtbl.add funs u k) (users k)) !lams;
   let todo = Queue.create () in
   Hashtbl.iter (fun k () -> Queue.add k todo) bad;
   while not (Queue.is_empty todo) do
@@ -101,7 +109,7 @@ let branches m =
 
 type t =
   { nodes : (Flow.t, unit) Hashtbl.t (** accessible nodes *)
-  ; defs  : (Flow_abs.def, unit) Hashtbl.t (** accessible definitions *)
+  ; defs  : (Flow_data.def, unit) Hashtbl.t (** accessible definitions *)
   ; parts : (Flow.t * string, bool) Hashtbl.t
   (** is this part of the node accessible ? *)
   ; sons  : (Flow.t * string, Flow.t) Hashtbl.t
@@ -110,10 +118,9 @@ type t =
       flows to a variable is also a son of the parents of the variable. *) }
 
 (** [def] gives the term used for the values already defined. *)
-let compute : (Flow.t * Flow.t) list -> (Flow.t -> Flow.t list) -> (value -> e_term)
+let compute : (Flow.t -> bool) -> (Flow.t -> Flow.t list) -> (value -> e_term)
     -> e_term list -> t =
-  fun edges users_of def roots ->
-  let pure = pure_calls edges users_of def roots in
+  fun pure users_of def roots ->
   let res = { nodes = Hashtbl.create 1001 ; defs = Hashtbl.create 101
             ; parts = Hashtbl.create 1001
             ; sons = Hashtbl.create 1001 } in
@@ -300,14 +307,15 @@ let links : (Flow.t -> Flow.t list) -> t -> (Flow.t * Flow.t) list =
 
 (** To call at the end of a file: test the graphs and the layout with what was
     recorded during the evaluation, and forget it. *)
-let check : Flow_abs.edges -> unit = fun edges ->
+let check : Flow_data.edges -> unit = fun edges ->
   let edges = List.concat_map snd edges in
   List.iter (fun (f,g) -> Flow.(log_flw "%a -> %a" print f print g)) edges;
   if !Flow.check && !roots <> [] then
     begin
       let users = Flow.users edges in
       let def d = TValu(Lazy.force d.value_eval) in
-      let live = compute edges users def !roots in
+      let pure = pure_calls (fun _ -> edges) def !roots in
+      let live = compute pure users def !roots in
       let dead (k, c) b l = if b then l else (k, c) :: l in
       let dead = List.sort compare (Hashtbl.fold dead live.parts []) in
       List.iter (fun (k,c) -> Flow.(log_flw "%a: %s is dead" print k c)) dead;

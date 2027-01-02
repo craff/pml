@@ -640,23 +640,47 @@ let replayed : point -> fn -> int -> (int * int) list -> bool =
   List.exists test fn.events
 
 (** The sets only grow, so the number of steps is at most the number of fields for each
-    point. *)
-let propagate : point list -> unit = fun points ->
-  let changed = ref true in
-  let backward p =
-    let now = List.fold_left (fun s u -> S.union (read_now u) s) p.now p.uses in
-    let later = List.fold_left (fun s u -> S.union (read_later u) s) p.later p.uses in
-    let later = List.fold_left (fun s q -> S.union (any q) s) later p.next in
-    let kept = List.fold_left (fun s u -> S.union (read_kept u) s) p.kept p.uses in
-    let (now, later, kept) = (keep_parts p now, keep_parts p later, keep_parts p kept) in
-    if not (S.equal now p.now && S.equal later p.later && S.equal kept p.kept) then
-      (p.now <- now; p.later <- later; p.kept <- kept; changed := true);
+    point. [read] is what [points] need about the uses. *)
+let propagate : point list * point list -> unit = fun (points, read) ->
+  (* what is examined again when a point changes: a use of another point, or where its value goes *)
+  let users = Hashtbl.create 1001 and results = Hashtbl.create 1001 and todo = Queue.create () in
+  let wait ((waiting, _) as e) = if not !waiting then (waiting := true; Queue.add e todo) in
+  let rec grow p (now, later, kept) =
+    let fresh s t = S.diff (keep_parts p t) s in
+    let (now, later, kept) = (fresh p.now now, fresh p.later later, fresh p.kept kept) in
+    if not (S.is_empty now && S.is_empty later && S.is_empty kept) then
+      begin
+        p.now <- S.union p.now now; p.later <- S.union p.later later; p.kept <- S.union p.kept kept;
+        List.iter wait (Hashtbl.find_all users p.born);
+        List.iter (fun (news, e) -> news := S.union now (S.union later !news); wait e) (Hashtbl.find_all results p.born);
+        in_thread p
+      end
+  and in_thread p =
     if S.mem thread (any p) || S.mem threads (any p) then
-      List.iter (fun q ->
-        if not (S.mem thread q.later) then
-          (q.later <- S.add thread q.later; changed := true)) p.inside
+      List.iter (fun q -> if not (S.mem thread q.later) then grow q (S.empty, S.singleton thread, S.empty)) p.inside
   in
-  while !changed do changed := false; List.iter backward points done;
+  let start p =
+    let add_user e q = Hashtbl.add users q.born e in
+    let next q =
+      let news = ref (any q) in
+      let e = (ref false, fun () -> let l = !news in news := S.empty; grow p (S.empty, l, S.empty)) in
+      Hashtbl.add results q.born (news, e); wait e
+    in
+    let use u =
+      let e = (ref false, fun () -> grow p (read_now u, read_later u, read_kept u)) in
+      let seen = Hashtbl.create 11 in
+      (* [read_kept] also examines the uses of a field *)
+      let rec all u = List.iter (add_user e) u.targets; List.iter (fun (_,_,q) -> field q) u.reads
+      and field q = if not (Hashtbl.mem seen q.born) then (Hashtbl.add seen q.born (); add_user e q; List.iter all q.uses) in
+      all u; wait e
+    in
+    List.iter next p.next; List.iter use p.uses; in_thread p
+  in
+  List.iter start read;
+  while not (Queue.is_empty todo) do
+    let (waiting, f) = Queue.take todo in waiting := false; f ()
+  done;
+  let changed = ref true in
   let round = ref 0 in
   let give q late others shared shape =
     let others = keep_parts q others and shape = join q.shape shape in
@@ -710,6 +734,54 @@ let propagate : point list -> unit = fun points ->
   changed := true;
   while !changed do incr round; changed := false; List.iter (fun p -> if recent p then forward p) points done
 
+(** {5 Points that matter} *)
+
+(** The variables that may be the old value of [c]: [x], or the argument of its constructor in
+    a branch of a case analysis. *)
+let may_be_old c x =
+  match I.find_opt x.id c.env with
+  | None   -> []
+  | Some q ->
+     let fn _ p l = match p.origin with
+       | _ when p == q                  -> p :: l
+       | Some o when o.parent == q      -> p :: l
+       | _                              -> l
+     in
+     I.fold fn c.env []
+
+(** Most of the points of a program cannot give their value to these [olds]. The first list is
+    the ones that can, and the second one is what is read from them. *)
+let useful : point list -> (construction * point list) list -> point list * point list = fun points olds ->
+  (* [born] is different for each point *)
+  let closure next starts =
+    let seen = Hashtbl.create 1001 in
+    let rec fn = function
+      | []     -> ()
+      | p :: l -> if Hashtbl.mem seen p.born then fn l else
+                    (Hashtbl.add seen p.born (); fn (List.rev_append (next p) l))
+    in
+    fn starts; List.filter (fun p -> Hashtbl.mem seen p.born) points
+  in
+  let givers = Hashtbl.create 1001 and owners = Hashtbl.create 1001 in
+  let edge p q = Hashtbl.add givers q.born p in
+  let read_by u = List.map (fun (_,_,q) -> q) u.reads in
+  let fn p =
+    List.iter (edge p) p.next;
+    List.iter (fun u -> List.iter (edge p) u.targets; Option.iter (fun (q,_) -> edge p q) u.writes; List.iter (edge p) (read_by u)) p.uses;
+    Option.iter (fun o -> edge o.parent p) p.origin;
+    List.iter (fun q -> Hashtbl.add owners q.born p) p.inside
+  in
+  List.iter fn points;
+  (* the new value will be in the old block *)
+  List.iter (fun (c, l) -> List.iter (fun p -> edge p c.dest) l) olds;
+  let above = closure (fun p -> Hashtbl.find_all givers p.born) (List.concat_map snd olds) in
+  let sources p =
+    let l = List.concat_map (fun u -> List.concat_map (fun (_,from,_) -> from) u.reads) p.uses in
+    p :: (match p.origin with None -> l | Some o -> o.from @ l)
+  in
+  let next p = Hashtbl.find_all owners p.born @ p.next @ List.concat_map (fun u -> u.targets @ read_by u) p.uses in
+  (above, closure next (List.concat_map sources above))
+
 (** {5 Choice of the old records} *)
 
 (** Without [all], only for the records with an old one given by the user. *)
@@ -717,6 +789,11 @@ let analyse : all:bool -> info -> calls
               -> (Flow.t -> (Flow.t * int * string) option -> block)
               -> (construction * result) list = fun ~all info calls block ->
   let (points, constructions) = collect info calls block in
+  let find c = List.assq_opt c.value !(info.updates) in
+  let points =
+    let old c = Option.map (fun x -> (c, may_be_old c x)) (find c) in
+    if all then (points, points) else useful points (List.filter_map old constructions)
+  in
   propagate points;
   (* a use of [p] to write the record in its block *)
   let changed c changes l =
@@ -818,7 +895,6 @@ let analyse : all:bool -> info -> calls
     | (id,p,l,Nothing_to_reuse)::_ -> accept c id p l
     | (_,_,_,r)::_      -> (c, r, None)
   in
-  let find c = List.assq_opt c.value !(info.updates) in
   let (updates, others) = List.partition (fun c -> find c <> None) constructions in
   let chosen = List.map (fun c -> given c (Option.get (find c))) updates in
   let others = List.filter (fun c -> c.block <> array) others in
